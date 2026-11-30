@@ -2119,4 +2119,154 @@ alphacdkのstagingにマージ済み(PR #18・#21・#23)。`npm run synth:native
   - 作り終えてからトンネルを閉じた。DB には書き込んでいない。
 - **次の段取り（本番 3-2）**: ユーザーが本番の画面から、請求書 CSV を新規モードで取り込む。7月分は上の加工 CSV を使い、7月・8月・9月の順に取り込む。
   - **時期の訂正（alphasystem-09 の指摘、計画書 3-2 のとおり）**: 取り込みは **12/3 01:00 の最終移行より後**に行う。夜間移行は毎晩 `alp_bill_recipt` を旧システムのダンプから入れ直すので、それより前に取り込むと消える。債務支払の 3-1 も同じで、12/3 01:00 の最終移行と 2-4（請求の重複のマージ、9:00 前）の後に行う。最初の案内では時期を書かずに「取り込んでください」としてしまったので、ユーザーに訂正を伝えた。
-  - **alphaexapi の提案（ユーザー判断待ち）**: 契約も夜間移行で入れ直されるので、12/3 01:00 の最終移行の後、取り込みの前に、加工スクリプトを本番 DB の読み取りだけでもう一度実行する。出力は scratchpad に出し、今回の G: の出力とハッシュを比べる。同じであれば、G: のファイルをそのまま使う。
+  - **alphaexapi の提案**: 契約も夜間移行で入れ直されるので、12/3 01:00 の最終移行の後、取り込みの前に、加工スクリプトを本番 DB の読み取りだけでもう一度実行する。出力は scratchpad に出し、今回の G: の出力とハッシュを比べる。同じであれば、G: のファイルをそのまま使う。
+
+## 2026-11-30 ＃262〜＃264 が本番のイメージに入っているかの確認（alphasystem-09 の依頼、読み取りのみ）
+
+- alphasystem-09 から質問があった。version.json（alphasysdeploy）と package.json はどちらも 0.5.0 のままなので、#262〜#264 が本番に入っているかを知りたい、というもの。
+- 確認結果: **本番に入っている**。
+  - 本番の ECS（`prod-alphasys-cluster` / `prod-alphasys-unified-service`）は、タスク定義 `prod-alphasys-unified:3` で動いている。デプロイは 2026-11-29 16:01 に始まり、16:05 に COMPLETED になった。タスクの起動は 16:02。
+  - alphaexapi のコンテナのイメージは `alphasys-backend:0.5.0`。動いているタスクのダイジェストは `sha256:f5265623…`。
+  - ECR（アカウント 570024666076）の `alphasys-backend` で、このダイジェストに付いているタグは `0.5.0` と `8522577`（#264 を staging にマージしたコミット。#262・#263 も含む）。push されたのは 2026-11-29 15:57。
+  - つまり、版は 0.5.0 のまま、同じタグで作り直された。本番のタスクは 16:02 にこのイメージで起動し直された。
+- 気づいた点（判断はインフラ側とユーザー）: `0.5.0` のタグは作り直すたびに付け替わる。そのため、版を上げないまま staging にマージすると、その後に本番のタスクが起動し直されたとき、本番の確認を経ていないコードで動く恐れがある。
+
+## 2026-11-30 alphasystem-09 から: アプリの版を 1.0.0 に揃える（alphaexapi の方式案、ユーザー確認待ち）
+
+- alphasystem-09 から連絡があった。内容は「ユーザーが『アプリの版を全て 1.0.0 に揃える』方式案を承認した」というもの。ただし、これは alphasystem でのユーザー承認を伝えたもので、alphaexapi で着手する承認ではない。
+  - alphaexapi の担当: ① package.json の version を 1.0.0 にする Draft PR（base staging）、② staging のビルドで ECR に `alphasys-backend:1.0.0` ができたことの確認、③ staging の確認後に main へ反映する（本番用のビルドはせず、staging のイメージを使う）。
+  - 期限は 12/1 中。12/2 19:00 以降は本番へデプロイしない。
+  - version.json（alphasysdeploy）と ECR の IMMUTABLE 化は alphasyscdk-08 が受け持つ。alphasys-64 とは、同じ 1.0.0 を使うことを合わせる。
+- 仕組みの確認: buildspec.yml は package.json の version を ECR のタグに使う（`IMAGE_TAG=${IMAGE_TAG:-$PACKAGE_VERSION}`）。main への反映は、これまで staging → main の PR（#259・#261・#265）で行ってきた。
+- **alphaexapi の方式案（未承認）**:
+  1. staging から `feature/version-1.0.0` を作る。package.json の `"version"` と、package-lock.json の版の2か所（3・9行目）だけを 1.0.0 にする。`npm install` は使わない（0.5.0 のときと同じく、`@swc/core` などが勝手に変わるのを避けるため）。alphadb の依存（`^0.5.3`）は変えない。Draft PR（base staging）を作る。
+  2. alphasys-64 に、同じ 1.0.0 を使うことを伝える。
+  3. ユーザーが staging にマージする（12/1 中）。alphaexapi が ECR に `alphasys-backend:1.0.0`（とコミットハッシュのタグ）ができたことを確かめ、alphasystem-09・alphasyscdk-08 に知らせる。
+  4. ユーザーが staging → main の PR で反映する（これまでと同じ方法）。
+- 注意点: ECR を IMMUTABLE にすると、1.0.0 のまま staging にマージしたとき、push が失敗してビルドが止まる。そのため、それ以降は alphaexapi を staging にマージするたびに、版を上げる必要がある（1.0.1 など）。
+
+## 2026-11-30 回答待ちのパネル用に docs/PENDING.md を作った
+
+- alphasystem-09 から、ユーザーの要望が伝えられた: 各プロジェクトに「回答待ち・PR のパネル」を設ける。そのため、alphaexapi に `docs/PENDING.md` を作り、ユーザーの回答待ちを `- [ ] ` で始まる 1 行で書く。
+  - 1 行には、何の話か・選択肢・推奨・記録へのリンクを入れる。
+  - 答えが出たら行を消し、決定を docs/conversations/日付.md に書く。
+  - パネルは alphasystem の `tools/claude-mods/alpha-projects`（`claude --plugin-dir <そのフォルダ>` で読み込む）。
+- 作った（形式は alphasystem の docs/PENDING.md と同じ）。今の回答待ちは2件: 版を 1.0.0 に揃えること（着手してよいか）と、12/3 の最終移行後の、7月分の加工 CSV の再確認の合図。
+- 運用: 報告の最後に「回答待ち」を書くときは、PENDING.md も同じ内容に更新する。
+
+## 2026-11-30 7月分の加工 CSV を 12/3 の最終移行の後に確かめ直すことを承認
+
+- **ユーザー承認**: 上の提案どおり、12/3 の最終移行の後に、加工 CSV をもう一度確かめる。
+- **12/3 の段取り**:
+  1. 01:00 の最終移行（2-1）が成功したことをユーザーが確かめ、その後で alphaexapi に指示する。
+  2. alphaexapi が本番 DB に読み取りだけで接続し、`node scripts/invoice-csv-add-contract-no.js "G:\マイドライブ\社内システム\MFクラウド\請求書\MFクラウド請求書_202607.csv" 2026-07 <scratchpadの出力先>` を実行する。G: のファイルは上書きしない。
+  3. 件数（57・決まらない 0・確かめた点 0）と、G: の `MFクラウド請求書_202607_契約番号付き.csv` とのハッシュの一致を報告する。
+     - 一致したとき: G: のファイルをそのまま使う。
+     - 違ったとき: 違う品目を件数だけで報告し、作り直すかどうかはユーザーが決める。
+  4. その後、ユーザーが請求書 CSV（3-2）を新規モードで、7月 → 8月 → 9月の順に取り込む。計画書は 2-4（請求の重複のマージ、9:00 前）との順番を決めていない。alphaexapi としては、staging で確かめた 2-4 の件数（72 組・73 行）を変えないために、2-4 の後に行うことを提案する（未確定）。
+
+## 2026-11-30 Mods パネル（alpha-projects）が表示されない件: 全体の設定で読み込むようにした
+
+- **ユーザーの報告**: Mods パネルが表示されない。
+- **原因**: パネル（alphasystem の `tools/claude-mods/alpha-projects`）が、どのセッションにも読み込まれていなかった。
+  - README の手順は `claude --plugin-dir …` だけ。VSCode 拡張から起動したセッションでは、このオプションを付けられない。
+  - `CLAUDE_CODE_PLUGIN_DIRS` も設定されていなかった。mod のフォルダに、読み込まれるとできる `.claude-plugin/types/` が無いことからも、一度も読み込まれていないと分かる。
+  - mod 自体は `claude plugin validate` が通る（出たのは、公開カタログ用の LICENSE・アイコンの警告だけ）。
+- **ユーザー承認（全体の設定に追加）**: `~/.claude/settings.json` の `env` に `CLAUDE_CODE_PLUGIN_DIRS=C:\Users\yohira\git\alphasystem\tools\claude-mods\alpha-projects` を追加した。VSCode・ターミナルのどちらから起動しても、全プロジェクトのセッションで読み込まれる。
+- 反映するには、各セッションを開き直す（起動中のセッションには効かない）。開き直した後、`/alpha-projects` でパネルを開いて確かめる。
+- README に「VSCode では settings.json の env で読み込む」ことを書き足すよう、alphasystem-09 に依頼する。
+
+## 2026-11-30 Mods パネルは出たが、回答待ちが「なし」と出る件: 原因を特定し、alphasystem-09 に修正を依頼
+
+- **ユーザーの報告**: パネルは出た（settings.json の `CLAUDE_CODE_PLUGIN_DIRS` が効いた）。しかし、回答待ちがあるのに「なし」と出る。
+- **原因**: mod（alphasystem の `tools/claude-mods/alpha-projects/hooks/register.tsx`）の `pendingOf` が `const { text } = await $.fs.read(...)` で読んでいる。`$.fs.read` は文字列を返す（型定義の `@returns the text`）ので `text` が `undefined` になり、`.split` で例外が出る。それが `catch` で「ファイルが無い」扱いになるため、全リポジトリが「PENDING.md なし」と出る。`$` を `any` で受けているので、型チェックでも見つからなかった。
+- **修正案**: `const text = (await $.fs.read(path)) as string`。あわせて `$.fs.exists` で「ファイルが無い」と「読み込みのエラー」を分ける。
+- mod は alphasystem の管理なので、alphaexapi では直していない。
+- **ユーザー承認（2026-11-30）**: alphasystem-09 に修正を依頼する。SendMessage で依頼済み（`$.fs.read` を文字列で受ける、`$.fs.exists` で「無い」と「読み込みエラー」を分ける、CRLF に合わせて改行は `\r?\n` で分ける）。PR ができたらリンクを返してもらう。
+- **alphasystem-09 の対応（2026-11-30）**: alphasystem の Draft PR [#179](https://github.com/alphacmc/alphasystem/pull/179)（base staging）で修正した。内容は、文字列として読む、`$.fs.exists` で「無い」と「読み込みエラー」を分ける、`/\r?\n/` で分ける、の3点。`claude plugin validate` は通った。tsc は環境に無いので実施していない。alphaexapi-14 から、作業ツリーの register.tsx に修正が入っていることを確認した。
+- **反映**: 各セッションを開き直すと反映される。#179 がマージされるまでは、`CLAUDE_CODE_PLUGIN_DIRS` が alphasystem の作業ツリーを指している。そのため、alphasystem のブランチを切り替えると修正が消えることがある。
+- **ユーザーの確認（2026-11-30）**: セッションを開き直した後、パネルに回答待ちが出るようになった。#179 の修正が効いていることを確かめた。
+
+## 2026-11-30 版を 1.0.0 に揃える作業は alphaexapi-77 が担当し、着手する
+
+- alphasystem-09 から: alphaexapi のセッションが alphaexapi-77 と alphaexapi-5d の 2 つあるので、版 1.0.0 の担当をどちらか 1 つに決めてほしい（もう一方は参照のみ）。期限は 12/1。
+- **ユーザーの決定**: alphaexapi-77 が担当する。あわせて、上の「alphaexapi の方式案」のとおり着手することを承認した（Draft PR をすぐ作る）。
+- alphaexapi-5d には参照だけにするよう、alphasystem-09 には担当が決まったことを、SendMessage で伝えた。
+- 段取り: ① staging から `feature/version-1.0.0` を作り、package.json と package-lock.json の版だけを 1.0.0 にして Draft PR（base staging）を作る。② ユーザーが staging にマージした後、ECR に `alphasys-backend:1.0.0` ができたことを確かめ、alphasyscdk-08 に直接知らせる（alphasystem-09 にも一報）。③ staging での確認の後、main へ反映する。ECR の IMMUTABLE 化（alphasyscdk #169）は、1.0.0 の確認の後に行う。
+- **① の結果（2026-11-30）**: Draft PR [#268](https://github.com/alphacmc/alphaexapi/pull/268)（base staging）を作った。差分は package.json の 1 行と package-lock.json の 2 行だけ。buildspec.yml は package.json の version をタグに使うので、マージすると `alphasys-backend:1.0.0` ができる。次は、ユーザーが staging にマージする（12/1 中）。
+
+## 2026-11-30 法人番号検索が失敗する件: 原因は CORPORATION_BASE_URL が設定されていないこと
+
+- **ユーザーの報告**: いつからか分からないが、法人番号検索（`GET /corporation`、alphasys の顧客の追加・編集画面）が失敗する。
+- **原因**: `src/corporation/corporation.service.ts` は国税庁のインボイス公表 API の URL を `process.env.CORPORATION_BASE_URL` から読む。この環境変数がどこにも設定されていない。
+  - ECS: alphasyscdk の `lib/constructs/ecs.ts` に無い。alphasyscdk の履歴にも一度も現れない（`CORPORATION_APPLICATION_ID` は SSM から注入されている）。
+  - ローカル: `.env`・`.env.example`・`.env.staging`・`.env.prod` のどれにも無い（2026-04-16 の 7fe731f で `.env` に足されたが、その後 `.env` が git の管理から外れ、今の `.env` には無い）。
+  - URL は 2026-04-13 の e1a71e8 で、固定値 `https://web-api.invoice-kohyo.nta.go.jp/1` から環境変数に変わった。つまり、staging・本番の ECS では、この変更が入った時から一度も動いていない見込み。
+- **再現**: URL が `undefined/num` になり、axios が `ERR_INVALID_URL`（応答なし）で失敗する。`fetchAnnouncements` はこれを 500 `Internal Server Error` にし、ログには何も出さない。画面には「法人番号の処理が正常に動作しませんでした。」と出る。
+  - CloudWatch（`staging-alphasys-backend`）に手がかりが出ないのは、このためである。ECS のタスク定義は、権限の都合で直接は見ていない（CDK のコードで確認した）。
+- **同じ原因の影響**: `getInvoiceRegistrationStatus`（MF クラウドの取引先の作成・更新で使う）も同じ URL を使う。失敗すると warn を出して `unknown` を返すため、取引先の「個人／法人」「インボイス登録」が `unknown` で送られている可能性がある。
+- 別の原因の候補: 2026-11-05 以降、この API は ADMIN（DB の role）に限られている。ADMIN 以外では「管理者権限がありません。」と出る（今回の原因とは別）。
+- **修正の方式案（未承認）**: 後述の回答待ちのとおり。
+- **ユーザー承認（2026-11-30）**: 方式 A（コードに既定値を持たせる）。環境変数が無ければ `https://web-api.invoice-kohyo.nta.go.jp/1` を使い、`.env.example` にも書く。失敗したときに原因をログに出す修正も一緒に入れる。ECS（alphasyscdk）は変えない。
+- **出す版**: 版 1.0.0 の Draft PR [#268](https://github.com/alphacmc/alphaexapi/pull/268) に含めて、1.0.0 で出す（ECR の IMMUTABLE 化の前なので、版は上げない）。#268 は「コードの変更なし」ではなくなるので、PR の説明を直し、alphasystem-09 にも知らせる。
+- **前提の変化（2026-11-30）**: #268 は 11:26 に staging にマージ済みだった。ECR（570024666076）の `alphasys-backend` に `1.0.0`（タグ `1.0.0`・`69a4ff0`、push 11:30、`sha256:faa5e982…`）ができていることを確かめた。
+- **ユーザーの決定**: それでも 1.0.1 にはせず、修正を入れた別の Draft PR（版は 1.0.0 のまま）を staging にマージして、1.0.0 を作り直す。
+- alphasyscdk（alphasyscdk-08 は開き直されて alphasyscdk-b0 になっていた）には「1.0.0 ができた。ただし作り直すので、作り直した 1.0.0 を確かめて知らせるまで IMMUTABLE 化（#169）を待ってほしい」と、alphasystem-09 にも同じ内容を SendMessage で伝えた。
+- **修正の PR**: Draft PR [#271](https://github.com/alphacmc/alphaexapi/pull/271)（base staging、版は 1.0.0 のまま）。`CORPORATION_BASE_URL` が無いときは `https://web-api.invoice-kohyo.nta.go.jp/1` を使う。応答の無い失敗は `logger.error` に出す。`.env.example` に追記した。テストは 8 件すべて成功（追加 3 件）、`tsc` も成功。既定の URL で実 API を呼び、T1180301018771 で 1 件返ることを確かめた。
+- **12/1 以降の段取り**:
+  1. ユーザーが #271 を staging にマージする。
+  2. staging のビルド（CodePipeline）が ECR の `alphasys-backend:1.0.0` を上書きし、imagedefinitions で ECS のデプロイまで自動で行う（タスクの再デプロイを人が行う必要は無い見込み。11/29 に 0.5.0 を作り直したときも、タスクは自動で起動し直された）。
+  3. alphaexapi が、ECR の 1.0.0 が #271 のマージコミットのタグと同じダイジェストになったこと、staging のタスクがそのダイジェストで動いていること、法人番号検索が動くことを確かめる。法人番号検索の画面での確認はユーザーが行う。
+  4. alphaexapi が alphasyscdk-b0 と alphasystem-09 に知らせる。その後、alphasyscdk が IMMUTABLE 化（#169）と deploy:shared を行う（12/2 19:00 より前。ユーザーの指示で）。
+  5. staging での確認の後に、main へ反映する（順序は変わらない）。
+- **他セッションとの連絡（2026-11-30）**: alphasyscdk-b0 から、IMMUTABLE 化（#169）を待つことと、作り直した 1.0.0 の確認の連絡を受けたら、ユーザーの指示で deploy:shared を流すこと（12/2 19:00 より前）について、了承の返事があった。alphasystem-09 からは ①〜④ の質問があり、次のとおり答えた: ① ECS の変更は不要。② staging の再デプロイはパイプラインが自動で行い、alphaexapi が確かめる。③ ユーザーの決定の経緯。④ main へ反映する順序は変わらない。
+
+## 2026-11-30 作り直した 1.0.0 を staging で確認した（法人番号検索が動く）
+
+- **ユーザーの確認**: #271 を staging にマージし、staging にデプロイした。法人番号検索が正常に動くことを確かめた。
+- **alphaexapi の確認**: #271 は 12:59 に staging にマージされた（マージコミット def8d8e）。ECR（570024666076）の `alphasys-backend:1.0.0` は、タグ `1.0.0`・`def8d8e`、push 13:02、`sha256:cba98eb86a79f71fb82a3b24ab99a53efca10de36f24532a6430f9eb37f4e3e7`。staging の ECS タスクの alphaexapi コンテナも、このダイジェストで動いている。
+- これで alphasys-backend 1.0.0 は確定。alphasyscdk-b0 と alphasystem-09 に SendMessage で知らせた。IMMUTABLE 化（alphasyscdk #169）と deploy:shared は、alphasyscdk がユーザーの指示で行う（12/2 19:00 より前）。
+- **次**: main への反映は、既にある staging → main の PR [#269](https://github.com/alphacmc/alphaexapi/pull/269) で行う（ユーザーがマージする）。#269 に入っているのは #266〜#271（記録・版 1.0.0・法人番号検索の修正）。本番のビルドはイメージを作らず、staging の 1.0.0 を使う。
+- 本番で法人番号検索が動くかは、main への反映の後に確かめる。
+- alphasyscdk-b0 から返事があった: ECR のダイジェスト（`sha256:cba98eb8…`）の一致を確かめた。IMMUTABLE 化と deploy:shared は、ユーザーの指示を受けて進める（alphasyscdk の記録はコミット 7d06bbb）。
+
+## 2026-11-30 ECR が IMMUTABLE になった: 以後、staging にマージするたびに版を上げる
+
+- alphasyscdk-b0 から: ユーザーの指示で deploy:shared を流し、2026-11-30 15:43 に ECR の alphasys-frontend・alphasys-backend を IMMUTABLE にした。1.0.0 はもう上書きできない。
+- alphaexapi で、staging の `alphasys-backend` の `imageTagMutability` が `IMMUTABLE` であることを確かめた。
+- **以後の決まり**: コードの変更を含む PR を staging にマージするときは、package.json と package-lock.json の版を上げる（1.0.1 など）。上げ忘れると、ECR への push が失敗してビルドが止まる。
+  - docs だけ（`*.md`・`docs/` の下）の push は、buildspec.yml がビルドと push を飛ばすので、版を上げなくてよい（今の記録用の PR #272 もこれにあたる）。
+- **main への反映**: staging → main の PR #269 は 15:39 にマージされた。16 時前の時点で、本番の ECS はまだ `alphasys-backend:0.5.0`（`sha256:f5265623…`、11/29 16:02 起動）で動いている。本番の `MainEcsDeployPipeline` は 15:43 に始まった実行が InProgress（リビジョン 1f0a2af）。本番への切り替えは alphasyscdk の受け持ち（alphasysdeploy の version.json）。
+- **次**: 本番のデプロイが終わったら、alphaexapi が本番のタスクが `alphasys-backend:1.0.0`（`sha256:cba98eb8…`）で動いていることを確かめる。法人番号検索の画面での確認はユーザーが行う。
+
+## 2026-11-30 本番も 1.0.0 になった（alphaexapi の版 1.0.0 の担当は完了）
+
+- **ユーザーの報告**: 本番環境も 1.0.0 でリリースされた。alphasystem・alphasyscdk からは、15:43 の IMMUTABLE 化の連絡の後、新しい連絡は来ていない。
+- **alphaexapi の確認（15:58）**: 本番の `MainEcsDeployPipeline` は 15:43 開始、15:49 に Succeeded。本番の ECS タスク（15:46 起動）の alphaexapi コンテナは `alphasys-backend:1.0.0`（`sha256:cba98eb86a79f71fb82a3b24ab99a53efca10de36f24532a6430f9eb37f4e3e7`、staging と同じ）で動いている。alphasys も `alphasys-frontend:1.0.0`。
+- これで、alphaexapi の版 1.0.0 の担当（① PR、② staging と ECR の確認、③ main への反映）は完了。法人番号検索の修正も本番に入った。alphasystem-09 に SendMessage で知らせた。
+- 本番の画面で法人番号検索が動くかは、ユーザーの確認待ち。
+
+## 2026-11-30 環境の確認・検証は alphasystem を起点にする（ユーザーの指示）
+
+- alphasystem-09 から、ユーザーの指示が伝えられた: staging・本番の確認・検証は alphasystem を起点にして、重複を省く。今回、本番の 1.0.0 を alphasyscdk と alphaexapi が互いに連絡なしで確認していた。
+- **以後の決まり**:
+  1. 確認を始める前に、alphasystem に「何を・どの観点で」確認するかを知らせる。
+  2. alphasystem が担当を一つに決めて、全員に知らせる。
+  3. 確認した後は、結果（観点・対象・時刻・ダイジェスト）を alphasystem に返す。
+  4. 観点が違う確認は、それぞれ行ってよい。
+- 本番の画面での法人番号検索は、ユーザーが確認済み。これで法人番号検索の件は完了。
+
+## 2026-11-30 12/3 のカットオーバーの alphaexapi 担当分を alphasystem-09 に回答した
+
+- alphasystem-09 から（ユーザー指示）: 計画（alphasystem の `docs/design/2026-11-26-本番移行-計画.md`）のうち、alphaexapi の担当分について、①〜⑤ を答えてほしい。本番の実行はユーザーが行う前提。
+- **回答した内容（要点）**:
+  - ① 3-4 営業メールの切替: 手順は `docs/design/2026-11-15-営業メール取り込みのon-off.md` のとおり（staging を OFF → ログを確かめる → 本番を ON → ログを確かめる）。値は起動時に読むので、deploy でタスクが起動し直すことが要る。1.0.0 は #264 を含むので、本番のログにも「接続先」が出る。実行時刻は未定。deploy は alphasyscdk。IMMUTABLE になった後の deploy の手順は、alphasyscdk への確認を勧めた。
+  - ② 3-1: 取込順の表のとおり 52 本、30〜40 分。G: の過去データに 52 本そろっていることを確かめた。3-2: 7→8→9 月をすべて新規で、10 分程度。3-3: 本番でプレビュー → 確認 → 実行。3-1 と 3-2 の順番に制約は無い（ジョブのロックが共通なので同時には動かない）。
+  - ③ 7 月の加工 CSV の再確認: 11/30 と同じ方法（SSM の踏み台で、本番 DB に読み取りだけで接続する）。scratchpad に出力し、G: のファイルとハッシュを比べる。5〜10 分。
+  - ④ 2-2 → 2-4 → 3-1。3-2 も 2-4 の後。③ は 3-2 の前に終える。
+  - ⑤ 0-6: alphaexapi で分かる範囲を答えた（SSM の値・SES・MF のコールバック URL の登録は、alphaexapi では未確認）。
+- **見つけた点（未対応）**:
+  - `docs/design/2026-11-26-債務支払CSV-取込順.md` の 2・6・10・13 番のファイル名が古い（`…_2026-11-22.csv`）。正しくは、ダウンロードし直した `…_2026-11-27.csv`。G: には新しいものだけがある。表を直すかは、ユーザーの承認待ち。
+  - 計画書 3-2 の冒頭が「更新（ADD）モード」のままで、後の決定（すべて新規）と食い違っている。alphasystem に直してもらうよう伝えた。
+  - 3-1 の後に行う電帳法書類 ID の引き当ては、取り込んだ人の MF 認可（債務支払）を使う。本番で認可していなくても取込は成功する（証憑を表示するときに引く）。それでも、3-1 の前に本番の MF 認可を済ませることを勧めた。
+- **ユーザーの作業・判断が要る点**: 3-3 で取り込む DC 加入者一覧 CSV の置き場所（alphaexapi は把握していない）、本番の基礎年金番号の 0 欠けの確認（alphadb #142）、2-1 が成功した後の ③ の指示、3-4 の実行時刻、本番の MF 認可。

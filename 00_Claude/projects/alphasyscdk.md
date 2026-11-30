@@ -1108,3 +1108,97 @@
   - 12/4 02:00: 初回の自動取得。12/4 07:30: 初回の定期の確認の通知。
   - 12/2 19:00〜12/3: alphasyscdk の反映はしない。
   - リレーバケット: マスキング済みのダンプが置かれた後に、staging の Bastion から読めるか確かめる。
+
+## 2026-11-30 アプリの版を 1.0.0 に揃える（alphasyscdk の担当分）
+
+- alphasystem から依頼があった（alphasystem の方式案。記録は alphasystem の docs/conversations/2026-11-30.md、Draft PR #179）。
+  - 内容: アプリの版を 1.0.0 に揃える。**12/1 までに終える。**
+- 調べた結果:
+  - ECR（alphasys-frontend・alphasys-backend、staging アカウント）は、どちらも **MUTABLE**。`cdk.json` の context `imageTagMutability: "MUTABLE"` によるもので、手順書の前提（IMMUTABLE）と違っていた。
+  - alphasysdeploy の version.json は、main・staging とも 0.5.0。
+  - `.env`（git の外）の `FRONTEND/BACKEND_PACKAGE_VERSION` は 0.5.0。staging と本番の CDK で共通に使い、タスク定義のイメージのタグになる。
+- **ユーザー決定: 次の段取りで進める（推奨案）。**
+  1. alphasysdeploy の version.json を 1.0.0 にする（Draft PR alphasysdeploy#6、base staging）。
+     - マージは、alphasys・alphaexapi の 1.0.0 のイメージが ECR にできてから。無いと ImageBuild が失敗する。
+     - staging で確かめた後、staging→main の Release PR を作り、本番に出す（#5 と同じ形）。
+  2. `cdk.json` の `imageTagMutability` を `IMMUTABLE` にする（この PR）。
+     - コマンド（put-image-tag-mutability）ではなく `cdk.json` で変える。コマンドだけだと、次に `deploy:shared` を流したときに MUTABLE へ戻るおそれがあるため。
+     - `cdk diff SharedStack --profile staging` は、2 つのリポジトリの ImageTagMutability（MUTABLE → IMMUTABLE）だけだった。
+     - 反映は、staging で 1.0.0 を確かめた後、12/2 19:00 より前に行う。ユーザーの指示で Claude が `npm run deploy:shared` を流す。1.0.0 を作り直す必要が出たときに上書きできるよう、確認の後にする。
+     - 以後は **staging へコードをマージするたびに版を上げる** 運用にする。buildspec が package.json の version をそのままタグに使うので、上げ忘れると push が失敗する。手順書 5-1 と shared-stack.ts のコメントに書いた。
+  3. `.env` の `FRONTEND/BACKEND_PACKAGE_VERSION` は、staging と本番の両方が 1.0.0 になった後に、Claude が 1.0.0 に書き換える。
+     - CDK で反映したときに、タスク定義が古い版へ戻るのを防ぐため。
+     - `.env.example` は 1.0.0 にした（この PR）。
+
+## 2026-11-30 回答待ちのパネル用に docs/PENDING.md を作る
+
+- alphasystem から、ユーザーの要望として依頼があった（alphasystem の Draft PR #179）。
+  - 各プロジェクトに `docs/PENDING.md` を置き、ユーザーの回答待ちを `- [ ] ` で始まる 1 行で書く。
+  - 答えが出たら行を消し、決定は docs/conversations/日付.md に移す。
+- alphasyscdk の今の回答待ち 4 件を書いた（PR #169 のマージ、alphasysdeploy#6 のマージ、deploy:shared の指示、staging 専用のサービスアカウントと共有ドライブ）。
+
+## 2026-11-30 alphasys-backend の 1.0.0 を作り直す（IMMUTABLE の反映を待つ）
+
+- alphaexapi（alphaexapi-77）から連絡があった（alphasystem-09 経由の段取り②）。
+  - alphaexapi #268 が staging にマージされ、ECR（570024666076）の alphasys-backend に 1.0.0 ができた（タグ 1.0.0・69a4ff0、push 2026-11-30 11:30、sha256:faa5e982…）。
+  - **ユーザー決定: 法人番号検索の不具合の修正（CORPORATION_BASE_URL が無いときに既定値を使う）を入れて、同じ 1.0.0 を作り直す。**
+- alphasyscdk 側の対応:
+  - ECR の IMMUTABLE 化（PR #169）の反映（`deploy:shared`）は、**alphaexapi から「作り直した 1.0.0 を確かめた」と連絡が来るまで行わない**。
+  - 今の ECR は MUTABLE のままなので、1.0.0 を上書きして作り直せる。
+
+## 2026-11-30 alphasys-backend の 1.0.0 が確定した（作り直しの確認）
+
+- alphaexapi（alphaexapi-77）から連絡があった。
+  - alphaexapi #271 が 2026-11-30 12:59 に staging にマージされ、作り直した alphasys-backend:1.0.0 ができた（タグ 1.0.0・def8d8e、push 13:02）。
+  - staging の ECS タスクの alphaexapi コンテナもこのダイジェストで動いている。法人番号検索が正常に動くことを、ユーザーが staging で確かめた。
+  - **alphasys-backend 1.0.0 はこれで確定。** IMMUTABLE 化（#169）と deploy:shared は、ユーザーの指示で進める。
+- alphasyscdk で ECR（staging）を確かめた結果:
+  - alphasys-backend:1.0.0 = `sha256:cba98eb86a79f71fb82a3b24ab99a53efca10de36f24532a6430f9eb37f4e3e7`（連絡と一致）。
+  - alphasys-frontend:1.0.0 = `sha256:4ee4047563156650ad13f9697ce85cfd8f9e93829869293057db1e890f2b9297`（タグ 2e650be、push 11:33）。
+  - どちらも、まだ MUTABLE。
+
+## 2026-11-30 ECR を IMMUTABLE にした（SharedStack を staging に反映）
+
+- **ユーザー決定: Claude が今 `deploy:shared` を流す。** frontend 1.0.0（2e650be、11:33 push）も確定とみなす（frontend の staging での確認の報告は受けていないが、それを待たずに進める）。
+- 2026-11-30 15:43 ごろ、PR #169 のブランチ（feature/ecr-immutable-1.0.0）から `npm run deploy:shared` を流した。
+  - 流す前の `cdk diff SharedStack --profile staging` は、2 つのリポジトリの ImageTagMutability（MUTABLE → IMMUTABLE）だけだった。
+  - 反映後、alphasys-frontend・alphasys-backend とも IMMUTABLE になったことを確かめた。
+- これ以後、1.0.0 のタグは上書きできない。staging へコードをマージするたびに版を上げる。
+- 残り: PR #169 のマージ（ユーザー）、alphasysdeploy#6 のマージと staging→main の Release PR、両環境が 1.0.0 になった後の `.env` の書き換え。
+
+## 2026-11-30 staging・本番とも 1.0.0 になった（版を揃える作業の完了）
+
+- ユーザーが次をマージした。
+  - alphasyscdk PR #169（ECR の IMMUTABLE 化・.env.example を 1.0.0 に）: 15:44 に staging へ。
+  - alphasysdeploy#6（version.json を 1.0.0 に）: 11:40 に staging へ。
+  - alphasysdeploy#7（staging→main）: 15:43 に main へ。main・staging とも version.json は alphasys・alphaexapi が 1.0.0。
+- Claude が確かめた結果:
+  - staging: staging-alphasys-unified:91（frontend・backend とも 1.0.0）、13:10 に COMPLETED。
+  - 本番: prod-alphasys-unified:4（frontend・backend とも 1.0.0）、15:49 ごろ COMPLETED。動いているタスクのダイジェストは frontend `sha256:4ee40475…`・backend `sha256:cba98eb8…` で、staging で確かめたものと同じ。
+- 段取り 3 のとおり、Claude が `.env`（git の外）の `FRONTEND/BACKEND_PACKAGE_VERSION` を 0.5.0 → 1.0.0 に書き換えた。
+- これで「アプリの版を 1.0.0 に揃える」の alphasyscdk の担当分は終わり（期限 12/1 に間に合った）。
+
+## 2026-11-30 環境の確認・検証は alphasystem を起点にする
+
+- alphasystem（alphasystem-09）から、ユーザーの指示として連絡があった。
+  - きっかけ: 本番の 1.0.0 を、alphasyscdk と alphaexapi が互いに連絡なしで確かめ、確認が重なった（alphaexapi-77 も本番の 1.0.0 を確かめ、ダイジェストが一致した）。
+- **今後の決まり:**
+  - 環境（staging・本番）の確認・検証を始める前に、alphasystem へ「何を・どの観点で」確かめるかを知らせる。alphasystem が担当を一つに決めて、全員に知らせる。
+  - 確かめた後は、結果（観点・対象・時刻・ダイジェスト）を alphasystem に返す。
+  - 観点が違う確認（CDK の構成など）は、それぞれのプロジェクトでやってよい。
+
+## 2026-11-30 12/3 カットオーバーの当日の段取りを alphasystem に回答（判断待ちあり）
+
+- alphasystem-09 から、ユーザーの指示として、計画書（alphasystem の docs/design/2026-11-26-本番移行-計画.md）の alphasyscdk 担当分について問い合わせがあり、回答した。
+- わかったこと（読み取りだけ）:
+  - **3-4 営業メールの切替は、CDK のデプロイが要る。** `SALES_MAIL_POLLING_ENABLED` は SSM ではなく `cdk.json` の `salesMailPollingEnabled`（今は staging=true・本番=false）。切り替えには cdk.json の変更 → deploy:staging → deploy:prod が要る。「12/2 19:00〜12/3 は alphasyscdk のデプロイなし」（11/27 決定）と食い違う。
+  - `npm run diff:prod` の差分は、タスク定義のイメージのタグ 0.5.0 → 1.0.0 だけ（`.env` を 1.0.0 にしたため。動いているイメージは同じ）。
+  - CDK はイメージの版を version.json ではなく `.env` から取る。パイプラインで新しい版を出した後に `.env` を変えずに deploy すると、タスクが古い版に戻る。deploy の直前に diff で版を確かめる。
+  - 本番の CloudWatch アラームは 0 件。監視はログ（`/alphasys/prod/nightly-migration`、`prod-alphasys-backend`・`prod-alphasys-frontend`、RDS）と ECS のデプロイの状態を直接見る。
+  - 確認の Lambda のスケジュールは ENABLED、cron(30 7 * * ? *) Asia/Tokyo、開始 2026-12-04 07:00。
+  - 本番の ECS には `MAIL_DRIVER=ses` が渡る（コードで確認）。SES がサンドボックスを抜けているか、本番の SSM が全部あるかは未確認。本番の読み取りの承認依頼の文面を alphasystem に返した。
+  - MF_OAUTH_REDIRECT_URI を MF 側に登録したかは、alphasyscdk では把握していない。
+- alphasyscdk の推奨案として出したもの（ユーザーの判断待ち）:
+  - 3-4: staging の OFF は 12/2 19:00 より前に済ませる。本番の ON は、12/3 に凍結の例外として deploy:prod を 1 回だけ流す（9:00 の前か後か）、またはカットオーバーの後にずらす。
+  - 0-5: ユーザーがサービスアカウントと共有ドライブを 12/1 中に作れば、12/2 19:00 より前に終えられる。12/3 当日はやらない。
+  - 本番のアラームは、足すならカットオーバーの後に方式案を出す。

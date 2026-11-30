@@ -1076,3 +1076,30 @@ alphasystem の本番移行計画（`docs/design/2026-11-26-本番移行-計画.
 - alphasyscdk-08 に連絡済み（確認の Lambda を動かし直して「✅ 取得済み」を確かめてもらう）。15:27 の FAILED のストリームも 26 時間以内に残る点を伝えた。
 - **cutover_runbook の 0（配備と手動 1 回）は完了**。タイマーは無効のまま、12/3 夕方（夜間移行を止めた後）に `enable --now`。初回 12/4 02:00、確認の通知 12/4 7:30。
 - 確認の Lambda（`prod-alphasys-db-backup-check`）を alphasyscdk 側のユーザーが動かし直し、Chat に「✅ 取得済み」が届いた（15:27 の FAILED が残っていても最後の SUCCESS で判定）。**本番の日次バックアップの準備は alphasyscdk・alphadb とも完了**。
+
+## 2026-11-30 回答待ちパネル用の docs/PENDING.md を作成
+
+- alphasystem-09 から依頼（ユーザー要望。記録は alphasystem `docs/conversations/2026-11-30.md`、alphasystem Draft PR #179）。
+  各プロジェクトに「回答待ち・PR のパネル」を設け、ユーザーが回答待ちを何度も問い合わせなくて済むようにする。
+- alphadb では [docs/PENDING.md](../docs/PENDING.md) を作成（パネルは `<リポジトリ>/docs/PENDING.md` を読む）。
+  - ユーザーの回答待ちは `- [ ] ` で始まる 1 行（何の話か・選択肢・推奨・記録へのリンク）。答えが出たら行を消し、決定は conversations/日付.md に書く。
+  - 作成時点の回答待ちは**なし**（日次バックアップは 11/29 に準備完了。マスキング（計画 0-3・0-4）は alphadb からの提案前で、まだ問いではない）。
+- パネルの読み込みは `claude --plugin-dir <alphasystem>/tools/claude-mods/alpha-projects`（alphasystem の README）。
+
+## 2026-11-30 12/3 当日の段取りを alphasystem-09 に回答（alphadb 担当分）
+
+alphasystem-09 から、計画 2-1〜2-4・4-1・バックアップのタイマー・凍結〜01:00 の作業について問い合わせ。
+手順は [cutover_runbook.md](../prisma/doc/migration/cutover_runbook.md) のとおりで、変更なし。回答で補った点:
+
+- 所要時間: staging の夜間移行は 11/29・11/30 とも 01:00:18 開始 → 01:00:29 `RESULT: SUCCESS`（約 11 秒）。
+  旧システムのダンプの `LastModified` は 00:00:07 JST（凍結 19:00 の後）。`payable restore: restored=1727 mismatched=0`。
+- 12/3 朝の目安: 2-1 確認 5 分 → 2-2 停止 5 分 → 2-3（check.sql・件数・DROP）5 分 → 2-4（事前ダンプ・preview・本体）15 分。計 30〜40 分。
+  再実行が要っても 1 回 1 分程度（原因確認の時間は別）。
+- 2-4 の SQL は alphaexapi の `docs/design/sql/2026-11-26-bill-recipt-merge{-preview,}.sql`（PR #258、main にも入っている）。
+  `alp_bill_detail` に外部キーは無い。Bastion では PG* の環境変数でつなぐので `"$DATABASE_URL"` は付けない。
+- 事前ダンプは、日次バックアップのサービスを手で 1 回動かす案（S3 に 7 日、Bastion に何も残らない）を提案。戻し方は、そのダンプから
+  2 表だけを `pg_restore --data-only` で入れ直す（3-1・3-2・業務の入力の前に限る。未試験）。
+- 凍結（12/2 19:00）〜01:00 に alphadb がすることは無い。Bastion・alphasyscdk に触らない。事前確認は 12/2 日中（runbook の 1）。
+- staging の `nightly` スキーマの削除は、staging の夜間移行を止めた後（12/3 夕方、runbook の 6-1）。先に消しても 01:00 の実行で作り直される。
+
+ユーザーの回答待ちは [docs/PENDING.md](../docs/PENDING.md)。
