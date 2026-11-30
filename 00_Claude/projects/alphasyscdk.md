@@ -1009,3 +1009,102 @@
   - 開始日を過ぎた後のデプロイでは、開始日を指定しない。
   - 手で 1 回動かしたときの確認は、`aws lambda invoke` で行う。
   - テストは 35 件すべて通過した。手順書 5-2-4 と方式案 2.2 にも書いた。
+
+## 2026-11-29 本番 Bastion のロール名を cdk.json に設定
+
+- ユーザーが読み取りだけのコマンド（`aws iam list-roles --profile prod`）で、本番 Bastion のロール名を調べた。
+  - `ProductionStack-SsmEc2BastionInstanceRole3094ABFF-sE0qGlDsifd4`
+- `cdk.json` の `prod.bastionRoleName` に設定した（PR #160）。
+  - これで `ProductionBackupStack` が作られるようになる。
+  - オフラインの synth は通り、テンプレートにこのロール名が入ることを確認した。backup のテスト 12 件も通過した。
+- 次の段取り:
+  1. ユーザーが `npm run diff:backup:prod` を流し、新しいリソースだけが追加されることを確かめる（既存のリソースの変更・置き換えが無いこと）。
+  2. ユーザーが PR #160 をマージする。
+  3. マージ後、Claude が `deploy:backup:staging` を流す（ユーザーの指示で）。
+  4. 12/1（火）昼、ユーザーが `deploy:backup:prod`、Webhook の登録、Lambda の手動実行を行う。終わったら alphadb に知らせる。
+
+## 2026-11-29 本番の差分を確認し、PR ＃160 をマージ。staging のリレー読取を反映
+
+- ユーザーが `npm run diff:backup:prod` を流した。
+  - 結果はすべて新しく作るもの（`[+]`）。既存のリソースの変更（`[~]`）や置き換えは無い。
+  - 本番 Bastion のロールには、IAM ポリシー（`BastionRolePolicy`）が足されるだけ。
+- ユーザーが PR #160 をマージした。マージ済みのローカルブランチ `feature/cutover-backup-design` は削除した。
+- Claude が `npm run deploy:backup:staging` を流した（14:52、`StagingRelayAccessStack` は CREATE_COMPLETE）。
+  - 差分は IAM ポリシー（`RelayReadPolicy`）1 つの追加だけだった。
+  - staging の Bastion のロールにこのポリシーが付いたことを確認した。
+  - 本番のリレーバケットはまだ無いので、実際に読めるかの確認は本番への反映の後に行う。
+- 残りの段取り（変更なし）: 12/1（火）の昼に、ユーザーが `deploy:backup:prod`、Webhook の登録、Lambda の手動実行を行う。終わったら alphadb に知らせる。
+
+## 2026-11-29 本番の日次バックアップを前倒しで反映し、Webhook を登録
+
+- **段取りの変更:** 12/1（火）の昼の予定だった本番への反映を、11/29 に前倒しした（ユーザーが実行）。
+  - 前倒ししても問題ないことは確認済み。本体とは別のスタックで新しいリソースだけを作り、Bastion は置き換わらない。毎朝の通知の開始は 12/4 のまま。
+- ユーザーが `npm run deploy:backup:prod` を流した。
+- ユーザーが Webhook を `/alpha/prod/alphasyscdk/BACKUP_REPORT_WEBHOOK_URL` に登録した（Version 1）。
+  - 長さ 152、形 True。staging の WAF の通知と同じ URL。
+- alphadb-da に、反映が終わったことを知らせた。
+  - バケット名、ロググループ、付けた権限、12/4 から通知が始まることを伝えた。
+  - 手で動かして `RESULT: SUCCESS` が出たら知らせてもらうよう頼んだ。
+- 次の段取り:
+  1. ユーザーが `aws lambda invoke --function-name prod-alphasys-db-backup-check --profile prod out.json` で確認の Lambda を 1 回動かす。まだダンプが無いので「⚠️ 問題あり」が届けば正しい。
+  2. alphadb が取得スクリプトを手で 1 回動かす（12/2 19:00 より前）。
+  3. 確認の Lambda を動かし直し、「✅ 取得済み」が届くことを確かめる。
+  4. 本番のリレーバケットができたので、staging の Bastion から読めるかは、マスキング済みのダンプが置かれた後に確かめる。
+
+## 2026-11-29 本番の確認の Lambda を手で動かし、通知が届くことを確認
+
+- ユーザーが `aws lambda invoke --function-name prod-alphasys-db-backup-check --profile prod out.json` を実行した。
+- Chat に「⚠️ 問題あり」が届いた。まだダンプが無いので、これで正しい。
+  - Lambda、Webhook、SSM の読み取りの権限が、本番でつながったことを確認した。
+- 残りの段取り:
+  1. alphadb が取得スクリプトを手で 1 回動かす（12/2 19:00 より前）。
+  2. 確認の Lambda を動かし直し、「✅ 取得済み」が届くことを確かめる。
+
+## 2026-11-29 本番の手動実行がバケットポリシーで拒否された。ポリシーを直す
+
+- alphadb が本番で取得スクリプトを手で動かした（15:27）。`STEP upload` で AccessDenied になり、失敗した。
+  - 原因は、バケットポリシーの明示的な拒否（explicit deny in a resource-based policy）。dump と verify は成功していた（DB 68MB、ダンプ 3.6MB）。
+- 原因: `DenyOtherEncryption` と `DenyOtherKmsKey` の条件 `StringNotEqualsIfExists`。
+  - `...IfExists` は、キーが無いときに条件を true として扱う。そのため、暗号化のヘッダーを付けない PutObject が拒否されていた。
+  - 11/27 に「ヘッダー無しは許す書き方」として選んだが、意味を取り違えていた。リレーのバケットも同じ。
+  - テストもこの書き方を確かめていただけだったので、実際に S3 に書くまで気づけなかった。
+- **ユーザー決定: ポリシーを直す（推奨案）。** alphadb の側でもユーザーが同じ案に決めた。alphadb のスクリプトは変えず、ヘッダーは付けないまま。
+  - 2 つの拒否文とも、条件を `StringNotEquals` ＋ `Null: { <key>: "false" }` にする（ヘッダーがあって値が違うときだけ拒否する）。
+  - テストを直し、バケットポリシーに `IfExists` が無いことも確かめるテストを足した（36 件すべて通過）。
+- 段取り:
+  1. ユーザーが PR をマージする。
+  2. ユーザーが `npm run diff:backup:prod` を流す。バケットポリシー 2 つの変更（`[~]`）だけであることを確かめる。
+  3. ユーザーが `npm run deploy:backup:prod` を流す。
+  4. alphadb に知らせる。手動実行をやり直してもらい、確認の Lambda で「✅ 取得済み」が届くことを確かめる（12/2 19:00 より前）。
+
+## 2026-11-29 バケットポリシーの修正を本番に反映
+
+- ユーザーが PR #165 をマージした。
+- ユーザーが `npm run diff:backup:prod` を流した。
+  - 変わるのは、バックアップとリレーのバケットポリシーの拒否文 4 つの条件だけだった（`StringNotEqualsIfExists` → `StringNotEquals` ＋ `Null: false`）。ほかの変更は無かった。
+- ユーザーが `npm run deploy:backup:prod` を流した（15:43、UPDATE_COMPLETE）。
+- alphadb-da に反映が終わったことを知らせ、手動実行のやり直しを頼んだ。
+- 次の段取り:
+  1. alphadb が取得スクリプトを手で動かし直す。
+  2. S3 にダンプができ、`RESULT: SUCCESS` が出たら、ユーザーが確認の Lambda を動かし直す。「✅ 取得済み」が届けば完了（12/2 19:00 より前）。
+
+## 2026-11-29 本番の取得スクリプトの手動実行をやり直し、成功
+
+- alphadb が取得スクリプトを手で動かし直した（15:48:51 開始）。結果は `RESULT: SUCCESS`。
+  - S3 にできたファイル: `daily/2026-11-29/alphasys-20261129-154851.dump`（3,604,876 バイト）。手元と S3 で大きさが一致した。
+  - ログ: `/alphasys/prod/db-backup` のストリーム `backup-20261129-154851`。
+- 15:27 に失敗した記録（`backup-20261129-152719`、`RESULT: FAILED (STEP upload)`）も、直近 26 時間の中に残っている。
+  - 確認の Lambda は、時刻の順で最後の `RESULT:` 行だけを見て判定するので、「✅ 取得済み」になるはず。alphadb にもそう答えた。
+- alphadb の段取り（変更なし）: 12/3 夕方、夜間移行を止めた後にタイマーを有効にする。初回の取得は 12/4 02:00。
+- 次: ユーザーが確認の Lambda を動かし直し、「✅ 取得済み」が届くことを確かめる。
+
+## 2026-11-29 本番の確認の Lambda で「取得済み」を確認。日次バックアップの準備が完了
+
+- ユーザーが確認の Lambda を動かし直した（StatusCode 200）。Chat に「✅ 取得済み」が届いた。
+  - 15:27 の FAILED が残っていても、最後の SUCCESS で判定されることも確かめられた。
+- これで、本番の日次バックアップの準備は終わった（バケット、ポリシー、権限、ログ、確認の通知）。
+- 残りの段取り:
+  - 12/3 夕方: alphadb がタイマーを有効にする（夜間移行を止めた後）。
+  - 12/4 02:00: 初回の自動取得。12/4 07:30: 初回の定期の確認の通知。
+  - 12/2 19:00〜12/3: alphasyscdk の反映はしない。
+  - リレーバケット: マスキング済みのダンプが置かれた後に、staging の Bastion から読めるか確かめる。
