@@ -1009,3 +1009,196 @@
   - 開始日を過ぎた後のデプロイでは、開始日を指定しない。
   - 手で 1 回動かしたときの確認は、`aws lambda invoke` で行う。
   - テストは 35 件すべて通過した。手順書 5-2-4 と方式案 2.2 にも書いた。
+
+## 2026-11-29 本番 Bastion のロール名を cdk.json に設定
+
+- ユーザーが読み取りだけのコマンド（`aws iam list-roles --profile prod`）で、本番 Bastion のロール名を調べた。
+  - `ProductionStack-SsmEc2BastionInstanceRole3094ABFF-sE0qGlDsifd4`
+- `cdk.json` の `prod.bastionRoleName` に設定した（PR #160）。
+  - これで `ProductionBackupStack` が作られるようになる。
+  - オフラインの synth は通り、テンプレートにこのロール名が入ることを確認した。backup のテスト 12 件も通過した。
+- 次の段取り:
+  1. ユーザーが `npm run diff:backup:prod` を流し、新しいリソースだけが追加されることを確かめる（既存のリソースの変更・置き換えが無いこと）。
+  2. ユーザーが PR #160 をマージする。
+  3. マージ後、Claude が `deploy:backup:staging` を流す（ユーザーの指示で）。
+  4. 12/1（火）昼、ユーザーが `deploy:backup:prod`、Webhook の登録、Lambda の手動実行を行う。終わったら alphadb に知らせる。
+
+## 2026-11-29 本番の差分を確認し、PR ＃160 をマージ。staging のリレー読取を反映
+
+- ユーザーが `npm run diff:backup:prod` を流した。
+  - 結果はすべて新しく作るもの（`[+]`）。既存のリソースの変更（`[~]`）や置き換えは無い。
+  - 本番 Bastion のロールには、IAM ポリシー（`BastionRolePolicy`）が足されるだけ。
+- ユーザーが PR #160 をマージした。マージ済みのローカルブランチ `feature/cutover-backup-design` は削除した。
+- Claude が `npm run deploy:backup:staging` を流した（14:52、`StagingRelayAccessStack` は CREATE_COMPLETE）。
+  - 差分は IAM ポリシー（`RelayReadPolicy`）1 つの追加だけだった。
+  - staging の Bastion のロールにこのポリシーが付いたことを確認した。
+  - 本番のリレーバケットはまだ無いので、実際に読めるかの確認は本番への反映の後に行う。
+- 残りの段取り（変更なし）: 12/1（火）の昼に、ユーザーが `deploy:backup:prod`、Webhook の登録、Lambda の手動実行を行う。終わったら alphadb に知らせる。
+
+## 2026-11-29 本番の日次バックアップを前倒しで反映し、Webhook を登録
+
+- **段取りの変更:** 12/1（火）の昼の予定だった本番への反映を、11/29 に前倒しした（ユーザーが実行）。
+  - 前倒ししても問題ないことは確認済み。本体とは別のスタックで新しいリソースだけを作り、Bastion は置き換わらない。毎朝の通知の開始は 12/4 のまま。
+- ユーザーが `npm run deploy:backup:prod` を流した。
+- ユーザーが Webhook を `/alpha/prod/alphasyscdk/BACKUP_REPORT_WEBHOOK_URL` に登録した（Version 1）。
+  - 長さ 152、形 True。staging の WAF の通知と同じ URL。
+- alphadb-da に、反映が終わったことを知らせた。
+  - バケット名、ロググループ、付けた権限、12/4 から通知が始まることを伝えた。
+  - 手で動かして `RESULT: SUCCESS` が出たら知らせてもらうよう頼んだ。
+- 次の段取り:
+  1. ユーザーが `aws lambda invoke --function-name prod-alphasys-db-backup-check --profile prod out.json` で確認の Lambda を 1 回動かす。まだダンプが無いので「⚠️ 問題あり」が届けば正しい。
+  2. alphadb が取得スクリプトを手で 1 回動かす（12/2 19:00 より前）。
+  3. 確認の Lambda を動かし直し、「✅ 取得済み」が届くことを確かめる。
+  4. 本番のリレーバケットができたので、staging の Bastion から読めるかは、マスキング済みのダンプが置かれた後に確かめる。
+
+## 2026-11-29 本番の確認の Lambda を手で動かし、通知が届くことを確認
+
+- ユーザーが `aws lambda invoke --function-name prod-alphasys-db-backup-check --profile prod out.json` を実行した。
+- Chat に「⚠️ 問題あり」が届いた。まだダンプが無いので、これで正しい。
+  - Lambda、Webhook、SSM の読み取りの権限が、本番でつながったことを確認した。
+- 残りの段取り:
+  1. alphadb が取得スクリプトを手で 1 回動かす（12/2 19:00 より前）。
+  2. 確認の Lambda を動かし直し、「✅ 取得済み」が届くことを確かめる。
+
+## 2026-11-29 本番の手動実行がバケットポリシーで拒否された。ポリシーを直す
+
+- alphadb が本番で取得スクリプトを手で動かした（15:27）。`STEP upload` で AccessDenied になり、失敗した。
+  - 原因は、バケットポリシーの明示的な拒否（explicit deny in a resource-based policy）。dump と verify は成功していた（DB 68MB、ダンプ 3.6MB）。
+- 原因: `DenyOtherEncryption` と `DenyOtherKmsKey` の条件 `StringNotEqualsIfExists`。
+  - `...IfExists` は、キーが無いときに条件を true として扱う。そのため、暗号化のヘッダーを付けない PutObject が拒否されていた。
+  - 11/27 に「ヘッダー無しは許す書き方」として選んだが、意味を取り違えていた。リレーのバケットも同じ。
+  - テストもこの書き方を確かめていただけだったので、実際に S3 に書くまで気づけなかった。
+- **ユーザー決定: ポリシーを直す（推奨案）。** alphadb の側でもユーザーが同じ案に決めた。alphadb のスクリプトは変えず、ヘッダーは付けないまま。
+  - 2 つの拒否文とも、条件を `StringNotEquals` ＋ `Null: { <key>: "false" }` にする（ヘッダーがあって値が違うときだけ拒否する）。
+  - テストを直し、バケットポリシーに `IfExists` が無いことも確かめるテストを足した（36 件すべて通過）。
+- 段取り:
+  1. ユーザーが PR をマージする。
+  2. ユーザーが `npm run diff:backup:prod` を流す。バケットポリシー 2 つの変更（`[~]`）だけであることを確かめる。
+  3. ユーザーが `npm run deploy:backup:prod` を流す。
+  4. alphadb に知らせる。手動実行をやり直してもらい、確認の Lambda で「✅ 取得済み」が届くことを確かめる（12/2 19:00 より前）。
+
+## 2026-11-29 バケットポリシーの修正を本番に反映
+
+- ユーザーが PR #165 をマージした。
+- ユーザーが `npm run diff:backup:prod` を流した。
+  - 変わるのは、バックアップとリレーのバケットポリシーの拒否文 4 つの条件だけだった（`StringNotEqualsIfExists` → `StringNotEquals` ＋ `Null: false`）。ほかの変更は無かった。
+- ユーザーが `npm run deploy:backup:prod` を流した（15:43、UPDATE_COMPLETE）。
+- alphadb-da に反映が終わったことを知らせ、手動実行のやり直しを頼んだ。
+- 次の段取り:
+  1. alphadb が取得スクリプトを手で動かし直す。
+  2. S3 にダンプができ、`RESULT: SUCCESS` が出たら、ユーザーが確認の Lambda を動かし直す。「✅ 取得済み」が届けば完了（12/2 19:00 より前）。
+
+## 2026-11-29 本番の取得スクリプトの手動実行をやり直し、成功
+
+- alphadb が取得スクリプトを手で動かし直した（15:48:51 開始）。結果は `RESULT: SUCCESS`。
+  - S3 にできたファイル: `daily/2026-11-29/alphasys-20261129-154851.dump`（3,604,876 バイト）。手元と S3 で大きさが一致した。
+  - ログ: `/alphasys/prod/db-backup` のストリーム `backup-20261129-154851`。
+- 15:27 に失敗した記録（`backup-20261129-152719`、`RESULT: FAILED (STEP upload)`）も、直近 26 時間の中に残っている。
+  - 確認の Lambda は、時刻の順で最後の `RESULT:` 行だけを見て判定するので、「✅ 取得済み」になるはず。alphadb にもそう答えた。
+- alphadb の段取り（変更なし）: 12/3 夕方、夜間移行を止めた後にタイマーを有効にする。初回の取得は 12/4 02:00。
+- 次: ユーザーが確認の Lambda を動かし直し、「✅ 取得済み」が届くことを確かめる。
+
+## 2026-11-29 本番の確認の Lambda で「取得済み」を確認。日次バックアップの準備が完了
+
+- ユーザーが確認の Lambda を動かし直した（StatusCode 200）。Chat に「✅ 取得済み」が届いた。
+  - 15:27 の FAILED が残っていても、最後の SUCCESS で判定されることも確かめられた。
+- これで、本番の日次バックアップの準備は終わった（バケット、ポリシー、権限、ログ、確認の通知）。
+- 残りの段取り:
+  - 12/3 夕方: alphadb がタイマーを有効にする（夜間移行を止めた後）。
+  - 12/4 02:00: 初回の自動取得。12/4 07:30: 初回の定期の確認の通知。
+  - 12/2 19:00〜12/3: alphasyscdk の反映はしない。
+  - リレーバケット: マスキング済みのダンプが置かれた後に、staging の Bastion から読めるか確かめる。
+
+## 2026-11-30 アプリの版を 1.0.0 に揃える（alphasyscdk の担当分）
+
+- alphasystem から依頼があった（alphasystem の方式案。記録は alphasystem の docs/conversations/2026-11-30.md、Draft PR #179）。
+  - 内容: アプリの版を 1.0.0 に揃える。**12/1 までに終える。**
+- 調べた結果:
+  - ECR（alphasys-frontend・alphasys-backend、staging アカウント）は、どちらも **MUTABLE**。`cdk.json` の context `imageTagMutability: "MUTABLE"` によるもので、手順書の前提（IMMUTABLE）と違っていた。
+  - alphasysdeploy の version.json は、main・staging とも 0.5.0。
+  - `.env`（git の外）の `FRONTEND/BACKEND_PACKAGE_VERSION` は 0.5.0。staging と本番の CDK で共通に使い、タスク定義のイメージのタグになる。
+- **ユーザー決定: 次の段取りで進める（推奨案）。**
+  1. alphasysdeploy の version.json を 1.0.0 にする（Draft PR alphasysdeploy#6、base staging）。
+     - マージは、alphasys・alphaexapi の 1.0.0 のイメージが ECR にできてから。無いと ImageBuild が失敗する。
+     - staging で確かめた後、staging→main の Release PR を作り、本番に出す（#5 と同じ形）。
+  2. `cdk.json` の `imageTagMutability` を `IMMUTABLE` にする（この PR）。
+     - コマンド（put-image-tag-mutability）ではなく `cdk.json` で変える。コマンドだけだと、次に `deploy:shared` を流したときに MUTABLE へ戻るおそれがあるため。
+     - `cdk diff SharedStack --profile staging` は、2 つのリポジトリの ImageTagMutability（MUTABLE → IMMUTABLE）だけだった。
+     - 反映は、staging で 1.0.0 を確かめた後、12/2 19:00 より前に行う。ユーザーの指示で Claude が `npm run deploy:shared` を流す。1.0.0 を作り直す必要が出たときに上書きできるよう、確認の後にする。
+     - 以後は **staging へコードをマージするたびに版を上げる** 運用にする。buildspec が package.json の version をそのままタグに使うので、上げ忘れると push が失敗する。手順書 5-1 と shared-stack.ts のコメントに書いた。
+  3. `.env` の `FRONTEND/BACKEND_PACKAGE_VERSION` は、staging と本番の両方が 1.0.0 になった後に、Claude が 1.0.0 に書き換える。
+     - CDK で反映したときに、タスク定義が古い版へ戻るのを防ぐため。
+     - `.env.example` は 1.0.0 にした（この PR）。
+
+## 2026-11-30 回答待ちのパネル用に docs/PENDING.md を作る
+
+- alphasystem から、ユーザーの要望として依頼があった（alphasystem の Draft PR #179）。
+  - 各プロジェクトに `docs/PENDING.md` を置き、ユーザーの回答待ちを `- [ ] ` で始まる 1 行で書く。
+  - 答えが出たら行を消し、決定は docs/conversations/日付.md に移す。
+- alphasyscdk の今の回答待ち 4 件を書いた（PR #169 のマージ、alphasysdeploy#6 のマージ、deploy:shared の指示、staging 専用のサービスアカウントと共有ドライブ）。
+
+## 2026-11-30 alphasys-backend の 1.0.0 を作り直す（IMMUTABLE の反映を待つ）
+
+- alphaexapi（alphaexapi-77）から連絡があった（alphasystem-09 経由の段取り②）。
+  - alphaexapi #268 が staging にマージされ、ECR（570024666076）の alphasys-backend に 1.0.0 ができた（タグ 1.0.0・69a4ff0、push 2026-11-30 11:30、sha256:faa5e982…）。
+  - **ユーザー決定: 法人番号検索の不具合の修正（CORPORATION_BASE_URL が無いときに既定値を使う）を入れて、同じ 1.0.0 を作り直す。**
+- alphasyscdk 側の対応:
+  - ECR の IMMUTABLE 化（PR #169）の反映（`deploy:shared`）は、**alphaexapi から「作り直した 1.0.0 を確かめた」と連絡が来るまで行わない**。
+  - 今の ECR は MUTABLE のままなので、1.0.0 を上書きして作り直せる。
+
+## 2026-11-30 alphasys-backend の 1.0.0 が確定した（作り直しの確認）
+
+- alphaexapi（alphaexapi-77）から連絡があった。
+  - alphaexapi #271 が 2026-11-30 12:59 に staging にマージされ、作り直した alphasys-backend:1.0.0 ができた（タグ 1.0.0・def8d8e、push 13:02）。
+  - staging の ECS タスクの alphaexapi コンテナもこのダイジェストで動いている。法人番号検索が正常に動くことを、ユーザーが staging で確かめた。
+  - **alphasys-backend 1.0.0 はこれで確定。** IMMUTABLE 化（#169）と deploy:shared は、ユーザーの指示で進める。
+- alphasyscdk で ECR（staging）を確かめた結果:
+  - alphasys-backend:1.0.0 = `sha256:cba98eb86a79f71fb82a3b24ab99a53efca10de36f24532a6430f9eb37f4e3e7`（連絡と一致）。
+  - alphasys-frontend:1.0.0 = `sha256:4ee4047563156650ad13f9697ce85cfd8f9e93829869293057db1e890f2b9297`（タグ 2e650be、push 11:33）。
+  - どちらも、まだ MUTABLE。
+
+## 2026-11-30 ECR を IMMUTABLE にした（SharedStack を staging に反映）
+
+- **ユーザー決定: Claude が今 `deploy:shared` を流す。** frontend 1.0.0（2e650be、11:33 push）も確定とみなす（frontend の staging での確認の報告は受けていないが、それを待たずに進める）。
+- 2026-11-30 15:43 ごろ、PR #169 のブランチ（feature/ecr-immutable-1.0.0）から `npm run deploy:shared` を流した。
+  - 流す前の `cdk diff SharedStack --profile staging` は、2 つのリポジトリの ImageTagMutability（MUTABLE → IMMUTABLE）だけだった。
+  - 反映後、alphasys-frontend・alphasys-backend とも IMMUTABLE になったことを確かめた。
+- これ以後、1.0.0 のタグは上書きできない。staging へコードをマージするたびに版を上げる。
+- 残り: PR #169 のマージ（ユーザー）、alphasysdeploy#6 のマージと staging→main の Release PR、両環境が 1.0.0 になった後の `.env` の書き換え。
+
+## 2026-11-30 staging・本番とも 1.0.0 になった（版を揃える作業の完了）
+
+- ユーザーが次をマージした。
+  - alphasyscdk PR #169（ECR の IMMUTABLE 化・.env.example を 1.0.0 に）: 15:44 に staging へ。
+  - alphasysdeploy#6（version.json を 1.0.0 に）: 11:40 に staging へ。
+  - alphasysdeploy#7（staging→main）: 15:43 に main へ。main・staging とも version.json は alphasys・alphaexapi が 1.0.0。
+- Claude が確かめた結果:
+  - staging: staging-alphasys-unified:91（frontend・backend とも 1.0.0）、13:10 に COMPLETED。
+  - 本番: prod-alphasys-unified:4（frontend・backend とも 1.0.0）、15:49 ごろ COMPLETED。動いているタスクのダイジェストは frontend `sha256:4ee40475…`・backend `sha256:cba98eb8…` で、staging で確かめたものと同じ。
+- 段取り 3 のとおり、Claude が `.env`（git の外）の `FRONTEND/BACKEND_PACKAGE_VERSION` を 0.5.0 → 1.0.0 に書き換えた。
+- これで「アプリの版を 1.0.0 に揃える」の alphasyscdk の担当分は終わり（期限 12/1 に間に合った）。
+
+## 2026-11-30 環境の確認・検証は alphasystem を起点にする
+
+- alphasystem（alphasystem-09）から、ユーザーの指示として連絡があった。
+  - きっかけ: 本番の 1.0.0 を、alphasyscdk と alphaexapi が互いに連絡なしで確かめ、確認が重なった（alphaexapi-77 も本番の 1.0.0 を確かめ、ダイジェストが一致した）。
+- **今後の決まり:**
+  - 環境（staging・本番）の確認・検証を始める前に、alphasystem へ「何を・どの観点で」確かめるかを知らせる。alphasystem が担当を一つに決めて、全員に知らせる。
+  - 確かめた後は、結果（観点・対象・時刻・ダイジェスト）を alphasystem に返す。
+  - 観点が違う確認（CDK の構成など）は、それぞれのプロジェクトでやってよい。
+
+## 2026-11-30 12/3 カットオーバーの当日の段取りを alphasystem に回答（判断待ちあり）
+
+- alphasystem-09 から、ユーザーの指示として、計画書（alphasystem の docs/design/2026-11-26-本番移行-計画.md）の alphasyscdk 担当分について問い合わせがあり、回答した。
+- わかったこと（読み取りだけ）:
+  - **3-4 営業メールの切替は、CDK のデプロイが要る。** `SALES_MAIL_POLLING_ENABLED` は SSM ではなく `cdk.json` の `salesMailPollingEnabled`（今は staging=true・本番=false）。切り替えには cdk.json の変更 → deploy:staging → deploy:prod が要る。「12/2 19:00〜12/3 は alphasyscdk のデプロイなし」（11/27 決定）と食い違う。
+  - `npm run diff:prod` の差分は、タスク定義のイメージのタグ 0.5.0 → 1.0.0 だけ（`.env` を 1.0.0 にしたため。動いているイメージは同じ）。
+  - CDK はイメージの版を version.json ではなく `.env` から取る。パイプラインで新しい版を出した後に `.env` を変えずに deploy すると、タスクが古い版に戻る。deploy の直前に diff で版を確かめる。
+  - 本番の CloudWatch アラームは 0 件。監視はログ（`/alphasys/prod/nightly-migration`、`prod-alphasys-backend`・`prod-alphasys-frontend`、RDS）と ECS のデプロイの状態を直接見る。
+  - 確認の Lambda のスケジュールは ENABLED、cron(30 7 * * ? *) Asia/Tokyo、開始 2026-12-04 07:00。
+  - 本番の ECS には `MAIL_DRIVER=ses` が渡る（コードで確認）。SES がサンドボックスを抜けているか、本番の SSM が全部あるかは未確認。本番の読み取りの承認依頼の文面を alphasystem に返した。
+  - MF_OAUTH_REDIRECT_URI を MF 側に登録したかは、alphasyscdk では把握していない。
+- alphasyscdk の推奨案として出したもの（ユーザーの判断待ち）:
+  - 3-4: staging の OFF は 12/2 19:00 より前に済ませる。本番の ON は、12/3 に凍結の例外として deploy:prod を 1 回だけ流す（9:00 の前か後か）、またはカットオーバーの後にずらす。
+  - 0-5: ユーザーがサービスアカウントと共有ドライブを 12/1 中に作れば、12/2 19:00 より前に終えられる。12/3 当日はやらない。
+  - 本番のアラームは、足すならカットオーバーの後に方式案を出す。

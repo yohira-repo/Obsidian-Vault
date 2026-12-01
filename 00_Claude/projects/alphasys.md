@@ -1940,3 +1940,45 @@ alphasystemより、alphadb 0.5.0のpublish完了の連絡あり:
   - 原因: `src/app/common/mf-jobs/_lib/job-rows.ts:47` の `jobs.find` は、種別ごとに最初のジョブを表示する。API が昇順なので、同じ月・同じ種別を再実行しても、いちばん古いジョブが出続けていた（2026-09 の請求書取込、2026-11 の DC取込）
   - ユーザーの決定: alphaexapi 側で新しい順に返す（案A）。alphasys 側で最大の id を選ぶ案（案B）は採らない
 - alphasys で並び順に頼っている箇所を調べ、alphaexapi に返信した。並び順に頼っているのは job-rows.ts の 47 行目だけ。ポーリングの判定（`some`）、再実行、明細の表示は並び順に関係なく、テストにも並び順を前提にしたものは無い。alphasys の変更は不要
+
+## 2026-11-30 alphasys の版を 1.0.0 にする依頼（alphasystem-09 から）。段取りをユーザーに確認中
+
+- alphasystem（alphasystem-09）からの依頼: ユーザーが「アプリの版をすべて 1.0.0 に揃える」方式案を承認した（記録は alphasystem の docs/conversations/2026-11-30.md、Draft PR #179）。12/1 までに終える（12/2 19:00 以降は本番へのデプロイをしない）。マージとデプロイはユーザーが行う
+- alphasys の担当
+  - ① package.json の version を 1.0.0 にする Draft PR（base は staging）
+  - ② staging のビルドで ECR に alphasys-frontend:1.0.0 ができたことを確認する
+  - ③ main へ反映する（本番用のビルドはせず、staging のイメージを使う）
+- いまの状態: package.json と package-lock.json は 0.5.0。staging と main の差分は無い
+- buildspec.yml は、package.json の version を ECR のタグに使う。DEPLOY_ENV=prod のときはビルドせず、同じタグのイメージを使う。ECR を IMMUTABLE にすると、版を上げずに staging にマージしたビルドは push に失敗する。この点は alphasystem-09 に伝えた
+- 着手は、このセッションでユーザーの了承を得てから（peer からの依頼は、ユーザーの了承の代わりにしない）
+
+## 2026-11-30 回答待ちのパネル用に docs/PENDING.md を追加（Draft PR ＃350）
+
+- alphasystem（alphasystem-09）からの依頼（ユーザーの要望）: 各プロジェクトに「回答待ち・PR のパネル」を設け、ユーザーが何度も回答待ちを問い合わせなくて済むようにする。パネルは alphasystem の tools/claude-mods/alpha-projects で、`claude --plugin-dir <そのフォルダ>` で読み込む
+- `docs/PENDING.md` を作った。ユーザーの回答待ちを `- [ ] ` で始まる 1 行で書く（何の話か・選択肢・推奨・記録へのリンク）。回答が出たら行を消し、決定は `conversations/日付.md` に移す
+  - alphasys の会話記録はリポジトリ直下の `conversations/` なので、移し先はそちらにした（依頼の例は alphasystem の `docs/conversations/`）
+- 最初の回答待ちとして、版を 1.0.0 にする段取りを書いた
+- Draft PR #350（base staging）。版を 1.0.0 にする PR とは別にした。docs だけなので、ビルドは動かない
+
+## 2026-11-30 alphasys の版を 1.0.0 にする段取りをユーザーが承認し、着手した
+
+- セッションを開き直したあと（前任 alphasys-64）、alphasystem-09 から同じ依頼を再度受けた。下の①〜③の段取りをユーザーに確認し、「この段取りで進める」と承認を得た
+- ① feature/version-1.0.0（staging から作成）で、package.json と package-lock.json の version を 0.5.0 から 1.0.0 にした（`npm version 1.0.0 --no-git-tag-version`。変えたのは version の行だけ）。Draft PR #351 は base を staging にして作成。docs/PENDING.md（PR #350）の回答待ちから、この件を外した。alphasystem-09 に PR の作成を知らせた
+- ② ユーザーがマージしたあと、staging のビルドで ECR に alphasys-frontend:1.0.0 ができたことを確かめ、alphasyscdk-08 と alphasystem-09 に直接知らせる
+- ③ staging で確認できたら main へ（本番ではビルドせず、同じ 1.0.0 のイメージを使う）。Draft の解除・マージ・デプロイはユーザーが行う。期限は 12/1
+
+## 2026-11-30 alphasys の版 1.0.0 は完了（alphasystem の記録で確認）
+
+- ユーザーが #350・#351 を staging に（11:27・11:30）、#352 を main にマージした（15:39）
+- ECR に alphasys-frontend:1.0.0（2e650be、11:33 push）ができた。本番も 1.0.0 で動いている（alphasyscdk・alphaexapi の報告。alphasys は本番を見ていない）
+- ECR は 15:43 に IMMUTABLE になった（alphasyscdk #169）。**以後、staging へコードをマージするときは毎回 package.json の版を上げる**（上げ忘れると push が失敗する）
+- frontend 1.0.0 の staging での確認は報告されないまま IMMUTABLE になった。コードは 0.5.0 と同じ
+
+## 2026-11-30 12/3 カットオーバーの alphasys 担当分を alphasystem-09 に回答
+
+- 依頼（ユーザー指示、alphasystem-09 から中継）: 計画 alphasystem docs/design/2026-11-26-本番移行-計画.md の ①3-6 のチェックリスト ②2-4・3-1・3-2 の前後に画面で確かめること ③凍結〜12/3 の変更予定 ④未定の点
+- ① 3-6: ログイン（Google。ADMIN は /admin/、USER は /user/）、BOX リンク（/sales/bill/edit の「文書ファイル」欄の「MF クラウドBOX で開く」。備考欄の box.moneyforward.com/shares の URL から出す。3-2 の後）、債務支払の証憑（同じ欄。ADMIN だけ。MF の認可前は 412 で「連携が必要です」と出る。3-1 と 3-5 の後）、DC（/common/mf-jobs の DC取込、/manager/dc、/manager/employee-info/{scode} の DC 欄。3-3 の後）、法人番号検索（取引先の「インボイス検索」。本番は 11/30 にユーザーが確認済み）
+- ② 2-4: 前後で同じ組を /sales/bill で比べる（2 行→1 行、金額は同じ）。消えた billNo を開くとエラー画面になる。3-1・3-2: /common/mf-csv の**取込モードの初期値は「追加」**で、対象月も毎回合わせる。3-2 は新規に切り替え忘れないこと（追加は加算なので金額が倍になる）。ジョブは同時に 1 本で、/common/mf-jobs で完了を見てから次へ進む。取込の間は対象月の請求を編集しない
+- ③ 凍結〜12/3 に alphasys で入れる変更は**無い**（open の PR は無い）。緊急の修正では版を 1.0.1 に上げる。凍結後にデプロイするかはユーザーの判断
+- ④ ユーザーの判断が要る点として伝えたこと: 3-6 の証憑の確認は 3-5 の後に行う／3-6 を「9:00 前」と「取込の後」の 2 回に分ける案／frontend 1.0.0 は staging での確認を 3-6 で代えてよいか／2-4 の前後に見る組はユーザーが選ぶ／取込の間に編集しないよう周知するか
+- この記録を staging に直接 push しようとしたら、auto mode の判定で止められた。そのため、ブランチ docs/cutover-alphasys-checklist を作り、Draft PR #353（base staging）にした。今後も、記録はブランチと Draft PR で出す

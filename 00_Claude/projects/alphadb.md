@@ -960,6 +960,14 @@
 - 反映の段取り: PR を staging にマージ → staging→main 同期 → main の作業ツリーで staging・本番に `deploy.sh`
   （**今夜 01:00 より前**に配布すれば今夜から通る）。スキーマ変更・publish は不要。配布後、alphadb が staging Bastion の
   extract.sql のハッシュを確認し、11/26 01:00 の夜間移行の結果を確認する。
+- ユーザー報告: #139 マージ、staging→main 同期（#140）、staging・本番に `deploy.sh` 完了。
+- alphadb の確認（staging Bastion）: `queries/extract.sql` は origin/main（57465d7）の内容を CRLF にしたものと一致
+  （sha256 先頭 `2a7fce824bc5f35c`。Windows の作業ツリーから配布するため CRLF。ドライランも同じファイルで通過済み）。
+  `nightly_migrate.sh`・`keep_payable.sql`・`restore_payable.sql` は main と一致。本番はユーザーに確認コマンドを渡して結果待ち。
+- 次の確認: 11/26 01:00 の夜間移行。見込みは `RESULT: SUCCESS`、staging `payable restore: restored=1727 relinked=0 ambiguous=0 mismatched=0 missing=0`。
+  あわせて `alp_usercost` の賞与（2024/07・2026/12 の削除反映）と users（76・107 がダミー email、140・141 が実 email）を確認する。
+- 本番の確認（ユーザー実行の結果を alphadb が確認）: 本番 Bastion の `queries/extract.sql` は `2a7fce824bc5f35c`、
+  `nightly_migrate.sh` は `afcd76357557e136` で staging と一致。**staging・本番とも email 一意化の配布完了**。
 
 ## 2026-11-25 保険番号（厚生年金・雇用保険）の 0 欠けを移行の抽出で直す：ユーザー承認、今夜の夜間移行に間に合わせる
 
@@ -1040,3 +1048,66 @@ alphasystem の本番移行計画（`docs/design/2026-11-26-本番移行-計画.
 
 - 実装: Draft PR #147（`feature/daily-backup-cutover-runbook` → staging）。alphasyscdk-08・alphasystem-09 に PR と段取りを連絡済み。
 - 確認の通知は **12/4 7:30 から**（alphasyscdk 側のユーザー決定。12/2・12/3 朝に「問題あり」を送らないため、スケジュールの開始を 12/4 7:00 JST に）。12/1〜12/2 の手動 1 回のあとは `aws lambda invoke --function-name prod-alphasys-db-backup-check` で判定を確認する（`db_backup.md` §4 の 3 に追記）。権限は #147 の使い方（`s3 cp`・`head-object`）で足りると alphasyscdk-08 が確認。
+
+## 2026-11-29 本番のバックアップ受け皿が反映済み、手動 1 回は前倒しで実施可
+
+- alphasyscdk-08 から連絡: ProductionBackupStack を本番に反映（2026-11-29、ユーザーが deploy。予定の 12/1 より前倒し）。
+  - バケット `alphasys-prod-db-backup-938812705475`（`daily/`、7 日で削除、既定 SSE-KMS）、リレー `alphasys-prod-db-relay-938812705475`（`masked/`、3 日で削除）。
+  - ロググループ `/alphasys/prod/db-backup`。本番 Bastion のロールに書込・読取・KMS・ログの権限（削除なし）。staging Bastion のロールにリレー `masked/*` の読取。
+  - 確認の通知は 12/4 7:30 から（変更なし）。Webhook 登録済み。
+- **段取りの変更**: 配布・初期設定・手動 1 回（[cutover_runbook.md](../prisma/doc/migration/cutover_runbook.md) の 0）は、12/1 を待たず実施できる。
+  順序: PR #147 をマージ → `git pull` → `AWS_PROFILE=prod bash prisma/doc/backup/deploy.sh` → `setup_backup.sh` → `systemctl start alphadb-backup.service` → S3・ログ確認。
+  タイマーは有効にしない（12/3 夕方）。
+- 手動 1 回で `RESULT: SUCCESS` と S3 のファイルを確認したら、alphadb から alphasyscdk-08 に知らせる（確認の Lambda を手で動かし直して「✅ 取得済み」を確かめる）。
+- 配布物のハッシュ（先頭 16 桁）: db_backup.sh `d86a066df6b31fb2`、lib.sh `631a3ea3f3ea5bd8`、setup_backup.sh `d666cdf96a73c99b`、service `0b1fdcf407c2ee7d`、timer `a2412d69c7123435`。
+
+## 2026-11-29 本番の手動 1 回目：アップロードで AccessDenied（バケットポリシーの拒否条件の誤り）
+
+- 15:27 JST、ユーザーが本番 Bastion で `systemctl start alphadb-backup.service`。preflight〜verify は成功（DB 68MB、ダンプ 3,604,876 バイト、TABLE DATA 35）。
+  `STEP upload` で `AccessDenied ... with an explicit deny in a resource-based policy` → `RESULT: FAILED (STEP upload) rc=1`。S3 は空、作業ファイルは削除済み。
+- 原因: alphasyscdk `lib/constructs/db-backup.ts` の `DenyOtherEncryption`・`DenyOtherKmsKey` が `StringNotEqualsIfExists`。
+  `IfExists` はキーが無いと true になるため、暗号化ヘッダーなしの PutObject が Deny に当たる（11/27 の「ヘッダーなしで通る」は誤り）。
+- 直し方の案（alphasyscdk-08 に報告済み）: 条件を `StringNotEquals` ＋ `Null: "false"`（ヘッダーがあって値が違うときだけ拒否）にする。
+  代替は alphadb 側で `--sse aws:kms --sse-kms-key-id` を付ける案（11/27 の合意と異なる）。どちらにするかはユーザー確認待ち。
+- **ユーザー決定: 案 1（alphasyscdk のバケットポリシーを直す）**（「お勧めでお願いします。」）。alphadb のスクリプトは変えない（暗号化ヘッダーなしのまま、11/27 の合意どおり）。
+  段取り: alphasyscdk がポリシーを修正 → ユーザーが本番へ反映 → 本番 Bastion で `sudo systemctl start alphadb-backup.service` を再実行 →
+  S3・`RESULT: SUCCESS` を alphadb が確認 → alphasyscdk-08 に連絡（確認の Lambda で「✅ 取得済み」を確かめる）。タイマーは引き続き 12/3 夕方まで無効。
+- 修正は alphasyscdk Draft PR #165（`headerPresentAndNot`: `StringNotEquals` ＋ `Null: false`。バックアップ・リレー両方のバケットに効く）。alphadb で差分を確認し、ヘッダーなしの PutObject が通る形であることを確認。
+  反映の順序: ユーザーが #165 をマージ → `diff:backup:prod` でバケットポリシー 2 つの変更だけを確認 → `deploy:backup:prod` → alphasyscdk-08 から連絡 → 手動実行のやり直し（連絡までは待つ）。
+- 15:43 JST、ポリシー修正（#165）を本番に反映（ユーザーが deploy、UPDATE_COMPLETE。変更は拒否文 4 つの条件だけ）。次は本番 Bastion で手動実行のやり直し（ユーザー）→ 成功なら alphasyscdk-08 に連絡。
+
+## 2026-11-29 本番の日次バックアップ：手動実行のやり直しで成功
+
+- 15:48:51 JST、ユーザーが本番 Bastion で `systemctl start alphadb-backup.service`。`RESULT: SUCCESS`（約 3 秒）。
+  DB 68MB、ダンプ 3,604,876 バイト、TABLE DATA 35。`daily/2026-11-29/alphasys-20261129-154851.dump`（S3 のサイズ一致を `confirm` で確認）。
+  ポリシー修正（alphasyscdk #165）で、暗号化ヘッダーなしの PutObject がバケットの既定の暗号化で通ることを確認。
+- alphasyscdk-08 に連絡済み（確認の Lambda を動かし直して「✅ 取得済み」を確かめてもらう）。15:27 の FAILED のストリームも 26 時間以内に残る点を伝えた。
+- **cutover_runbook の 0（配備と手動 1 回）は完了**。タイマーは無効のまま、12/3 夕方（夜間移行を止めた後）に `enable --now`。初回 12/4 02:00、確認の通知 12/4 7:30。
+- 確認の Lambda（`prod-alphasys-db-backup-check`）を alphasyscdk 側のユーザーが動かし直し、Chat に「✅ 取得済み」が届いた（15:27 の FAILED が残っていても最後の SUCCESS で判定）。**本番の日次バックアップの準備は alphasyscdk・alphadb とも完了**。
+
+## 2026-11-30 回答待ちパネル用の docs/PENDING.md を作成
+
+- alphasystem-09 から依頼（ユーザー要望。記録は alphasystem `docs/conversations/2026-11-30.md`、alphasystem Draft PR #179）。
+  各プロジェクトに「回答待ち・PR のパネル」を設け、ユーザーが回答待ちを何度も問い合わせなくて済むようにする。
+- alphadb では [docs/PENDING.md](../docs/PENDING.md) を作成（パネルは `<リポジトリ>/docs/PENDING.md` を読む）。
+  - ユーザーの回答待ちは `- [ ] ` で始まる 1 行（何の話か・選択肢・推奨・記録へのリンク）。答えが出たら行を消し、決定は conversations/日付.md に書く。
+  - 作成時点の回答待ちは**なし**（日次バックアップは 11/29 に準備完了。マスキング（計画 0-3・0-4）は alphadb からの提案前で、まだ問いではない）。
+- パネルの読み込みは `claude --plugin-dir <alphasystem>/tools/claude-mods/alpha-projects`（alphasystem の README）。
+
+## 2026-11-30 12/3 当日の段取りを alphasystem-09 に回答（alphadb 担当分）
+
+alphasystem-09 から、計画 2-1〜2-4・4-1・バックアップのタイマー・凍結〜01:00 の作業について問い合わせ。
+手順は [cutover_runbook.md](../prisma/doc/migration/cutover_runbook.md) のとおりで、変更なし。回答で補った点:
+
+- 所要時間: staging の夜間移行は 11/29・11/30 とも 01:00:18 開始 → 01:00:29 `RESULT: SUCCESS`（約 11 秒）。
+  旧システムのダンプの `LastModified` は 00:00:07 JST（凍結 19:00 の後）。`payable restore: restored=1727 mismatched=0`。
+- 12/3 朝の目安: 2-1 確認 5 分 → 2-2 停止 5 分 → 2-3（check.sql・件数・DROP）5 分 → 2-4（事前ダンプ・preview・本体）15 分。計 30〜40 分。
+  再実行が要っても 1 回 1 分程度（原因確認の時間は別）。
+- 2-4 の SQL は alphaexapi の `docs/design/sql/2026-11-26-bill-recipt-merge{-preview,}.sql`（PR #258、main にも入っている）。
+  `alp_bill_detail` に外部キーは無い。Bastion では PG* の環境変数でつなぐので `"$DATABASE_URL"` は付けない。
+- 事前ダンプは、日次バックアップのサービスを手で 1 回動かす案（S3 に 7 日、Bastion に何も残らない）を提案。戻し方は、そのダンプから
+  2 表だけを `pg_restore --data-only` で入れ直す（3-1・3-2・業務の入力の前に限る。未試験）。
+- 凍結（12/2 19:00）〜01:00 に alphadb がすることは無い。Bastion・alphasyscdk に触らない。事前確認は 12/2 日中（runbook の 1）。
+- staging の `nightly` スキーマの削除は、staging の夜間移行を止めた後（12/3 夕方、runbook の 6-1）。先に消しても 01:00 の実行で作り直される。
+
+ユーザーの回答待ちは [docs/PENDING.md](../docs/PENDING.md)。

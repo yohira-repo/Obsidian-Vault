@@ -5664,3 +5664,398 @@ Parameter Store のシークレットは `scripts/register-secret-parameters.py`
 - **段取り**: 12/1（火）日中に alphasyscdk の本番反映（ユーザー）→ 12/1〜12/2 昼にバックアップの配布と手動 1 回（タイマーは有効にしない）→ 12/2 19:00〜12/3 の作業が終わるまで alphasyscdk の本番デプロイなし（Bastion の置き換えを避けるため）。
 - 計画書 2-2 は手順書の「4. 本番の夜間移行を停止する」で実施。フェーズ 3 より前に終える前提。マスキング（0-3・0-4）は後回しのまま。
 - 計画書の記載（0-1・2-1〜2-3・4-1・4-2）と一致しており、変更なし。
+
+## 2026-11-27 契約番号の食い違い 4 件の決定・staging スナップショット削除・追加→加算の方式案提出（alphaexapi-98 経由。記録は alphaexapi の Draft PR ＃260）
+
+- **ユーザー決定（alphaexapi 経由の申告）**: 契約番号の食い違い 4 件は **DB が正しい**。ユーザーが債務支払 CSV を MF からダウンロードし直して DB に合わせた。**本番 3-1 では、ダウンロードし直した新しい CSV を取り込む**（取込順の表の注意書きに反映済み）。→ 前に出した A/B/C の選択は不要になった。
+- staging のスナップショット `before-bill-merge-20261126-2011` は削除済み。
+- **追加モードを加算に直す件**: 方式案をユーザーに提出済み（**未承認**）。要点: CSV 取込の追加だけ加算（API 取込は上書きのまま）／税抜を足してから税を計算し直す／支払期日・申請番号は CSV で更新／BOX リンクは URL を足す。承認後に実装・PR。**3-1 はこのデプロイの後**。
+- **計画書**: 3-1 に、CSV はダウンロードし直したものであること、3-1 は加算のデプロイ後であることを反映。
+- **まだユーザー判断待ち**: 8 月分 D 案と 7 月分 CSV の用意／マージ（2-4）を 12/3 の 9:00 前に行うか／staging の `SALES_MAIL_IMAP_USER` を変える時期。
+
+## 2026-11-27 追加モードを加算に直す方式案をユーザーが承認、実装（alphaexapi-98 経由。alphaexapi Draft PR ＃262）
+
+- **ユーザー承認（alphaexapi の申告）**: 追加モードを加算に直す方式案を承認。alphaexapi が実装し、Draft PR #262（base staging、テスト 879 件 OK）。CSV 取込の追加モードで、既存の請求（同じ契約・請求日）に加算する（API 取込は上書きのまま）。Draft 解除・マージ・デプロイはユーザー。
+- **段取り**: 本番 3-1（月ごとに 1 本目は新規・2 本目は追加）は、**#262 が本番にデプロイされた後**。計画書 3-1 に反映。
+
+## 2026-11-27 判断待ち項目の出し方の要望（ユーザー）
+
+- **ユーザーの要望**: 判断待ちの項目名だけを並べると、何の話か思い出すのに時間がかかり、回答が延びる。**判断待ちを出すときは、背景・選択肢・推奨・元の会話記録へのリンクを付ける**。
+- 対応: 判断待ち 3 件（8 月分 D 案と 7 月分 CSV／マージ 2-4 を 9:00 前にするか／staging の IMAP ユーザーを変える時期）を、リンク付きで出し直した。以後この形で出す。
+
+## 2026-11-27 判断待ち 3 件へのユーザー回答（8 月分 D 案・7 月分 CSV・マージ時期・staging IMAP ユーザー）
+
+- **1> 7 月分 CSV を配置済み**: `G:\マイドライブ\社内システム\MFクラウド\請求書\MFクラウド請求書_202607.csv`。**7・8 月分は、複数 URL の備考に「契約番号:」の接頭辞を付けていなかったので、全部のリンクを配置してほしい**（ユーザー決定。D 案と同等かの質問には、同等と回答）。D 案＝その請求書の備考の URL を全部、その請求書の全品目に入れる。9 月分（接頭辞あり）は今のまま。コード変更は alphaexapi が方式案を出し、ユーザー承認後に実装。
+- **2> マージ（2-4）は 12/3 の 9:00 前に行う**（ユーザー決定）。
+- **3> staging の `SALES_MAIL_IMAP_USER`**: ユーザーは「別物にする」は決定済みとの認識で、変更の方法を質問。回答（変更方法）: SSM パラメータ `/alpha/staging/alphaexapi/SALES_MAIL_IMAP_USER`（と、別のメールボックスの `…/SALES_MAIL_IMAP_PASSWORD`）を新しいメールボックスの値に書き換え、staging の alphaexapi サービスを強制デプロイ（起動し直し）する。変更する日時は未定（推奨: 12/3 の営業メール切替より前、早いほどよい）。
+- **計画書**: 2-4・3-2 に反映。3-4 は日時のみ未定。
+
+## 2026-11-27 7 月分 CSV の確認（契約番号が読めない）・マージの 12/3 段取り表・IMAP ログの件（alphaexapi-98 経由。記録は alphaexapi の Draft PR ＃262）
+
+- **7 月分 CSV（値は見ていない）**: 請求書 25・品目 57。備考はすべて番号なしの URL 行。**品名の先頭に「契約番号_」が無く、契約番号を読める品目が 0**。このまま新規で取り込むと、7 月の売上の請求 57 行が消え、1 行も作られない。8 月分（`_out_merged`）は品名に「契約番号_」が付いている（60 品目すべて読める）。→ **7 月分も同じ加工をした CSV ができるまで、計画書 3-2 の 7 月分の取込は止める**（計画書に反映）。D 案の方式案はユーザーに出る（承認前は実装しない）。
+- **マージ手順書**: 「段取り（2026-12-03）」の表を追加。01:00 の移行 → 2-2 で止める → 2-3 → 8:30 ごろまでに手順 1〜5 を始める（目安）→ 9:00 前に合否 → 間に合わないときの扱いはその場でユーザーが決める → 業務開始後に後片付け。
+- **IMAP**: 営業メールの取込は、つないだ IMAP のユーザーをログに出していない（エラー時のみ）。「ログで接続先を確かめる」にはログを足すコード変更が要る（ユーザーに聞く）。今できる確認: SSM の値と、変更後に ECS のタスクが入れ替わったこと（タスクの開始時刻）。
+
+## 2026-11-27 7 月分 CSV は契約名でのマッチングで加工したい／staging の IMAP ユーザーは今すぐ変更（ユーザー）
+
+- **7 月分 CSV（ユーザーの意向）**: 7 月の時代は品名に「契約番号_」を付けていなかった。MF クラウド請求書側に付けるのは大変なので、**CSV を加工する**。**契約名でマッチングするしかない**。2026/07 時点の有効契約を抽出して、CSV とマッチングする形式にしたい。→ できるかは alphaexapi-98 に調査・方式案を依頼（契約名の一意性・マッチしない品目の扱い・加工 CSV の出力先・取込用の変換をどこで行うか）。承認前に実装しない。7 月分の取込は、加工済み CSV ができるまで止めたまま。
+- **staging の IMAP ユーザー（ユーザー決定）**: **今すぐ変更する**。新しい値は alphaexapi の `.env` から除き、`.env.prod`・`.env.staging` に記載済み。→ 変更方法（SSM 書き換え→staging 再起動）をユーザーに案内。登録は `alphasystem/scripts/register-secret-parameters.py`（26 件を一括で上書き。個別指定の機能なし）が使えるが、2 件だけ登録するなら `put-parameter` の個別実行のほうが安全、と案内。
+- **計画書**: 3-4 に反映。
+
+## 2026-11-27 7 月分 CSV の契約名照合の調査結果（alphaexapi-98 経由。記録は alphaexapi の Draft PR ＃262 側）
+
+- **調査（staging の DB、読み取りのみ、件数だけ）**: 品目 57、2026-07 に有効な受注契約 57、DB の 7 月の売上の請求 57。①57 品目すべて、有効な契約と契約名が**完全一致で 1 件に決まる**（揺れ 0）。②期間で絞らないと 43 品目で同名の契約が複数あるが、**期間で絞れば 0**。③照合できない品目 0。決まった 57 契約はすべて DB に 7 月の請求があり、**税抜金額も 57 件一致**。⑤有効な契約の条件は「7 月に 1 日でも有効」「7/31 時点」「7/1 時点」「7 月に請求がある」のどれでも同じ結果。8 月分と契約番号が違う 10 品目は 7/31 終了→8/1 開始の更新契約（7 月分は 7 月の契約が正しい）。
+- **方式案**: 一度きりの変換ツールで加工 CSV を作る案を alphaexapi が推奨。ユーザーに提出される（**未承認**。承認前は実装しない）。
+- 計画書 3-2 に調査結果を反映。7 月分の取込は、加工済み CSV ができるまで止めたまま。
+
+## 2026-11-27 staging の IMAP ユーザーを変更済み（ユーザー）
+
+- ユーザーが staging の SSM（`SALES_MAIL_IMAP_USER`・`SALES_MAIL_IMAP_PASSWORD`）を新しい値に登録し、staging を再起動した。これで staging は本番と別のメールボックスを見る（ログに接続先は出ないため、ECS タスクの開始時刻と SSM の値で確認）。以後、staging の画面でメールを削除しても本番のメールボックスには影響しない。
+- 計画書 3-4 に反映。3-4 の「staging の IMAP ユーザーを別にする」は完了。
+
+## 2026-11-27 7 月分の変換ツール・D 案・IMAP ログ追加の方式案をユーザーが承認
+
+- **ユーザー承認（ユーザー本人の発言）**: ①7 月分 CSV の変換ツールの方式案（契約名で 2026/07 に有効な契約と照合し、品名に「契約番号_」を付けた加工 CSV を作る、一度きりのツール）を OK。②D 案の方式案（7・8 月分は、その請求書の備考の URL を全部、その請求書の全品目に入れる）を OK。③IMAP のログ追加（営業メール取込がつないだ IMAP のユーザーをログに出す）を依頼。
+- いずれも実装・PR は alphaexapi が行う（Draft 解除・マージ・デプロイはユーザー）。完了の報告は alphaexapi から届く見込み。
+- 段取りの前提: 7 月分の取込は、変換ツールで加工 CSV ができ、D 案がデプロイされた後。8 月分も D 案のデプロイ後。いずれも 12/3 01:00 の最終移行より後。
+
+## 2026-11-27 D 案・7 月分加工スクリプト・IMAP ログ追加を実装、BOX API はしばらく今のまま（alphaexapi-98 経由）
+
+- **実装（すべて Draft、base staging。マージ・デプロイはユーザー）**:
+  - **#263**: D 案（備考の番号なし URL を、その請求書の全品目に入れる）＋ 7 月分の加工スクリプト `scripts/invoice-csv-add-contract-no.js`。#262 のブランチから作成したので **#262 を先にマージ**。staging の DB で 7 月分を試し、57 品目すべてに契約番号が付き、取込サービスに偽の DB で通して 57 件 OK・WARN 0。加工 CSV はまだ G: に出していない。
+  - **#264**: IMAP の接続先ログ。起動時と 10 分ごとの取込完了のログに「接続先 ユーザー@ホスト」が出る。#264 が staging に入った後、新しいタスクのログで staging の IMAP ユーザー変更を確認できる。
+- **ユーザー決定（alphaexapi 経由の申告）**: MF クラウド BOX の API は、MF の回答で、画面から保存したファイルは API でダウンロードできない（今後の予定もなし）と判明。**しばらくは今のまま**（共有 URL を bill_note に入れる）。フレーム内表示の作業はしない。
+- **本番 3-2 の順序**: #262 → #263 を本番にデプロイ → 7 月分の加工 CSV を作る → 7・8・9 月を新規で取り込む。
+- 計画書 3-2・3-4 に反映。
+
+## 2026-11-29 ＃262・＃263・＃264 をユーザーがマージし、デプロイ済み（alphaexapi-98 経由。記録は alphaexapi の Draft PR ＃266）
+
+- ユーザーが alphaexapi の #262（追加モードの加算）・#263（請求書 CSV の番号なし URL＋7 月分の加工スクリプト）・#264（IMAP の接続先ログ）を **2026-11-29 15:53 にマージ**。main へは 15:54 に #265 で入り、デプロイ済み（alphaexapi の申告）。
+- **staging の確認**: 起動時（16:02）と 16:10 のポーリング完了時の両方のログに IMAP の接続先が出ている（未設定ではなく、エラーもない）。→ staging の IMAP ユーザー変更（11-27）は効いている。
+- **本番 3-1（債務支払 CSV の取り直し）**: 前提のコード（加算）が揃った。実施は計画どおり 12/3 01:00 の最終移行の後。
+- **本番 3-2**: ユーザーの指示があった時点で、7 月分の加工 CSV を本番 DB の読み取りだけで作り、その後に 7・8・9 月分を新規モードで取り込む。
+- 計画書 3-2 に反映。
+
+## 2026-11-30 本番用の 7 月分加工 CSV を作成（alphaexapi-98 経由。記録は alphaexapi の Draft PR ＃266）
+
+- ユーザーの指示で、alphaexapi が本番 3-2 の最初の手順として、本番用の 7 月分の加工 CSV を作成。本番 DB には**読み取りだけ**で接続。
+- 結果: 品目 57 件すべてに契約番号が 1 つに決まった。確かめた点（同じ契約に複数の品目／7 月の請求が無い／金額が違う）はどれも 0 件。出力ファイルは staging で試しに作ったものとハッシュが同じ。
+- 出力先: `G:\マイドライブ\社内システム\MFクラウド\請求書\MFクラウド請求書_202607_契約番号付き.csv`
+- alphaexapi の次の想定: ユーザーが本番の画面から、7 月（この加工 CSV）→ 8 月 → 9 月の順に新規モードで取り込む。
+- **こちらの注意（要ユーザー確認）**: 計画書 3-2 は「12/3 01:00 の最終移行より後」。夜間移行は `alp_bill_recipt` を毎晩、旧システムのダンプから入れ直すため、12/3 の前に本番へ取り込むと、12/3 01:00 までの夜間移行で消える。取込は 12/3 の最終移行の後に行うのが正しい。
+
+## 2026-11-30 取込時期の訂正と、7 月分加工スクリプトの再実行の提案（alphaexapi-98 経由。記録は alphaexapi の Draft PR ＃266）
+
+- alphaexapi がユーザーに案内の訂正を伝え、alphaexapi 側の記録も直した。**3-2 は 12/3 01:00 の最終移行の後。3-1 は最終移行と 2-4（マージ）の後**。
+- **alphaexapi の提案（ユーザー判断待ち。承認ではない）**: 契約も夜間移行で入れ直されるので、最終移行の後・取込の前に、7 月分の加工スクリプトを本番 DB の読み取りだけでもう一度実行し、今回の出力（11-30 に作成）とハッシュを比べる。一致すれば今回の加工 CSV をそのまま使える。
+- 計画書は、承認後に 3-2 へ反映する。
+
+## 2026-11-30 7 月分加工 CSV の確かめ直しをユーザーが承認（alphaexapi-98 経由）
+
+- **ユーザー承認（alphaexapi の申告）**: 12/3 01:00 の最終移行の後に、7 月分の加工 CSV を確かめ直す。手順: ユーザーが 2-1 の成功を確かめて指示 → alphaexapi が本番 DB に読み取りだけで接続してスクリプトをもう一度実行（出力は scratchpad に出し、G: のファイルは上書きしない）→ G: のファイルとハッシュを比べる → 3-2 の取込。
+- **未確定（alphaexapi の提案、判断依頼）**: 3-2 は 2-4 の後に行う（staging で確かめた 2-4 の件数〈72 組・73 行〉を変えないため）。
+- 計画書 3-2 に反映（順番は「未確定」と明記）。
+
+## 2026-11-30 本番移行の現状整理（12/3 まで）と、本番リリースの確認事項
+
+- **完了**: 本番の日次バックアップの受け皿は、alphasyscdk・alphadb とも**本番に反映済み**（11/29 に前倒し。手動 1 回目は FAILED→バケットポリシー修正〈alphasyscdk #165〉→やり直しで SUCCESS。確認の Lambda も動作確認済み。タイマーは 12/3 夕方まで無効、初回 12/4 02:00、確認通知 12/4 7:30）。staging の IMAP ユーザー変更済み（接続先ログも確認）。alphaexapi #262〜#265 をユーザーがマージ。7 月分の加工 CSV（本番 DB の読み取りのみ）作成済み。マージ SQL・手順書は予行成功。
+- **12/3 以降の作業の順序（確定）**: 12/2 19:00 凍結 → 12/3 01:00 最終移行 → 2-1 の確認 → 2-2 夜間移行の停止 → 2-3 nightly スキーマ削除 → 2-4 マージ（9:00 前）→ 営業メール切替 → 9:00 業務開始 → 7 月分加工 CSV の確かめ直し（承認済み）→ 3-1 債務支払 52 回 → 3-2 請求書 7→8→9 月（新規）→ 3-3 DC → 夕方 タイマー有効化・staging の夜間移行停止。
+- **未確定**: 3-2 と 2-4 の順番（alphaexapi 提案は 2-4 の後。ユーザー承認待ち）。
+- **本番リリースの確認事項（要確認）**: alphasysdeploy の `version.json` は main・staging とも 0.5.0（11/15 から変更なし）、alphaexapi・alphasys の package.json も 0.5.0 のまま。**本番の ECS は `version.json` の版で動く**ため、#262〜#264（加算・D 案・IMAP ログ）が本番に入っているかを、3-1 の前に確認する（alphaexapi の「デプロイ済み」が staging か本番かを含めて）。入っていなければ、版を上げて alphasysdeploy を更新する本番リリースが要る。この日は 12/2 19:00 以降 alphasyscdk のデプロイをしないが、alphasysdeploy のリリースは別なので、12/2 までに終える。
+
+## 2026-11-30 ＃262〜＃264 は本番に入っていることを確認。0.5.0 のタグが付け替わる注意（alphaexapi-98 経由。記録は alphaexapi の Draft PR ＃267）
+
+- **確認結果（読み取りのみ）**: 本番の ECS（prod-alphasys-cluster / prod-alphasys-unified-service）はタスク定義 `prod-alphasys-unified:3`。デプロイは 11/29 16:01 開始・16:05 COMPLETED、タスクは 16:02 起動。イメージは `alphasys-backend:0.5.0`（ダイジェスト `sha256:f5265623…`）。ECR で、このダイジェストにはタグ「0.5.0」と「8522577」が付く。8522577 は #264 の staging マージのコミットで、#262・#263 も含む（push は 11/29 15:57）。→ **#262〜#264 は本番に入っている。版を上げる本番リリースは、3-1 の前提としては不要**。前のターンの私の懸念は解消。
+- **注意（インフラ側・ユーザー判断）**: 版は 0.5.0 のまま、同じタグが staging へのマージのたびに作り直される。版を上げないまま staging にマージすると、その後に本番のタスクが起動し直されたとき、本番の確認を経ていないコードで動く恐れがある。12/3 の前後に staging へマージするときは注意。
+- 計画書「4. 守るべき点」に追記。扱い（12/2〜12/4 の間は alphaexapi・alphasys の staging へのマージを止める、など）は**ユーザー判断待ち**。
+
+## 2026-11-30 3-2 と 2-4 の順番を確定。アプリの版を全て 1.0.0 にしたい（ユーザー）
+
+- **ユーザー決定**: **2-4（マージ）の後に 3-2（請求書 7・8・9 月の取込）**で確定。計画書 3-2 に反映。
+- **ユーザーの要望**: バージョンを**全て 1.0.0** にしたい。→ 方式案を提示してユーザーの了承を得てから着手する（複数リポジトリ・本番リリースを伴うため）。
+- **方式案の要点（提示済み・未承認）**: alphasys・alphaexapi の package.json と alphasysdeploy の version.json を 1.0.0 に。staging で 1.0.0 のイメージを作り確認 → main → alphasysdeploy で本番。12/2 19:00 より前（12/1 まで）に終える。ECR のタグを IMMUTABLE に戻す（手順書では immutable が前提だが、0.5.0 が付け替わったため、いま MUTABLE になっている可能性が高い）。以後は、staging へのマージのたびに版を上げる運用にする。alphadb（npm パッケージ v1.1.0）は別物で対象外とする案。
+
+## 2026-11-30 アプリの版を 1.0.0 に揃える方式案をユーザーが承認
+
+- **ユーザー承認（ユーザー本人の発言）**: 「方式案でお願いします」。対象は alphasys・alphaexapi の package.json と alphasysdeploy の version.json を 1.0.0 に揃えること（alphadb は対象外）。
+- **段取り**: ①alphasys・alphaexapi の package.json を 1.0.0 にして staging へマージ（コードは同じ、版だけ）→ ②ビルドで ECR に 1.0.0 → alphasysdeploy の staging の version.json を 1.0.0、staging で確認 → ③alphasys・alphaexapi を main へマージ（本番用のビルドはせず staging のイメージを使う）→ ④alphasysdeploy の main の version.json を 1.0.0（ユーザーが本番を更新）→ ⑤ECR のタグを IMMUTABLE に戻す。**12/1 までに終える**（12/2 19:00 以降は本番へのデプロイをしない）。以後は staging へのマージのたびに版を上げる。
+- **依頼先**: alphaexapi-98（alphaexapi）、alphasys-64（alphasys）、alphasyscdk-08（alphasysdeploy・ECR の設定・`.env` の版）。各自の方式案・PR は、実施前にユーザーの了解を取る。
+
+## 2026-11-30 版の運用の前提を確認（alphasys-64 経由）
+
+- alphasys-64: 版を 1.0.0 にする依頼を受領。段取りをユーザーに確認してから着手する。
+- **運用の前提**: alphasys の buildspec は `package.json` の `version` をそのまま ECR のタグに使う。ECR を IMMUTABLE にすると、**版を上げずに staging へマージしたビルドは `docker push` が失敗する**（ドキュメントだけの push はビルドしないので影響しない）。→ **staging へコードをマージするときは毎回版を上げる**運用が前提。alphaexapi も同じ（0.5.0 が付け替わっていた事実と一致）。
+- 計画書「4. 守るべき点」に追記。alphasyscdk-08 にも伝える。
+
+## 2026-11-30 各プロジェクトに回答待ち・PR のパネルを設ける（ユーザーの要望と方式の回答）
+
+- **ユーザーの要望**: 各配下プロジェクトにも Mods パネルを設け、現在の PR と回答待ちを載せる。何度も回答待ちを問い合わせなくて済むように。
+- **ユーザー決定（質問への回答）**: ①回答待ちの元データは**各リポジトリの `docs/PENDING.md`**。②パネルは**各プロジェクトに別々**に出す。そのうえで **alphasystem には全体のダイジェスト版**を出す。alphasystem 自体の回答待ちは詳しく書き、他の配下プロジェクトは「回答待ちあり」だけでよい。
+- **実装**: `tools/claude-mods/alpha-projects`（パネル本体。`/alpha-projects` で開く。開いたプロジェクトの Open/Draft PR と `docs/PENDING.md` の `- [ ] ` 行を出す。alphasystem では全体のダイジェスト）。`docs/PENDING.md` の形式は alphasystem の同ファイルに書いた。
+- **依頼**: 各セッションは、自分のリポジトリに `docs/PENDING.md` を作り、回答待ちを書く・答えが出たら消して conversations に移す。パネルは `--plugin-dir` で読み込む。
+
+## 2026-11-30 パネルが出ない件の調査と、パネルの補強
+
+- ユーザーの質問: サブプロジェクトにパネルをどう表示するか。alphaexapi に回答待ちがあるのに何も出ない理由。
+- 原因（確認できたこと）: パネルのモッドは **alphasystem のこのセッションにだけ**読み込まれている。サブプロジェクトのセッションには、`--plugin-dir` で起動し直さない限り出ない（まだ未実施）。alphaexapi の `docs/PENDING.md` は作業ツリーにあり、回答待ち 2 件を読める。alphadb・alphasys・alphasyscdk の PENDING.md は、各自の PR のブランチにあり、作業ツリーが別のブランチなので、ローカルでは見えない（PR のマージ後に見える）。
+- 画面にパネルが描かれるか（VS Code の拡張）は、こちらから確認できない。
+- 補強: `/alpha-projects` を、パネルが描かれなくても使えるように、**回答待ち・PR をテキストで返す**ようにした。更新のたびに、ステータス行に「回答待ち N ・PR M」を出す。
+
+## 2026-11-30 パネルが表示されなかった原因と対応（alphaexapi-87 経由。記録は alphaexapi の docs/conversations/2026-11-30.md）
+
+- **原因**: VSCode 拡張から起動したセッションでは `--plugin-dir` を付けられず、`CLAUDE_CODE_PLUGIN_DIRS` も設定されていなかったので、モッドがどのセッションにも読み込まれていなかった。→ 前に私が案内した「`--plugin-dir` で起動し直す」は、VSCode 拡張では使えなかった。
+- **対応（ユーザー承認済み、alphaexapi の申告）**: `~/.claude/settings.json` の `env` に `CLAUDE_CODE_PLUGIN_DIRS=C:\Users\yohira\git\alphasystem\tools\claude-mods\alpha-projects` を追加。全プロジェクトのセッションで、**開き直した後から**読み込まれる。
+- README の「使い方」に、この方法を追記（依頼どおり）。
+
+## 2026-11-30 パネルで回答待ちが「PENDING.md なし／なし」と出る不具合を修正（alphaexapi-14 の指摘。ユーザー承認済みの申告）
+
+- **原因**: `pendingOf` が `$.fs.read` の戻り値を `{ text }` として読んでいたが、このビルドの `$.fs.read` は**文字列そのもの**を返す。そのため `text` が undefined になり、例外が `catch` で「ファイルなし」に変わり、全リポジトリが「PENDING.md なし」になっていた。`$` を `any` で受けていたので、型チェックでも見つからなかった（私の実装の誤り）。
+- **修正**: ①`const text = (await $.fs.read(path)) as string` に直した。②`$.fs.exists` で「ファイルなし」と「読み込みのエラー」を分け、エラーのときは「読み込みエラー」と出す。③行の分割を `/\r?\n/` にして、CRLF の `\r` が残らないようにした。値の形を変えたので、保存値のタグを `snapshot-3` に上げた。`claude plugin validate` は通った。型チェック（`$` を型付きにする）は、この環境に `tsc` が無く、未実施。
+- Draft PR #179 に反映。
+
+## 2026-11-30 パネルの本体は ＃179 のマージまでブランチを切り替えない（alphaexapi-14 の指摘）
+
+- `CLAUDE_CODE_PLUGIN_DIRS` が alphasystem の作業ツリーの `tools/claude-mods/alpha-projects` を指しており、このフォルダは #179 のブランチにしかない。マージ前にブランチを切り替えるとパネルが消える。
+- 対応: **#179 がマージされるまで、alphasystem のブランチは切り替えず、記録は同じブランチに積む**。ユーザーに #179 のマージを依頼。alphasystem の `docs/PENDING.md` に回答待ちとして記載。
+
+## 2026-11-30 版 1.0.0 の alphasyscdk 担当分の進捗（alphasyscdk-08 経由。記録は alphasyscdk の docs/conversations/2026-11-30.md）
+
+- **①alphasysdeploy**: version.json を 1.0.0 にする Draft PR #6（base staging）。マージは、alphasys・alphaexapi の 1.0.0 のイメージが ECR にできてから。staging で確かめた後に staging→main の Release PR（#5 と同じ形）。
+- **②ECR**: 読み取りで確認。alphasys-frontend・alphasys-backend とも **MUTABLE**（cdk.json の context による）。cdk.json を IMMUTABLE にする Draft PR #169（`cdk diff SharedStack` は ImageTagMutability の 2 つだけ）。**反映（deploy:shared）は、staging で 1.0.0 を確かめた後、12/2 19:00 より前**（1.0.0 を作り直すときに上書きできるよう、確認の後）。「staging へマージするたびに版を上げる」運用は、手順書と shared-stack.ts のコメントに記載。
+- **③`.env`**: staging と本番の両方が 1.0.0 になった後に、alphasyscdk が 1.0.0 に書き換える（CDK の反映でタスク定義が古い版に戻るのを防ぐ）。`.env.example` は #169 で 1.0.0。
+- alphasyscdk の `docs/PENDING.md`（回答待ち 4 件、#169 に含む）。
+- **依頼（alphasystem から中継）**: alphasys・alphaexapi の 1.0.0 のイメージが ECR にできたら、alphasyscdk-08 に知らせる。
+- **順序（12/1 までに終える）**: 1.0.0 のイメージ（alphasys・alphaexapi の staging へのマージ）→ ECR にできる → alphasysdeploy #6 を staging へ → staging で確認 → main へ（alphasys・alphaexapi の main、alphasysdeploy の Release）→ ECR を IMMUTABLE に（#169、deploy:shared）→ `.env` を 1.0.0。
+
+## 2026-11-30 セッションの開き直しで担当セッションの名前が変わった。版 1.0.0 の担当を依頼し直し
+
+- ユーザーが各セッションを開き直したため、**前任の alphaexapi-98・alphasys-64（と alphaexapi-14・-87）は届かない**。いまの宛先: alphaexapi-77・alphaexapi-5d（2 つ）、alphasys-ed、alphadb-da・alphasyscdk-08（変更なし）。
+- 版 1.0.0 の依頼（alphasystem docs/conversations/2026-11-30.md の「版を 1.0.0 に揃える方式案をユーザーが承認」）を、新しいセッションに送り直した。**alphaexapi は 2 つあるので、担当を 1 つに決める**よう依頼。決め方はユーザー判断（alphasystem の `docs/PENDING.md` に記載）。
+- 順序・期限（12/1 まで）は変更なし。
+
+## 2026-11-30 版 1.0.0 の alphaexapi の担当は alphaexapi-77 に決定（alphaexapi-77 経由）
+
+- **ユーザー決定（alphaexapi-77 の申告）**: 版 1.0.0 の alphaexapi の担当は **alphaexapi-77**。alphaexapi-5d は参照のみ。
+- alphaexapi-77 は package.json を 1.0.0 にする Draft PR（base staging）を作る。PR のリンクと、staging の ECR 確認の結果は、改めて届く。
+- alphasystem の `docs/PENDING.md` から、この担当決めの行を消した（回答済み）。
+
+## 2026-11-30 版 1.0.0: alphaexapi の Draft PR ＃268（alphaexapi-77 経由）
+
+- alphaexapi の Draft PR **#268**（base staging）。差分は `package.json` の version と `package-lock.json` の版 2 か所だけ。コードの変更なし（`npm install` は使っていない）。
+- 次: **ユーザーが #268 を staging にマージ** → ECR に `alphasys-backend:1.0.0` ができたことを alphaexapi-77 が確認 → alphasyscdk-08 に直接知らせる（alphasystem にも一報）。
+
+## 2026-11-30 ユーザーの質問: GitHub のマージ等のイベントを拾えないか／alphasystem セッションの 3 役を分離すべきか
+
+- **質問 1**: 各 GitHub プロジェクトのマージなどを、ユーザーが逐一報告するのではなく、トリガーイベントとして拾えないか。
+- **質問 2**: alphasystem セッションの役割は ①社内システムの設計・進捗・結合試験、②配下サブプロジェクトの管理、③ドキュメント作成・Claude の管理方式の決定、の 3 つ。①②③のセッションを分離したほうがよいか。
+- 回答案（推奨）を提示し、ユーザーの判断待ち（`docs/PENDING.md` に記載）。
+
+## 2026-11-30 マージ済みの ＃179 のブランチへ誤って push。新しい PR ＃181 を作成。古いブランチの削除は許可待ち
+
+- #179 がマージ済みなのを確認したのに、同じブランチ（`docs/cutover-status-1130`）へ push した。新しいブランチ `docs/pending-1130-trigger` から Draft PR #181（base staging）を作り直した。パネル本体（`tools/claude-mods/alpha-projects`）は #179 のマージで staging に入っているので、ブランチを切り替えても消えない。
+- マージ済みの古いブランチ（`docs/cutover-status-1130`、`docs/cutover-record-1129` ほか。ローカルとリモート）の削除は、自動の判定で止められたため未実施。**ユーザーの許可待ち**（`docs/PENDING.md` に記載）。
+- 運用: push の前に PR の状態を確認するコマンドは、結果が MERGED でも後続が走る形だった。以後は、MERGED のときは push しない形（確認と push を分ける）にする。
+
+## 2026-11-30 マージ検知・役割分離・古いブランチの削除は推奨どおりに決定（ユーザー）
+
+- **ユーザー決定**: 「推奨どおりでお願いします」。次の 3 点。
+  1. **マージ検知**: パネルが 5 分ごとに各リポジトリを確認し、マージされた PR をトーストで知らせる。alphasystem セッションの監視は別途（本番への反映は、検知しても自動にせず、ユーザーの承認）。
+  2. **役割分離**: ② 調整は現セッションに残す／① 設計・結合試験は 12/3 の後に別セッション／③ ドキュメント・Claude 管理は必要時に別セッション。同じリポジトリを使うセッションは作業ツリーを分ける（`git worktree`）。役割は名前ではなく役割で書く（名前は開き直すたびに変わる）。→ alphasystem の `CLAUDE.md` に追記。
+  3. **古いブランチの削除**: 許可。マージ済みの PR のブランチ（`docs/cutover-status-1130`〈ローカル・リモート〉、`docs/mf-invoice-csv-1126`、`docs/dc-selfpay-1125`）を削除した。マージ状況が確かめられないブランチ（`feature/...` ほか）は削除していない。
+- **実装**: パネルに 5 分ごとの再読込とマージのトーストを追加（`claude plugin validate` 通過）。alphasystem セッション自身の監視は未実装（必要なら別途、監視ツールで）。
+
+## 2026-11-30 ＃181 をユーザーがマージ。回答待ちの整理
+
+- ユーザーが #181 をマージした（パネルのマージ検知と `CLAUDE.md` の役割分担が staging に入った）。ユーザーの認識は「回答待ちはない」。
+- 確認の結果: **ユーザーの判断を待つ質問は、ない**。ただし、**ユーザーの作業として残っているもの**がある。版 1.0.0 の PR のマージ（alphaexapi #268、alphasys〈alphasys-ed が作成予定〉、alphasysdeploy #6、alphasyscdk #169。12/1 までに、順序どおり）と、docs の Draft PR（alphaexapi #267、alphasys #350、alphadb #152）のマージ。`docs/PENDING.md` を、質問ではなく**ユーザーの作業**として書き直した。#179 のマージ待ちの行は、マージ済みなので削除。
+
+## 2026-11-30 版 1.0.0: alphasys の Draft PR ＃351（alphasys-ed 経由）
+
+- alphasys の Draft PR **#351**（base staging）。変更は `package.json` と `package-lock.json` の version の行だけ（0.5.0 → 1.0.0）。コードの変更なし。
+- 次: **ユーザーが #351 を staging にマージ** → ECR に `alphasys-frontend:1.0.0` ができたことを alphasys-ed が確認し、alphasyscdk-08 に直接知らせる（alphasystem にも一報）→ main へ（12/1 まで）。
+- alphasystem の `docs/PENDING.md` の版 1.0.0 の行に、#351 を反映（「作成予定」を削除）。
+
+## 2026-11-30 ECR のタグの並び順の質問と、1.0.0 のイメージができたことの確認
+
+- **ユーザーの質問**: backend のタグは `1.0.0, 69a4ff0`（版が先）だが、frontend は `2e650be, 1.0.0`（版が後）。以前は `0.5.0, 690e8fe`（版が先）だった。
+- **確認結果（staging の ECR を読み取りで確認）**: 1 つのイメージに版のタグとコミットのタグの 2 つが付いており、**同じイメージ**を指す。並び順は ECR の表示の順で、意味はない（アルファベット順でも、付けた順でもない。`2e650be`, `1.0.0` はアルファベット順でもない）。buildspec は alphasys・alphaexapi とも、版のタグ → コミットのタグの順に付けており、同じ。問題なし。
+- **ついでに確認できたこと**: ECR に **backend `1.0.0`（`69a4ff0`、11/30 11:30 push）と frontend `1.0.0`（`2e650be`、11/30 11:33 push）ができている**。それぞれ alphaexapi #268・alphasys #351 の staging へのマージのコミット。ユーザーがマージ済み（git の履歴で確認）。→ 次は、alphasysdeploy #6 を staging にマージして staging で確認（ユーザーの作業。alphasyscdk-08 への連絡は各担当）。
+
+## 2026-11-30 alphasysdeploy ＃6 をユーザーがマージ（staging に 1.0.0 をデプロイ中）
+
+- ユーザーが alphasysdeploy #6（`version.json` を 1.0.0 に。base staging）をマージした（マージ 11/30 02:40 UTC）。
+- 確認（staging の読み取り）: `StagingEcsDeployPipeline` は Source・ImageBuild が成功、**Deploy が進行中**。ECS はタスク定義 `staging-alphasys-unified:91` に入れ替え中（新しいデプロイが IN_PROGRESS、古いほうが DRAINING）。完了は、この記録の時点では未確認。
+- 次（ユーザーの作業。12/1 まで）: ③staging で動作を確認 → ④alphaexapi・alphasys を main へ（本番用のビルドはせず staging のイメージを使う）→ ⑤alphasysdeploy を main へ（staging→main の Release PR）→ ⑥alphasyscdk #169（ECR を IMMUTABLE に）を反映。
+
+## 2026-11-30 版 1.0.0 の作り直し（法人番号検索の不具合）— alphaexapi-77 からの報告
+
+- **報告元**: alphaexapi-77（ユーザー本人の発言ではなく、セッション間の連絡。「ユーザーの決定で」とのこと。alphasystem 側ではユーザーの直接の確認は未取得）。
+- **不具合**: 法人番号検索が staging・本番で動いていない。`CORPORATION_BASE_URL` が ECS にもどこにも設定されていない。
+- **方針（alphaexapi-77 の説明）**: 修正を入れて**同じ 1.0.0 を作り直す**（ECR はまだ MUTABLE なので同じタグを付け直せる）。alphasyscdk-08 には、作り直した 1.0.0 を確かめるまで ECR の IMMUTABLE 化（#169）を待つよう伝達済み。
+- **alphasystem の確認事項（alphaexapi-77 へ返信）**: ①設定の置き場所（ECS のタスク定義＝alphasyscdk の変更が要るか、コードの既定値で足りるか）。要る場合は alphasyscdk の PR と、本番への反映（CDK デプロイ）が 12/2 19:00 までに間に合うか。②作り直した後、**staging の ECS を新しいイメージで入れ替え直す必要**がある（同じタグでは、タスクの再起動か再デプロイをしないと古いイメージのまま）。③main への反映は、作り直した 1.0.0 の staging 確認の後。
+- 影響: ユーザーの作業の順序は変わらないが、③「staging で動作を確認」は**作り直し後のイメージで**行う。ECR の IMMUTABLE 化はその後。
+
+## 2026-11-30 版 1.0.0 作り直しの回答（alphaexapi-77）— 修正は alphaexapi ＃271
+
+- **修正**: alphaexapi の Draft PR **#271**（base staging、版は 1.0.0 のまま）。`CORPORATION_BASE_URL` が無いときは `https://web-api.invoice-kohyo.nta.go.jp/1`（公開 URL。秘密ではない）を使う**コードの既定値（方式 A）**。alphasyscdk の変更・CDK デプロイは**不要**。
+- **ユーザーの決定（alphaexapi-77 のセッションでの選択式の質問への回答として、alphaexapi-77 が報告。記録は alphaexapi の docs/conversations/2026-11-30.md、Draft PR #270）**: (a) 12:3x ごろ「方式 A: コードに既定値」「#268 に含めて 1.0.0 で出す」。(b) #268 が 11:26 にマージ済みと分かり再質問 → 12:4x ごろ「1.0.0 を作り直す」（もう一つの選択肢は「1.0.1 で出す（推奨）」）。
+- **staging の入れ替え**: パイプライン（imagedefinitions）が ECS のデプロイまで自動で行う見込み（11/29 に 0.5.0 を作り直したときも自動で起動し直された）。マージ後、alphaexapi-77 が ECR の 1.0.0 のダイジェストと、staging のタスクがそのダイジェストで動いていることを確認。動いていなければユーザーに判断を仰ぐ。画面での法人番号検索の確認は**ユーザー**。
+- **順序（変更なし）**: #271 のマージ（ユーザー）→ 作り直した 1.0.0 と staging の確認 → alphasyscdk-b0 と alphasystem-09 に連絡 → ECR の IMMUTABLE 化・`deploy:shared`（alphasyscdk）→ main へ反映。
+
+## 2026-11-30 作り直した 1.0.0 の staging 確認が完了（alphaexapi-77 の報告）
+
+- alphaexapi **#271 は 12:59 に staging にマージ**済み。ECR の `alphasys-backend:1.0.0` は **def8d8e**（13:02、sha256:cba98eb8…）に付け替わった。staging のタスクも同じダイジェストで動いている（alphaexapi-77 が確認）。frontend の 1.0.0（2e650be）は変更なし。
+- **法人番号検索が staging で正常に動くことを、ユーザーが確認した**（alphaexapi-77 の報告）。
+- alphasyscdk-b0 には「1.0.0 は確定。IMMUTABLE 化と `deploy:shared` はユーザーの指示で」と伝達済み。
+- **次（ユーザーの作業。12/1 まで）**: ③alphaexapi・alphasys を main へ → ④alphasysdeploy を main へ（staging→main の Release PR）→ ⑤alphasyscdk #169（ECR を IMMUTABLE に、`deploy:shared`。12/2 19:00 まで）。
+
+## 2026-11-30 アプリの版 1.0.0 への統一が完了（alphasyscdk-b0 の報告＋git で確認）
+
+- **ECR を IMMUTABLE に**: 15:43、ユーザーの指示で `deploy:shared` を実施（alphasyscdk #169、マージ済み）。これで 1.0.0 は上書きできない。**以後は staging へマージするたびに版を上げる**（上げ忘れると ECR への push が失敗）。frontend の staging での確認の報告は受けていないが、ユーザーの判断で待たずに IMMUTABLE にした（alphasyscdk-b0 の報告）。
+- **main への反映**（git で確認）: alphaexapi #269、alphasys #352（Staging→main、15:39 JST にマージ）、alphasysdeploy #7（staging→main）。ユーザーのマージ。
+- **両環境が 1.0.0**（alphasyscdk-b0 の報告）: staging は `staging-alphasys-unified:91`（13:10 COMPLETED）、本番は `prod-alphasys-unified:4`（15:49 ごろ COMPLETED。本番のダイジェストは staging と同じ）。本番の確認は alphasyscdk-b0 の報告のみで、alphasystem は読み取り確認していない。
+- alphasyscdk の `.env` の FRONTEND/BACKEND_PACKAGE_VERSION を 1.0.0 に書き換え済み。
+- → **12/1 期限の版 1.0.0 の作業は全て完了**。`docs/PENDING.md` の該当行を削除した。
+
+## 2026-11-30 本番の 1.0.0 を alphaexapi-77 が確認（法人番号検索の修正も本番に入った）
+
+- 本番の `MainEcsDeployPipeline` は 15:43 開始、15:49 に Succeeded。本番の ECS タスク（15:46 起動）の alphaexapi コンテナは `alphasys-backend:1.0.0`（sha256:cba98eb8…、staging と同じダイジェスト）、frontend も 1.0.0。（alphaexapi-77 の確認。alphasyscdk-b0 の報告と一致）
+- alphaexapi #269（staging→main）は 15:39 にマージ済み。alphaexapi の版 1.0.0 の担当（①〜③）は完了。
+- 法人番号検索の修正（#271）も本番に入った。**本番の画面での確認はユーザーの作業**（本番の確認はユーザーが行う方針）。→ `docs/PENDING.md` に追記。
+
+## 2026-11-30 本番の法人番号検索の確認完了、確認作業の重複を避ける運用（ユーザー指示）
+
+- **ユーザーが、本番の画面での法人番号検索の確認を完了**（11/30）。`docs/PENDING.md` の該当行を削除。
+- **ユーザーの指示（運用の変更）**: 本番の 1.0.0 の確認を alphasyscdk と alphaexapi が互いに連絡なしで行い、同じ確認が重複した。**確認・検証の連絡は alphasystem を起点にし、重複を省く**。ただし**観点が違えば両方でやってよい**。
+- **運用**: ①環境（staging・本番）に対する確認・検証を始める前に、各担当は alphasystem に「何を・どの観点で確認するか」を知らせる。②alphasystem は同じ観点の確認が重複しないよう、担当を一つに決めて全員に知らせる。③確認した担当は結果（確認した観点・対象・時刻・ダイジェスト等）を alphasystem に知らせ、alphasystem が他の担当に共有する。④観点が違う確認（例: CDK の構成と、アプリの画面・動作）は、それぞれがやる。
+- 反映: alphasystem の `CLAUDE.md`（セッション間の連携ルール）に追記。ユーザー向けの確認観点はこの運用でも変わらず、本番の確認はユーザーが行う。
+
+## 2026-11-30 12/3 当日の段取りを各担当に確認（ユーザー指示）
+
+- **ユーザー指示**: 各担当に、12/3 当日の段取りを確認する。
+- **送信先と質問**（計画 `docs/design/2026-11-26-本番移行-計画.md` を参照させた）:
+  - alphadb-af: 2-1 確認（`RESULT: SUCCESS`・`check.sql`）と失敗時の手動再実行、2-2 タイマー停止、2-3 `DROP SCHEMA nightly`、2-4 マージ SQL（9:00 前。手順・事前確認・戻し方）、夕方のバックアップタイマー有効化と staging 夜間移行の停止（4-1）、凍結〜01:00 の間の事前作業。
+  - alphaexapi-77: 3-4 営業メール切替（staging OFF → 本番 ON、再起動、確認）、3-1・3-2・3-3 の取込の手順・順序・所要・ファイル、7月 CSV の再確認、2-4 との前後関係、0-6（`.env.prod` の URL、SES、MF 本番認可）の状況。
+  - alphasyscdk-b0: 0-5 の状況、12/2 19:00〜12/3 のインフラ変更の凍結と監視、WAF の本番有効化はカットオーバー前後を避ける前提、バックアップ確認 Lambda、当日の待機が要る場面。
+  - alphasys-ed: 3-6 本番動作確認のチェックリスト、2-4・3-1・3-2 の前後で画面側が確認すべきこと、凍結〜12/3 の変更予定。
+  - alphasysdeploy-b6: `version.json` の変更予定の有無、緊急修正の手順と所要（ECR は IMMUTABLE）、本番のデプロイ状態の確認方法。
+- **次**: 回答が来たら、`docs/design/2026-11-26-本番移行-計画.md` に当日の時刻表（担当・実行者・確認の観点）としてまとめ、ユーザーに提示して承認を得る。未定・ユーザー判断が要る点は、背景・選択肢・推奨・記録リンクを付けて出す。
+
+## 2026-11-30 12/3 当日の段取り: alphasysdeploy-b6 の回答
+
+- **version.json は 12/2 19:00〜12/3 の間、変更しない**。現在は main・staging とも `{"alphasys":"1.0.0","alphaexapi":"1.0.0"}`（#6 は 11:40 に staging、#7 は 15:43 に main へ）。本番の ECS は `prod-alphasys-unified` のタスク定義 :4（desired 1・running 1、rollout COMPLETED、frontend・backend とも 1.0.0）。
+- **期間中の注意**: alphasysdeploy は push でパイプラインが動く。README だけの変更でも **main へは push しない**。
+- **緊急修正（例: 1.0.1）の手順**: ①alphasys／alphaexapi で版を 1.0.1 に上げて staging にマージ（CI が ECR に push。ECR は IMMUTABLE のため、版の上げ忘れは push だけが失敗し、CodeBuild は「成功」と出るので気づきにくい。1.0.0 のまま作り直し不可。本番向け CI はビルドせず staging のイメージを使う）→ ②ECR に 1.0.1 があることを確認 → ③alphasysdeploy で `version.json` の該当キーだけを 1.0.1 にして PR（base staging）→ staging で確認 → ④Release PR（staging → main）で本番が入れ替わる。
+- **所要の実績**: パイプラインは staging・本番とも 1 回 5〜6 分。alphasysdeploy の部分だけなら PR 2 本とパイプライン 2 回で最短 15〜20 分（アプリのビルド、ユーザーのマージ、staging 確認は別）。ECR にタグが無いとパイプラインは ImageTagCheck で止まり、本番は前の版のまま動き続ける。
+- **戻し方**: `version.json` を前の版に戻して同じ流れで出す。急ぐときは `aws ecs update-service … --task-definition prod-alphasys-unified:<前のリビジョン>`（今は :4）でも戻せるが、その後に `version.json` を直さないと次のパイプラインで上書きされる。版を変えずに動かし直すときは `start-pipeline-execution` の前に、必ず main の `version.json` を確認する（11/16 に 0.1.0 のまま動かして本番が古い版に戻った事例）。
+- **本番のデプロイ状態の確認方法**: `MainEcsDeployPipeline` の状態と履歴、`describe-services`、`describe-task-definition`（動いている版）、`git show origin/main:version.json`、ECR の `imageTagMutability`（両方 IMMUTABLE なら正しい）。本番の読み取り確認は、ユーザーの承認を得て行う。
+- **扱い**: 回答がそろった後に、計画ファイルへ「緊急修正の手順」「期間中の運用（main へ push しない）」としてまとめる。残りの回答待ち: alphadb-af、alphaexapi-77、alphasyscdk-b0、alphasys-ed。
+
+## 2026-11-30 12/3 当日の段取り: alphaexapi-77 の回答
+
+- **3-4 営業メールの切替**（手順: alphaexapi `docs/design/2026-11-15-営業メール取り込みのon-off.md`）: 値は alphasyscdk の `cdk.json` の `salesMailPollingEnabled`（環境ごと）。(1) staging を false で deploy → (2) staging のログ（`staging-alphasys-backend`）に「営業メール取り込みは無効」→ (3) 本番を true で deploy → (4) 本番のログに「営業メール取り込みは有効（接続先 …）」、10 分以内に「メール取り込み完了」。**再起動が要る**（deploy でタスク定義が変わり、タスクが起動し直す）。接続先が本番用のメールボックスであることもここで確認。
+- **3-1・3-2・3-3 の取込**（すべて本番の alphasys の画面から、ユーザーが行う）:
+  - 3-1: 52 本。手順は alphaexapi `docs/design/2026-11-26-債務支払CSV-取込順.md`。置き場所 `G:\マイドライブ\社内システム\MFクラウド\債務支払\過去データ`（52 本そろっている）。30〜40 分。**取込順の表のファイル名は古く、2・6・10・13 番は再ダウンロードした「…_2026-11-27.csv」が正しい**（表の直しは alphaexapi で行う。ユーザー承認待ち）。電帳法書類 ID の引き当ては取り込んだ人の MF 認可（債務支払）を使う（未認可でも取込は成功し、証憑表示時に引く）。**3-1 の前に本番の MF 認可（債務支払）を済ませることを推奨**。
+  - 3-2: 7→8→9 月、すべて新規。7 月は「…_202607_契約番号付き.csv」（③の再確認の後）、8 月は `From_MFクラウド請求書_20260831_out_merged.csv`、9 月は `MFクラウド請求書_20260930_OUT.csv`。10 分程度。**計画書 3-2 の冒頭が「更新（ADD）」のままで決定と食い違っていた → 本日、計画書を「すべて新規」に直した**。
+  - 3-3 DC: 本番でプレビューを行い、エラー件数と削除対象（「CSV に無いため加入者コードと DC 金額を消した」社員）を確認してから実行。数分。2-2 の後。**★DC 加入者一覧 CSV の置き場所とファイル名が不明（alphaexapi は把握していない）→ ユーザーに確認が必要**。**◆本番の基礎年金番号の 0 欠けが alphadb #142 で直っていることの事前確認**（staging は 11/26 に確認済み）。
+  - 順番（案）: 3-3 と 3-4 は 9:00 まで。3-2 と 3-1 は 9:00 以降でもよい。ジョブのロックが共通のため同時には動かない。**3-1 と 3-2 のどちらを先にするかは未定**（alphaexapi はどちらでもよい）。
+- **③ 7 月の加工 CSV の再確認**: ユーザーが 2-1 の成功を確かめて alphaexapi に指示 → alphaexapi が SSM で本番の踏み台（ProductionStack/SsmEc2/Bastion）を通し、本番 DB に読み取りだけで接続 → スクリプトを再実行（出力は scratchpad。G: は上書きしない）→ 件数（57・0・0）と G: の「…_契約番号付き.csv」のハッシュを比較して報告 → トンネルを閉じる。一致すれば 3-2 へ。違えば、作り直すかをユーザーが決める。5〜10 分。**◆その時刻に alphaexapi のセッションが動いている必要がある**（またはユーザーが開き直して指示）。
+- **④ 順序（変更なし）**: 2-2 → 2-4（9:00 前）→ 3-1。3-2 も 2-4 の後。③は 2-1 の後なら 2-4 と前後してよいが、3-2 の前に終える。
+- **⑤ 0-6**: alphaexapi では把握できない。★本番の SSM の値（`.env.prod` の URL 系）は未確認。★SES の状況（sandbox か）と、本番の ECS に `MAIL_DRIVER=ses` が渡っているかは未確認 → alphasyscdk に確認。◆MF の本番認可は ADMIN が各自（`/common/mf-oauth` で「債務支払」「請求書」）。★本番のコールバック URL（`MF_OAUTH_REDIRECT_URI`）が MF 側のアプリに登録済みかは未確認。`CORPORATION_BASE_URL` は #271 のコードの既定値により不要。
+- **alphasystem の対応**: ①計画書 3-2 を修正（済み）。②alphasyscdk-b0 に、ECR が IMMUTABLE になった後の deploy の手順（`deploy:staging`／`deploy:prod`、`version.json` との関係）、SES、`MAIL_DRIVER`、本番の SSM の値を確認する。③ユーザーに、DC 加入者一覧 CSV の置き場所、3-1 と 3-2 の順番、②の時刻（3-4 を何時に行うか）を、回答がそろった後に判断待ちとして出す。
+
+## 2026-11-30 12/3 当日の段取り: alphasyscdk-b0 の回答（3-4 とデプロイ凍結の食い違い）
+
+- **⚠ 食い違い**: 3-4 の営業メール切替は **CDK のデプロイが要る**（`SALES_MAIL_POLLING_ENABLED` は SSM ではなく alphasyscdk の `cdk.json` の `salesMailPollingEnabled`。今は staging=true・本番=false）。一方、11/27 の決定は「12/2 19:00〜12/3 は alphasyscdk のデプロイなし」。→ **3-4 の本番 ON は凍結の例外になる**。
+- **0-5（staging の Google サービスアカウントの分離）**: 未着手。ユーザーが Google Cloud で staging 専用のサービスアカウントと staging 用の共有ドライブを作るのを待っている（本番ドライブには閲覧のみを付ける）。作った後のインフラ作業（鍵手順書、配置スクリプト、SSM の差し替え、staging の ECS 再起動、`template-ids.staging.json` と `deploy:staging`）は alphasyscdk。12/1 中に作れば 12/2 19:00 より前に終えられる見込み。間に合わなければカットオーバーの後（最初のマスキング＆リストアより前）。**12/3 当日はやらない**。
+- **監視**（本番の CloudWatch アラームは 0 件。CDK にもない）: 夜間移行は `/alphasys/prod/nightly-migration`（最後の `RESULT:`）、アプリは `prod-alphasys-backend`・`prod-alphasys-frontend`、DB は `/aws/rds/cluster/prod-alphasys-db-cluster/postgresql`、ECS は `prod-alphasys-unified-service` の rolloutState とタスク数、CodePipeline は `MainEcsDeployPipeline`。Google Chat への自動通知は、本番は 12/4 7:30 のバックアップ確認だけ。アラームを足すのは**カットオーバーの後**（方式案を出す）。
+- **注意**: 12/2 19:00〜12/3 に alphasysdeploy の main へマージすると本番のタスクが入れ替わる（alphasysdeploy-b6 の回答と一致。マージしない）。
+- **WAF**: カットオーバー前後を避ける前提で合っている。本番は未反映で 12/2 案は取り下げ済み。日付はカットオーバーの後に決める。本番の Webhook（`/alpha/prod/alphasyscdk/WAF_REPORT_WEBHOOK_URL`）の登録はユーザーの作業（急ぎではない）。
+- **バックアップ確認 Lambda**: `prod-alphasys-db-backup-check` は ENABLED、`cron(30 7 * * ? *)` Asia/Tokyo、開始 12/4 07:00。11/29 の手動実行で「取得済み」を確認済み。残りは 12/3 夕方に alphadb が Bastion のタイマーを有効化 → 12/4 02:00 に初回取得 → 7:30 に通知。通知を見て「取得済み」を確かめる担当は alphasystem が決める。
+- **alphasyscdk の推奨案（3-4）**: (a) staging の OFF は 12/2 19:00 より前に済ませる（staging の IMAP ユーザーは 11/27 に分けたので、早く OFF にしても困らない。両方 OFF の間のメールは未読で残り、本番を ON にした後に取り込まれる）。(b) 本番の ON は 12/3 に、凍結の例外として `deploy:prod` を 1 回だけ流す（9:00 の前か後かはユーザーが決める）。PR は事前に作り、diff が `salesMailPollingEnabled` とタスク定義の版（1.0.0）だけであることを確かめておく。代案: 本番の ON をカットオーバーの後（例: 12/4）にずらす（その間のメールは未読で残る）。今日の `diff:prod` は、タスク定義のイメージのタグ 0.5.0 → 1.0.0 だけ（動いているイメージは同じ。タスクは起動し直す）。
+- **未回答**: alphasystem から追加で聞いた、ECR IMMUTABLE 後の deploy 手順、本番の SES・`MAIL_DRIVER`、本番の SSM の値、`MF_OAUTH_REDIRECT_URI`（送信済み。この回答の時点では未反映）。
+- **ユーザーの判断が要る点**: ①3-4 の staging OFF の時期と、本番 ON の時期（凍結の例外にするか）②0-5 のサービスアカウントを作る日 ③本番のアラームを足すか（カットオーバーの後でよい）。→ `docs/PENDING.md` に追記。
+
+## 2026-11-30 12/3 当日の段取り: alphasys-ed の回答（3-6 の動作確認チェックリスト）
+
+- **変更予定**: 12/2 19:00〜12/3 に alphasys で入れる変更は**なし**（open の PR なし。1.0.0 は #351・#352 で staging・main に入っている）。緊急修正が要る場合は版を 1.0.1 に上げる（ECR が IMMUTABLE）。凍結後は本番へのデプロイをしない方針なので、その場合はユーザーの判断が要る。
+- **3-6 のチェックリスト（確認者＝ユーザー）**:
+  - ログイン: `/login` から Google で。ADMIN は `/admin/`、USER は `/user/`。夜間移行で `alp_users` が入れ替わった後なので、USER のアカウントでも 1 回。ADMIN で `/manager`・`/common` が開く。
+  - BOX リンク（3-2 の後）: `/sales/bill` の 2026-07・08・09 の売上の請求の編集画面で「文書ファイル」欄に「MF クラウドBOX で開く」リンクが出る。7・8 月は D 案のため 1 品目に複数のリンクが出ることがあるが想定どおり。
+  - 債務支払の証憑（3-1 と、確認者の MF 認可〈3-5〉の後）: 2024-09 以降の仕入で、文書ファイルの無い請求に MF 債務支払の証憑が出る。表示は ADMIN だけ。MF 認可前は 412（「MF債務支払との連携が必要です」）。
+  - DC（3-3 の後）: `/common/mf-jobs` の「DC取込」が完了で件数がプレビューと同じ。`/manager/dc` の一覧と `/manager/employee-info/{scode}` の「DC」欄が一致。削除された社員は加入者番号が空、拠出額・自己負担額が 0。
+  - 法人番号検索: 取引先の追加・編集で 13 桁を入れて「インボイス検索」。本番は 11/30 に確認済みなので軽く 1 回。
+- **2-4 の前後**: 前に、preview の SQL の結果から組を 2〜3 個選び、`/sales/bill` で 2 行になっていることと合計金額を控える。後に、同じ組が 1 行で金額が同じこと。消えた 73 行の billNo を開くと「請求情報が見つかりませんでした」のエラー（404 ではない）。
+- **3-1 の注意**: 取込モードの初期値は「追加」で、**対象月も毎回手で合わせる**。52 回それぞれで、対象月＝費用計上月と新規／追加を取込順の表と突き合わせる。同時に動かせるジョブは 1 本。`/common/mf-jobs?month=…` で完了を見てから次へ。取込の間は 2024-08〜2026-09 の仕入の請求を編集しない（新規は対象月の分を消して作り直す）。後に、消える 4 件（4884・4988・5078・5144）が一覧から消えていること。
+- **3-2 の注意**: **初期値が「追加」なので、新規に切り替え忘れないこと**（追加は加算で、取り込み直すと金額が倍になる）。前に、7〜9 月の売上の請求の件数と金額の合計を控える（7 月 57・8 月 60・9 月 59 行）。後に、件数と金額が同じで BOX リンクが出ること（新規なので発行日は消える。決定済み）。取込の間は 7〜9 月の売上の請求を編集しない。
+- **未定・ユーザーの判断が要る点**: ①3-6 の証憑の確認は MF の本番認可（3-5）の後に回す（順序）②3-6 を「9:00 前: ログイン・DC・法人番号検索」と「日中の取込の後: BOX・証憑」の 2 回に分ける案 ③frontend 1.0.0 の staging での確認が無いまま IMMUTABLE になった件（コードは 0.5.0 と同じ）。12/3 の 3-6 で本番を確かめれば足りるか ④2-4 の前後に見る組は、preview の出力からユーザーが選ぶ ⑤3-1・3-2 の取込中に編集しないことを利用者に周知するか。
+- **alphasystem の対応**: 回答がそろった後、計画書に当日の時刻表（担当・実行者・確認の観点）としてまとめ、判断待ちを背景・選択肢・推奨・リンク付きでユーザーに出す。
+
+## 2026-11-30 12/3 当日の段取り: alphadb-af の回答と alphasyscdk-b0 の追加回答（5 担当そろった）
+
+- **alphadb-af**（手順の本体: alphadb `prisma/doc/migration/cutover_runbook.md`、記録は alphadb Draft PR #153。本番の実行はすべてユーザー、Bastion へは SSM セッション）。
+  - 根拠: staging の夜間移行は 11/29・11/30 とも 01:00:18 開始、01:00:29 に `RESULT: SUCCESS`（約 11 秒）。旧システムのダンプの LastModified は 00:00:07 JST（凍結 19:00 の後）。payable restore は restored=1727・mismatched=0。
+  - **2-1（5 分）**: `/alphasys/prod/nightly-migration` の最新ストリームで、ストリーム名 `nightly-20261203-01xxxx`・`RESULT: SUCCESS`・LastModified が 2026-12-02T15:00Z 以降・`mismatched=0` と check ok を確認。失敗時は `RESULT: FAILED (STEP x)` と前の行を alphadb へ → 本番 Bastion で `sudo systemctl start alphadb-migration.service`（1 回 1 分以内。失敗した実行はロールバックされ、凍結中なので再実行しても入力は失われない）。STEP check-freshness の失敗は旧システム側のダンプを先に確認。直せなければ 9:00 の開始を遅らせるかを alphasystem とユーザーで判断。
+  - **2-2（5 分、最重要）**: `is-active`（inactive を確認）→ `disable --now alphadb-migration.timer` → ユニットファイルを削除 → `daemon-reload` → `mask`（timer・service とも masked、`list-timers` に出ない）。以後 `setup_bastion.sh` は実行しない。**2-3（5 分）**: `check.sql`（check ok）→ 件数 SQL → `DROP SCHEMA nightly CASCADE` → nspname='nightly' が 0 件。staging の nightly 削除は、staging の夜間移行を止めた後（夕方）。**計画 2-3 の「staging でも実行」は 4-1 と同じタイミングに読み替える**。
+  - **2-4（2-3 の後、9:00 前、15 分）**: SQL は alphaexapi の `docs/design/sql/2026-11-26-bill-recipt-merge-preview.sql`・`…-merge.sql`（#258 は main に入っている）。(1) 事前ダンプ（alphadb の提案。ユーザー判断待ち）: 本番 Bastion で `sudo systemctl start alphadb-backup.service` → DB 全体が `s3://alphasys-prod-db-backup-938812705475/daily/2026-12-03/` に入る（約 3 秒、7 日保管、Bastion に残らない）。代替は 2 表だけの `pg_dump`（Bastion に残るファイルを手で消す必要）。(2) preview（読み取りのみ）: 期待値は 72 組・73 行・申請番号が 2 種類以上の組 0、金額合計を控える。違えば止めて alphaexapi・alphadb へ。(3) 本体: `--single-transaction`。最後の合計が preview と同じで行が 73 減っていればよい（SQL が重複 0・合計不変を確かめ、合わなければ全体をロールバック。何度流しても同じ結果）。**戻し方（未試験）**: (1) のダンプから `pg_restore --data-only` で 2 表を入れ直す。戻せるのは 3-1・3-2 の取込と業務の入力の前だけ。
+  - **夕方（10 分）**: 6-1 staging の夜間移行の停止（mask）と nightly の DROP、6-2 本番の `sudo systemctl enable --now alphadb-backup.timer`（`list-timers` の NEXT が 12/4 02:00 JST）。12/4 7:30 に Chat に「✅ 取得済み」。あわせて本番に夜間移行の 12/4 のストリームが無いことを確認（runbook 7）。
+  - **凍結 19:00〜01:00**: alphadb がすることはなし。Bastion にも alphasyscdk の本番デプロイにも触れない（Bastion が置き換わると 01:00 の実行が動かない）。事前確認は 12/2 日中（タイマーが enabled で次回 12/3 01:00、設定ファイル、配布済みスクリプトのハッシュ、12/2 01:00 の SUCCESS、Bastion のインスタンス ID の控え）。12/3 朝は、インスタンス ID が控えと同じことを最初に確認。
+  - **ユーザーの判断・作業**: ①12/3 朝の開始時刻と実行者（推奨 7:00 開始。2-1〜2-4 は 30〜40 分。3-3・3-4 の時間も 9:00 までに残す）②2-4 の事前ダンプの方法 ③SQL 2 本を Bastion に置く方法（推奨: alphadb が `deploy.sh` と同型の配布コマンドを作り、12/2 日中にユーザーが実行してハッシュを確認。代替: SSM セッションへの貼り付け）④戻し方を 12/1〜12/2 に staging で試すか（推奨: 試す。影響は翌朝まで）⑤6-1 の staging の停止を alphadb とユーザーのどちらが行うか。
+- **alphasyscdk-b0 の追加回答**:
+  - **deploy の手順**: ECR の IMMUTABLE は CDK の deploy に関係しない（イメージを作らず、既にある版を指すタスク定義を作るだけ）。①`cdk.json` の `salesMailPollingEnabled` を変える PR（staging=false。本番の true は別の PR）をマージ → ②`diff:staging` → `deploy:staging`（`cdk deploy --all`。SharedStack・StagingWafStack・StagingRelayAccessStack も対象なので、diff で `SALES_MAIL_POLLING_ENABLED` 以外に差分が無いことを先に確認）→ ③staging のログで無効を確認 → ④`diff:prod` → `deploy:prod`（ProductionStack だけ）→ 本番のログで有効を確認。
+  - **⚠ version.json との関係**: CDK はタスク定義のイメージの版を `version.json` ではなく alphasyscdk の `.env`（今は 1.0.0）から取る。`version.json` で 1.0.1 を出した後に `.env` を変えずに deploy すると、タスクが 1.0.0 に戻る。12/3 の deploy の直前に、diff でイメージの版が動いている版と同じかを確認する。今日の `diff:prod` の差分はタスク定義の 0.5.0 → 1.0.0 だけで、害はない。
+  - **所要**: CDK の deploy は 1 回 5〜10 分（staging・本番・確認を合わせて 30 分ほど）。ローリングで古いタスクが残る。
+  - **SES**: 本番の ECS には `MAIL_DRIVER=ses`・`MAIL_FROM`・`ALPHASYS_BASE_URL` が渡る（コードで確認、送信権限も付与済み）。**sandbox かどうかは未確認**（本番アクセスの申請はユーザー、10/22 方針）。
+  - **本番の SSM の値**: 未確認。名前の有無だけを読み取りで確認する方法を出した。`AUTH_URL`・`API_URL` は SSM ではなく alphasyscdk の `.env` から渡している。
+  - **`MF_OAUTH_REDIRECT_URI` の MF 側の登録**: alphasyscdk は把握していない（MF の管理画面で、ユーザーか alphaexapi が確認）。
+  - **承認依頼（ユーザー向け、本番の読み取りのみ・値は読まない）**: (1) `aws sesv2 get-account --profile prod` で本番アクセス・送信・審査の状態（サンドボックスを抜けているか）。(2) `aws ssm get-parameters-by-path --path /alpha/prod/ --recursive --query 'Parameters[].Name'` で名前の一覧（CDK の参照と突き合わせる）。URL 系の値の中身を見るには `--with-decryption` が必要で、それをするかも決める。
+- **alphasystem の対応**: 5 担当の回答を、計画書に「12/3 当日の時刻表（案）」としてまとめ、ユーザーの判断待ちを、背景・選択肢・推奨・リンク付きで出す。
+
+## 2026-11-30 パネル mod を他の PC に入れる方式の相談（ユーザーの質問と回答待ち）
+
+- **ユーザーの質問**: `~/.claude/settings.json` の `env` に `CLAUDE_CODE_PLUGIN_DIRS` を追加済み。他の PC への反映はできるか。
+- **ユーザーの回答**: 他の PC は **Windows と mac の両方**。**ユーザー名は全て同じ**。
+- **障害**: `settings.json` は claude-config（`~/git/claude-config`、`sync.ps1`／`sync.sh`）で同期される。設定値は PC ごとの絶対パスで、Windows のパスを mac に `push` すると mod が読み込まれず、mac のパスを `pull` すると Windows が壊れる。mod の `ROOT`（`register.tsx`）も `C:/Users/yohira/git` 固定で、mac では全リポジトリが「PENDING.md なし」になる。
+- **方式案（提示済み、ユーザーの了承待ち。推奨は①②）**: ①設定値を同期対象外の `~/.claude/settings.local.json` に置く（`env` が効くかは未確認。この PC で試してから確定。効かなければ `settings.json` に残して同期のたびに直す）。②`ROOT` を、作業フォルダが `~/git` 直下のリポジトリならその 1 つ上にし、取れないとき（`git worktree` など）はパスの形で OS を見分ける（ドライブ文字があれば `C:/Users/yohira/git`、なければ `/Users/yohira/git`）。mac には `gh` のログインと `~/git` への clone が要る。修正後は `claude plugin validate`。
+
+## 2026-11-30 パネル mod を他の PC に入れる方式（了承・実装）
+
+- **ユーザーの了承**: 「推奨どおりでお願いします」（①設定値を同期対象外の `settings.local.json` に置く、②mod の `ROOT` を PC に依存しない形にする）。
+- **実装**: alphasystem Draft PR **#183**（base staging、ブランチ `feature/mod-portable-root`）。`register.tsx` の `ROOT` 固定をやめ、作業フォルダが `~/git` 直下のリポジトリならその 1 つ上を置き場所にし、取れないとき（git worktree など）は候補（`C:/Users/yohira/git`、`/Users/yohira/git`）のうち存在するほうを使う。`claude plugin validate` は通る（README の install 行の警告は従来どおり）。型検査は `tsc` が無く未実施。
+- **設定**: この PC の `~/.claude/settings.local.json` に `CLAUDE_CODE_PLUGIN_DIRS` を作成（同期対象外）。**`settings.local.json` の `env` が効くかは、セッションを開き直して確認するまで未確認**のため、`settings.json` の同じ設定はまだ消していない。
+- **ユーザーの作業**: ①#183 のマージ ②セッションを開き直してパネルを確認 ③出たら `settings.json` の `CLAUDE_CODE_PLUGIN_DIRS` を消す（出なければ私に知らせる）④他の PC は、alphasystem の clone、`gh` のログイン、`~/.claude/settings.local.json` へのパスの追加。
+- **注意**: claude-config で `pull` する前に `settings.json` から `CLAUDE_CODE_PLUGIN_DIRS` を消すこと（Windows のパスが他の PC に配られるため）。
+
+## 2026-11-30 パネル mod の他 PC 反映: ＃183 マージとこの PC での表示確認
+
+- **ユーザーの報告**: ①#183 をマージした（2026-11-30 07:31 UTC）②セッションを開き直したところ、パネルが表示された。
+- **確認できたこと**: `ROOT` を PC に依存しない形にした mod（#183）で、この PC のパネルが出る。
+- **まだ確認できていないこと**: この時点では `settings.json` と `settings.local.json` の**両方**に `CLAUDE_CODE_PLUGIN_DIRS` がある。表示されたのは `settings.json` の設定が効いた可能性があり、**`settings.local.json` の `env` が効くかはまだ分からない**。
+- **次の作業**: ③`~/.claude/settings.json` から `CLAUDE_CODE_PLUGIN_DIRS` を消す → もう一度セッションを開き直し、パネルが出れば `settings.local.json` で効くと確定。出なければ `settings.json` に戻し、claude-config の同期のたびに直す運用にする。④他の PC への反映は③の確定後。
+
+## 2026-11-30 settings.json から CLAUDE_CODE_PLUGIN_DIRS を削除（手順③）
+
+- **ユーザーの依頼**: 「settings.json の削除をお願いします」。
+- **実施**: `~/.claude/settings.json` の `env`（`CLAUDE_CODE_PLUGIN_DIRS` だけ）を削除した。JSON として読めることを確認済み。設定は `~/.claude/settings.local.json` にだけ残る。
+- **次の作業（ユーザー）**: セッションを開き直してパネルが出るか確認する。出れば `settings.local.json` の `env` が効くと確定し、④他の PC への反映に進む。出なければ私に知らせる（`settings.json` に戻す）。
+
+## 2026-11-30 手順③の結果: `~/.claude/settings.local.json` の `env` は効かない
+
+- **ユーザーの報告**: `settings.json` から消した後、セッションを開き直したらパネルが出ない。
+- **確認**: 開き直したセッションの環境変数 `CLAUDE_CODE_PLUGIN_DIRS` は空。`~/.claude/settings.local.json` には値が残っている。→ **ユーザー単位の `~/.claude/settings.local.json` は読まれない**（`settings.local.json` が読まれるのはプロジェクトの `.claude/` の下だけ）。
+- **対応方式（ユーザーの判断待ち）**: A `settings.json` に戻す（前回の取り決めどおり。claude-config の同期のたびに直す）／B Windows のユーザー環境変数に `CLAUDE_CODE_PLUGIN_DIRS` を置く（同期されない。VSCode の再起動が要る。mac は別に設定）。**推奨: B**。
+
+## 2026-11-30 パネル mod の読み込みは Windows のユーザー環境変数にする（B 案を了承）
+
+- **ユーザーの了承**: 「推奨どおりBでお願いします」。
+- **実施**: Windows のユーザー環境変数 `CLAUDE_CODE_PLUGIN_DIRS=C:\Users\yohira\git\alphasystem\tools\claude-mods\alpha-projects` を設定した。mod の README の読み込み方も書き換えた。
+- **使われなくなったファイル**: `~/.claude/settings.local.json` は消そうとしたが、権限の確認で止められたので、ユーザーが消す（消さなくても害はない）。
+- **次の作業（ユーザー）**: VSCode を全部閉じて起動し直し、パネルが出るか確認する。他の PC（mac）では、alphasystem を `~/git` に clone し、`gh` にログインし、ユーザー環境変数に `/Users/yohira/git/alphasystem/tools/claude-mods/alpha-projects` を設定する。
+
+## 2026-11-30 パネル mod がユーザー環境変数で表示された（この PC で確定）
+
+- **1 回目は出なかった**: VSCode を全部閉じて起動し直しても出なかった。ユーザー環境変数（`HKCU\Environment`）は正しく登録されていたが、VSCode から始まるプロセスには届いていなかった。VSCode 本体の起動コマンドは `"Code.exe" .` で、環境変数を設定する前から開いていたターミナルで `code .` を実行して起動していた。既に開いているターミナルには、ユーザー環境変数の変更が反映されない。
+- **対応**: スタートメニューから起動するか、ターミナルを開き直してから `code .` を実行するよう案内した。
+- **ユーザーの報告**: 「表示されました」。→ **Windows のユーザー環境変数 `CLAUDE_CODE_PLUGIN_DIRS` で読み込む方式が、この PC で効くと確定**。
+- mod の README に「起動元のターミナルも開き直す」を書き足す編集は、一度 auto mode の安全確認で判定されず止まった（このとき 2 つ目のコミットのメッセージには「README に追記」とあるが、中身は PENDING.md だけ）。**ユーザーが README の編集を許可**したが、再度の編集も auto mode の安全確認で判定されず止まった（コミット 0996857 のメッセージは「README に追記」だが、中身はこの記録だけ）。**ユーザーが auto mode を外し、README に書き足した**。
+- **残り（ユーザー）**: 他の PC（mac）への反映。alphasystem を `~/git` に clone し、`gh` にログインし、ユーザー環境変数に `/Users/yohira/git/alphasystem/tools/claude-mods/alpha-projects` を設定する（mac も、起動元のターミナルやアプリを開き直す）。
