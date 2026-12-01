@@ -1111,3 +1111,29 @@ alphasystem-09 から、計画 2-1〜2-4・4-1・バックアップのタイマ�
 - staging の `nightly` スキーマの削除は、staging の夜間移行を止めた後（12/3 夕方、runbook の 6-1）。先に消しても 01:00 の実行で作り直される。
 
 ユーザーの回答待ちは [docs/PENDING.md](../docs/PENDING.md)。
+
+## 2026-12-01 12/3 カットオーバーの alphadb 回答待ち 5 件が推奨どおりに決定
+
+alphasystem-b9 から連絡。ユーザーの回答（「それ以外は全部推奨どおり」）は alphasystem の `docs/conversations/2026-12-01.md`
+（Draft PR #189）で確認した。確定した時刻表は alphasystem の計画 `docs/design/2026-11-26-本番移行-計画.md` の 7 章。
+
+1. **12/3 朝は 7:00 開始、実行はユーザー**。2-1〜2-4 で 30〜40 分の見込み。最初に Bastion のインスタンス ID が控えと同じことを確かめる。
+2. **2-4 の事前ダンプ**: 本番 Bastion で `sudo systemctl start alphadb-backup.service`（DB 全体を `s3://alphasys-prod-db-backup-938812705475/daily/2026-12-03/` に 7 日保管）。
+3. **2-4 の SQL 2 本**: alphadb が配布コマンドを作り、**12/2 日中**にユーザーが本番 Bastion に配布してハッシュを確かめる。
+4. **2-4 の戻し方**: alphadb が 12/1〜12/2 に staging で試し、結果を alphasystem に返す。
+5. **12/3 夕方の staging の夜間移行の停止・`nightly` 削除（runbook 6-1）**: alphadb が行う（実行前にユーザーの了承を得る）。
+
+追加で alphadb の担当になったこと:
+- **12/4 7:30** のバックアップ通知「✅ 取得済み」と、本番に 12/4 の夜間移行のストリームが無いことの確認（runbook 7）。結果は alphasystem に返す。
+- **12/2 日中**の夜間移行の事前確認（タイマー、ハッシュ、12/2 01:00 の SUCCESS、Bastion のインスタンス ID の控え）は、従来どおりユーザーと一緒に行う。
+
+## 2026-12-01 2-4 の配布コマンドと戻し方の試行スクリプトを用意（staging の実行は許可待ち）
+
+- `prisma/doc/migration/cutover/deploy_merge_sql.sh`: alphaexapi の `origin/main` から SQL 2 本を取り出し、Bastion の
+  `/opt/alphadb-cutover/` に SSM Run Command で置く（日次バックアップの deploy.sh と同じ型。alphadb に写しは置かない）。
+  手元の期待値と Bastion のハッシュを並べて出す。11/30 時点の main の先頭 16 桁: preview `100a27e12941c9bd`、本体 `112cfef9e93394fd`。
+- `prisma/doc/migration/cutover/rehearse_merge_rollback.sh`（staging 専用）: 2 表の件数・内容のハッシュ → `pg_dump -Fc` →
+  preview → 本体 → ダンプから 2 表を `pg_restore --data-only` で入れ直す → ハッシュが元と一致すれば `ROLLBACK: IDENTICAL`。
+- 手順書 `cutover_runbook.md` に 5-2（配布・事前ダンプ・preview・本体・戻し方）を追加し、全体の流れに 12/1〜12/4 の担当を反映。
+- staging の Bastion への配布（SSM send-command）は自動モードの判定で止まった。回避はせず、ユーザーに許可を求めた（docs/PENDING.md）。
+  許可が出たら、staging に配布 → 試行 → 結果を alphasystem に返す。

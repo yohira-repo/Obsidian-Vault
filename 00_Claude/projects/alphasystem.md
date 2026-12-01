@@ -6059,3 +6059,116 @@ Parameter Store のシークレットは `scripts/register-secret-parameters.py`
 - **ユーザーの報告**: 「表示されました」。→ **Windows のユーザー環境変数 `CLAUDE_CODE_PLUGIN_DIRS` で読み込む方式が、この PC で効くと確定**。
 - mod の README に「起動元のターミナルも開き直す」を書き足す編集は、一度 auto mode の安全確認で判定されず止まった（このとき 2 つ目のコミットのメッセージには「README に追記」とあるが、中身は PENDING.md だけ）。**ユーザーが README の編集を許可**したが、再度の編集も auto mode の安全確認で判定されず止まった（コミット 0996857 のメッセージは「README に追記」だが、中身はこの記録だけ）。**ユーザーが auto mode を外し、README に書き足した**。
 - **残り（ユーザー）**: 他の PC（mac）への反映。alphasystem を `~/git` に clone し、`gh` にログインし、ユーザー環境変数に `/Users/yohira/git/alphasystem/tools/claude-mods/alpha-projects` を設定する（mac も、起動元のターミナルやアプリを開き直す）。
+
+## 2026-12-01 AWS Lambda の Node.js 22 サポート終了への対応（推奨案を了承、alphasyscdk に申し送り）
+
+- **きっかけ**: AWS Health の通知「[Action Required] AWS Lambda end of support for Node.js 22」（本番アカウント 938812705475、ap-northeast-1）。Lambda での Node.js 22 のサポート終了は **2027-05-30**（パッチ停止）。新規作成の禁止は 2027-07-29、更新の禁止は 2027-08-31。期限を過ぎても関数の呼び出しは止まらない。
+- **確認したこと（読み取りのみ、2026-12-01 08:30 頃）**:
+  - 本番の Node.js 22 関数: `prod-alphasys-db-backup-check`（alphasyscdk `lib/backup-stack.ts:48`）と、CDK が自動で作る裏方の Lambda 4 件（`ProductionStack-AWS679f…`、`ProductionStack-CustomS3AutoDeleteObjects…`、`ProductionStack-CustomVpcRestrictDefaultSG…`、`NetworkStack-CustomS3AutoDeleteObjects…`）。us-east-1 には無し。
+  - staging（570024666076）も同じ構成に加えて、`staging-alphasys-waf-daily-report`（`lib/constructs/waf-daily-report.ts:42`）が Node.js 22。
+  - `lib/constructs/functions/db-sync-lambdas.ts:61,83` は `NODEJS_18_X`（サポート終了済み）だが、本番・staging のどちらにもデプロイされていない。
+  - `aws-cdk-lib` は `^2.233.0`（最新は 2.278.0）。最新の CDK で裏方の Lambda が Node.js 24 になるかは未確認。
+- **ユーザーの了承**: 「推奨案で申し送ってください」。
+- **段取り（推奨案）**:
+  1. カットオーバー（12/3）の後、**12/4 以降**に alphasyscdk で対応する。自前の 2 関数を `NODEJS_24_X` にする。`aws-cdk-lib` を上げ、`cdk diff` で裏方の Lambda のランタイムを確かめる。db-sync（Node.js 18、未デプロイ）は、消すかランタイムを上げるかを決める。
+  2. staging にデプロイして動作を確認し、そのあと本番にデプロイする。
+  3. 目標は **2027 年 1〜2 月中**に完了。
+- **申し送り**: alphasyscdk セッション（alphasyscdk-ce）に SendMessage で伝えた。
+- **alphasyscdk の受領（2026-12-01）**: alphasyscdk-ce が受け取った。12/3 の凍結中は着手しない。12/4 以降に方式案（自前の 2 関数を `NODEJS_24_X` にする、`aws-cdk-lib` を上げて裏方の Lambda を diff で確かめる、db-sync を消すか上げるか）を出し、ユーザーの了解を得てから進める。着手・staging の確認結果・完了は alphasystem に返す。alphasyscdk 側の記録: `docs/conversations/2026-12-01.md` と `docs/PENDING.md`（Draft PR #173、コミット 9fe48f5）。
+
+## 2026-12-01 16 件の回答の受領: alphadb
+
+- **alphadb-7c**（記録・成果物は alphadb Draft PR #157）: 5 件と追加 2 件（12/4 の確認、12/2 の事前確認）を受け取った。PENDING の 5 行を消した。
+  - **配布コマンド**: `prisma/doc/migration/cutover/deploy_merge_sql.sh` を用意。alphaexapi の origin/main から SQL 2 本を取り出し、本番 Bastion の `/opt/alphadb-cutover/` に置いて、期待値と Bastion のハッシュを並べて出す。main の先頭 16 桁は preview が `100a27e12941c9bd`、本体が `112cfef9e93394fd`。**12/2 日中にユーザーが `AWS_PROFILE=prod bash prisma/doc/migration/cutover/deploy_merge_sql.sh` を実行**（runbook 5-2 (a)）。
+  - **戻し方の staging 試行**: スクリプト `rehearse_merge_rollback.sh` は用意済み（staging 以外では動かない）。**staging Bastion への SSM 実行が alphadb セッションの自動モードの判定で止まり、未実施**。ユーザーの許可待ち（alphadb の PENDING に 1 行）。許可後に試して結果を返す。12/2 中に終わらなければ連絡する。
+  - runbook に 5-2（配布・事前ダンプ・preview・本体・戻し方）を足し、12/1〜12/4 の担当を反映。戻すのは 3-1・3-2 の取込と業務の入力の前に限る。
+  - 6-1 staging の停止、12/4 7:30 の確認、12/2 の事前確認は、当日にユーザーの了承を得てから行う。
+- 受領の残り: alphasyscdk-ce。
+
+## 2026-12-01 リリース（12/3 カットオーバー）に向けた判断待ち 16 件の回答
+
+- **ユーザーの依頼**: リリースに向けた作業を整理したい。→ alphasystem が、計画書・11/30 の 5 担当の回答・各リポジトリの PR と PENDING を突き合わせ、判断待ち 16 件を出した。
+- **ユーザーの回答**: 「2 はカットオーバー後、7 は `G:\マイドライブ\社内システム\dc\USR_G_1432078001.csv`。それ以外は全部推奨どおり」。
+- **決定**:
+  1. **3-4 営業メール**: A 案。staging の OFF は 12/1〜12/2 の日中（12/2 19:00 より前）に alphasyscdk が `deploy:staging`。本番の ON は **12/3 の 9:00 前**に、凍結の例外として `deploy:prod` を 1 回だけ流す（PR は事前に作り、diff が `salesMailPollingEnabled` とイメージの版〈1.0.0〉だけであることを確かめる）。
+  2. **0-5 staging 用 Google サービスアカウント・共有ドライブ**: **カットオーバーの後**に作る（最初のマスキング＆リストアより前）。
+  3. **2-4 の SQL 2 本の配置**: alphadb が配布コマンドを作り、**12/2 の日中**にユーザーが本番 Bastion で実行してハッシュを確かめる。
+  4. **2-4 の戻し方**: alphadb が 12/1〜12/2 に staging で試す。
+  5. **本番の読み取り確認（承認）**: alphasyscdk が `aws sesv2 get-account --profile prod`（サンドボックスを抜けているか）と、`/alpha/prod/` の SSM の**名前だけ**の一覧を確認する。値は読まない。
+  6. **3-1 取込順の表**: 2・6・10・13 番のファイル名を `…_2026-11-27.csv` に直す（alphaexapi、docs だけの PR、版は上げない）。
+  7. **3-3 DC 加入者一覧 CSV**: `G:\マイドライブ\社内システム\dc\USR_G_1432078001.csv`（ファイルがあることは確認済み、中身は開いていない）。
+  8. **MF の本番認可**（債務支払・請求書）と、MF 側のコールバック URL（`MF_OAUTH_REDIRECT_URI`）の登録確認: **12/2 まで**にユーザー（ADMIN 各自）が行う。
+  9. **12/3 朝**: **7:00 開始**、実行はユーザー。
+  10. **2-4 の事前ダンプ**: 本番 Bastion で `sudo systemctl start alphadb-backup.service`（DB 全体を `s3://alphasys-prod-db-backup-938812705475/daily/2026-12-03/` に 7 日保管）。
+  11. **3-1 と 3-2 の順番**: 3-1（債務支払 52 本）→ 3-2（請求書 7→8→9 月、すべて新規）。
+  12. **3-6 動作確認**: 2 回に分ける。9:00 前にログイン・DC・法人番号検索、取込の後に BOX リンク・債務支払の証憑。証憑は MF の本番認可（3-5）の後。
+  13. **取込中の編集の禁止**: 利用者に知らせる（3-1 の間は 2024-08〜2026-09 の仕入、3-2 の間は 2026-07〜09 の売上の請求を編集しない）。周知はユーザー。
+  14. **12/3 夕方の staging の夜間移行の停止・nightly 削除（runbook 6-1）**: alphadb が行う（実行前にユーザーの了承を得る）。
+  15. **12/4 7:30 のバックアップ通知の確認**: alphadb（本番に 12/4 の夜間移行のストリームが無いことの確認も）。結果は alphasystem に返す。
+  16. **frontend 1.0.0**: staging での確認はしない。12/3 の 3-6 で本番を確かめれば足りる。
+- **その他**: PENDING の「docs の Draft PR のマージ」（alphaexapi #267、alphasys #350、alphadb #152）は 3 件ともマージ済みだったので消した。
+- **反映先**: 計画書 `docs/design/2026-11-26-本番移行-計画.md` の 7 章を確定版にした。各担当（alphadb-7c、alphasyscdk-ce、alphaexapi-d6、alphasys-9c）に SendMessage で知らせた。alphasysdeploy は凍結の取り決めに変更がないため、知らせていない。
+
+## 2026-12-01 16 件の回答の受領: alphasys
+
+- **alphasys-9c**: 回答（3-6 の 2 回分け、frontend 1.0.0 は 12/3 の本番確認で足りる、取込中の編集禁止の周知、7:00 開始・3-1→3-2）を alphasys の `docs/conversations/2026-12-01.md` に記録（Draft PR #353、コミット 920126e）。**alphasys の残作業と回答待ちは無い。凍結から 12/3 までに入れる変更も無い**。
+- 受領の残り: alphadb-7c、alphasyscdk-ce、alphaexapi-d6。
+
+## 2026-12-01 16 件の回答の受領: alphasyscdk（本番の読み取り結果と 3-4 の準備）
+
+- **alphasyscdk-ce**（記録は alphasyscdk の Draft PR #173）:
+  - **本番の読み取り（ユーザー承認の範囲だけ、値は読んでいない）**: SES は `ProductionAccessEnabled=true`・`SendingEnabled=true`・審査 GRANTED で、**サンドボックスを抜けている**（24 時間 50,000 通・毎秒 14 通、直近 24 時間の送信 0）。SSM `/alpha/prod/` は 28 件で、CDK が参照する 27 件は**すべてある（不足 0）**。残り 1 件は確認 Lambda が実行時に読む `BACKUP_REPORT_WEBHOOK_URL` で正しい。`AUTH_URL` は alphasyscdk の `.env.prod`（`https://alphasys.alphacmc.com`）、`API_URL` は共通の `.env`（`http://localhost:3001`、同じタスク内の backend）。`MF_OAUTH_REDIRECT_URI` などの値は読んでいない（MF 側の登録確認はユーザーの作業のまま）。→ 計画 0-6 の SES・SSM の確認は済んだ。
+  - **3-4（A 案）の準備**: 両環境とも frontend・backend は 1.0.0 で動いている。staging の OFF は Draft PR #174（`diff:staging` は StagingStack のタスク定義だけ。`SALES_MAIL_POLLING_ENABLED` true→false と、イメージの版 0.5.0→1.0.0〈動いている版と同じ〉。他 3 スタックは差分なし）。**ユーザーの指示を受けて `deploy:staging` を流し**、ログで「無効」を確かめて知らせる（12/2 19:00 より前）。本番の ON は Draft PR #175（#174 の上。`diff:prod` は ProductionStack のタスク定義だけ、false→true と版 0.5.0→1.0.0）。12/3 9:00 前に `diff:prod` を流し直し、ユーザーの承認を得て `deploy:prod` を 1 回だけ流す。
+  - 0-5 は PENDING を「カットオーバーの後」に直した。
+- **これで 4 担当すべてが受領**。ユーザー待ち: ①alphasyscdk の staging OFF（#174 → `deploy:staging`）の指示 ②alphadb セッションでの staging SSM 実行の許可（戻し方の試行）。
+
+## 2026-12-01 16 件の回答の受領: alphaexapi
+
+- **alphaexapi-d6**: 3-1 の取込順の表の 2・6・10・13 番のファイル名を `…_2026-11-27.csv` に直した。表の 52 本がすべて G: の過去データのフォルダにあり、直した 4 本の行数（19・25・29・36）も表と一致。古い 4 本はフォルダ内の `old` に移されている。DC の CSV があることも確認（中身は開いていない）。12/3 の段取りを記録し、PENDING の該当 2 行を消した。**7 月分 CSV の再確認の時刻に alphaexapi のセッションを動かしておくこと**は、alphaexapi の回答待ちとして残っている。記録とファイル名の修正は alphaexapi の Draft PR（docs だけ、版は上げない）にまとめている。
+- 受領の残り: alphadb-7c、alphasyscdk-ce。
+
+## 2026-12-01 3-4 前半: staging の営業メール取り込みを OFF にした（alphasyscdk-ce の報告）
+
+- **ユーザーの指示**で alphasyscdk が `deploy:staging` を流した（Draft PR #174）。観点: staging の営業メールの取り込みが止まったか。対象: staging の ECS（`staging-alphasys-unified-service`）と `staging-alphasys-backend` のログ。
+- 11:31 `deploy:staging` → 11:35 UPDATE_COMPLETE（差分は StagingStack のタスク定義だけ、:92。ほかの 3 スタックは no changes）。11:32 のログに「営業メール取り込みは無効（SALES_MAIL_POLLING_ENABLED=true ではない）」。11:36 ロールアウト COMPLETED。ダイジェストは frontend `sha256:4ee40475…`、backend `sha256:cba98eb8…`（1.0.0、前と同じ）。
+- **今は staging・本番とも OFF**。届いたメールは未読で残り、本番を ON にした後に取り込まれる。
+- **次**: 12/3 の 9:00 前に `diff:prod` を流し直し、ユーザーの承認を得て `deploy:prod`（Draft PR #175）。
+- ユーザー待ちの残り: alphadb セッションでの staging SSM 実行の許可（2-4 の戻し方の試行）。
+
+## 2026-12-01 Claude Code の使い方の発表資料: 既存の「AI に『チーム』を持たせてみた」を改訂する（別セッション）
+
+- **セッションの分け方（ユーザー指示）**: このセッションは Claude Code の使い方の発表資料を作るためのもの（役割 ③ ドキュメント・Claude 管理）。**12/3 の本番移行とは重ならないようにする**。作業ツリーを分け（`../alphasystem-present`、ブランチ `feature/claude-code-presentation`、staging 起点）、alphasysdeploy・他セッションへの連絡・`docs/PENDING.md` には触らない。記録は同じ日付ファイルに書き、Draft PR のマージは 12/3 以降（ユーザー判断、競合はそのとき解消）。
+- **決定（ユーザー）**: 聞き手は社内の開発メンバー、15 分程度（10〜15 枚）、中心は「複数セッションの連携」と「拡張機能」。
+- **見落としの防止**: 着手前に記録を確認し、10/21〜22 に作った Slides「AI に『チーム』を持たせてみた」（14 枚、https://claude.ai/artifact/7hteRvyXHr3eRWs1VDKYVv 、ユーザーの深いレビュー待ちで止まっていた）を見つけた。当初の回答は「Markdown で新規」だったが、ユーザーは **既存の Slides を改訂する**と決めた。
+- **改訂案（ユーザー了承「案どおり」）**: 14 枚のまま。朝と夕方を 1 枚に統合、「設計 alphasystem で決める」を削除。新設は「拡張機能の地図」（CLAUDE.md・コマンド/スキル・フック・モッド・プラグイン）、「モッドのパネル alpha-projects」、「改善点のその後」（10/22 の 6 件のうち、承認待ち一覧・結合確認の担当・別 PC の 3 件は 11 月に着手済み）。全体像に alphasystem の 3 役と worktree、引き継ぎに「確認は alphasystem 起点」、つまずきに 11 月の実例を足す。
+- **表紙**: 発表者名・発表日は仮置きのまま（ユーザーがページ上で入れる）。
+
+## 2026-12-01 発表資料「AI に『チーム』を持たせてみた」を改訂（Version 24、14 枚）
+
+- **実施**: 了承済みの改訂案どおりに改訂し、公開した（https://claude.ai/artifact/7hteRvyXHr3eRWs1VDKYVv 、Version 24）。新しい順序: 表紙、今日の話、朝と夕方、デイリーノートの作り方、全体像、比較、引き継ぎ、**拡張機能の地図（新）**、記録のルールとフック、**モッドのパネル（新）**、つまずき、**その後（改）**、効いたこと、まとめ。削除: 「設計 alphasystem で決める」、夕方（朝に統合）。
+- **主な変更**: 全体像に alphasystem の 3 役と worktree を追加。引き継ぎは「送る中身」を発表者ノートへ移し、「環境の確認は alphasystem 起点」を追加。つまずきは 11 月の実例 3 件（モッドが出ない、`~/.claude/settings.local.json` の `env` が効かない、開き直したセッションに依頼が届かない）に差し替えた。10 月の 3 件は発表者ノートへ移した。
+- **確認してほしいこと（ユーザー）**: 「その後」の状態のうち、メモリの絞り込み・Stop フック・個人情報の仕組み化の 3 件は、記録に進展が見当たらないので「未着手」とした。実際に手を付けていれば直す。スクリーンショットの仮置きは 2 枚（デイリーノートの状況表、alpha-projects パネル）。
+- **持ち越し**: 表紙の発表者名・発表日（ユーザーがページ上で入れる）。
+
+## 2026-12-01 発表資料の「その後」: 未着手 3 件に次の一手の案を添える（フックの変更はしない）
+
+- **決定（ユーザー）**: 「その後」のスライドで未着手の 3 件は「未着手」のまま残し、次の一手の案を添えるだけにする。**フックや CLAUDE.md の変更は今は行わない**。全セッションに効く共通設定なので、行うとしても 12/3 の本番移行の後に別の作業として行う。
+- **添えた案**:
+  - メモリ: 常に開くのは調整用のセッションだけにし、実装用は作業が終わったら閉じる。申し送りは受信ファイルで届く。
+  - Stop フック: 編集・PR・承認の無いターンでは促しを出さない条件を付ける。
+  - 個人情報: 外部に送るツールの引数にメールアドレス等があれば止めるフック。
+- **公開**: Version 46。差し替えたのは `improve.html` だけ。ユーザーがページ上で入れたスクリーンショット 2 枚（朝と夕方、パネル）は残っている。
+
+## 2026-12-01 ＃189 の衝突: 記録 3 件が staging に直接 push されていた
+
+- **ユーザーの指摘**: #189 で衝突が出ている。
+- **原因**: 2026-12-01 11:21:15〜16 に、この作業ツリーのブランチが `docs/cutover-decisions-1201` → `main`（pull）→ `staging` に切り替わっていた（reflog で確認。alphasystem のこのセッションが実行したものではなく、フックやパネルにも該当する処理は無い。VSCode などからの手動の切り替えと見られる）。気づかずに commit・`git push` したため、**d361e3a・5d2459d・f9ec010（alphadb・alphasyscdk の受領と 3-4 前半の記録、docs だけ）が PR を通らずに origin/staging へ直接入った**。同じファイルの末尾に #189 側でも追記していたため衝突した。
+- **対応**: #189 のブランチに origin/staging をマージし、両方の追記を時刻順に残して解消（MERGEABLE を確認）。staging に直接入った 3 コミットは docs だけで内容も正しいため、戻さない（staging への force push はしない）。
+- **再発防止**: commit・push の前に `git branch --show-current` で今のブランチを確かめる。同じリポジトリを複数の人・セッションが触るときは、CLAUDE.md のとおり `git worktree` で作業ツリーを分ける。
+
+## 2026-12-01 事例発表をもとにした勉強会（週 1 回・1 時間）の検討を studySession に引き継ぐ
+
+- **方針（ユーザー）**: 事例発表のスライドをもとに、週 1 回・1 時間程度の勉強会を行いたい。構成の検討は、スライドと構成案を合わせて **studySession プロジェクトに引き継ぐ**。
+- **構成案**: `docs/study-session-proposal.md`。studySession の既存シリーズ（導入編、全 5 回・各 90 分）の続きの「応用編」とし、8 回案（短縮版 5 回）にした。毎回の流れは、導入 10 分・実演 10 分・ハンズオン 30 分・共有 10 分。
+- **未決定（studySession 側で決める）**: 回数、参加者の範囲、毎回ハンズオンができるか、資料の形。
+- **引き継ぎの経路**: 構成案は PR #190 に入っており、マージは 12/3 以降。先に渡す場合は studySession 直下に `INBOX_FROM_ALPHASYSTEM.md` を置く。置くかどうかはユーザーの返事待ち。
