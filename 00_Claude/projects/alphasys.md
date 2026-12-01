@@ -1941,6 +1941,13 @@ alphasystemより、alphadb 0.5.0のpublish完了の連絡あり:
   - ユーザーの決定: alphaexapi 側で新しい順に返す（案A）。alphasys 側で最大の id を選ぶ案（案B）は採らない
 - alphasys で並び順に頼っている箇所を調べ、alphaexapi に返信した。並び順に頼っているのは job-rows.ts の 47 行目だけ。ポーリングの判定（`some`）、再実行、明細の表示は並び順に関係なく、テストにも並び順を前提にしたものは無い。alphasys の変更は不要
 
+## 2026-11-30 alphasys の版を 1.0.0 にする段取りをユーザーが承認し、着手した
+
+- セッションを開き直したあと（前任 alphasys-64）、alphasystem-09 から同じ依頼を再度受けた。下の①〜③の段取りをユーザーに確認し、「この段取りで進める」と承認を得た
+- ① feature/version-1.0.0（staging から作成）で、package.json と package-lock.json の version を 0.5.0 から 1.0.0 にした（`npm version 1.0.0 --no-git-tag-version`。変えたのは version の行だけ）。Draft PR #351 は base を staging にして作成。docs/PENDING.md（PR #350）の回答待ちから、この件を外した。alphasystem-09 に PR の作成を知らせた
+- ② ユーザーがマージしたあと、staging のビルドで ECR に alphasys-frontend:1.0.0 ができたことを確かめ、alphasyscdk-08 と alphasystem-09 に直接知らせる
+- ③ staging で確認できたら main へ（本番ではビルドせず、同じ 1.0.0 のイメージを使う）。Draft の解除・マージ・デプロイはユーザーが行う。期限は 12/1
+
 ## 2026-11-30 alphasys の版を 1.0.0 にする依頼（alphasystem-09 から）。段取りをユーザーに確認中
 
 - alphasystem（alphasystem-09）からの依頼: ユーザーが「アプリの版をすべて 1.0.0 に揃える」方式案を承認した（記録は alphasystem の docs/conversations/2026-11-30.md、Draft PR #179）。12/1 までに終える（12/2 19:00 以降は本番へのデプロイをしない）。マージとデプロイはユーザーが行う
