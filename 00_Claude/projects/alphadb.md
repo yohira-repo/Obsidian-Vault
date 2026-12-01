@@ -960,6 +960,14 @@
 - 反映の段取り: PR を staging にマージ → staging→main 同期 → main の作業ツリーで staging・本番に `deploy.sh`
   （**今夜 01:00 より前**に配布すれば今夜から通る）。スキーマ変更・publish は不要。配布後、alphadb が staging Bastion の
   extract.sql のハッシュを確認し、11/26 01:00 の夜間移行の結果を確認する。
+- ユーザー報告: #139 マージ、staging→main 同期（#140）、staging・本番に `deploy.sh` 完了。
+- alphadb の確認（staging Bastion）: `queries/extract.sql` は origin/main（57465d7）の内容を CRLF にしたものと一致
+  （sha256 先頭 `2a7fce824bc5f35c`。Windows の作業ツリーから配布するため CRLF。ドライランも同じファイルで通過済み）。
+  `nightly_migrate.sh`・`keep_payable.sql`・`restore_payable.sql` は main と一致。本番はユーザーに確認コマンドを渡して結果待ち。
+- 次の確認: 11/26 01:00 の夜間移行。見込みは `RESULT: SUCCESS`、staging `payable restore: restored=1727 relinked=0 ambiguous=0 mismatched=0 missing=0`。
+  あわせて `alp_usercost` の賞与（2024/07・2026/12 の削除反映）と users（76・107 がダミー email、140・141 が実 email）を確認する。
+- 本番の確認（ユーザー実行の結果を alphadb が確認）: 本番 Bastion の `queries/extract.sql` は `2a7fce824bc5f35c`、
+  `nightly_migrate.sh` は `afcd76357557e136` で staging と一致。**staging・本番とも email 一意化の配布完了**。
 
 ## 2026-11-25 保険番号（厚生年金・雇用保険）の 0 欠けを移行の抽出で直す：ユーザー承認、今夜の夜間移行に間に合わせる
 
