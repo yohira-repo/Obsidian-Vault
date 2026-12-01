@@ -1202,3 +1202,62 @@
   - 3-4: staging の OFF は 12/2 19:00 より前に済ませる。本番の ON は、12/3 に凍結の例外として deploy:prod を 1 回だけ流す（9:00 の前か後か）、またはカットオーバーの後にずらす。
   - 0-5: ユーザーがサービスアカウントと共有ドライブを 12/1 中に作れば、12/2 19:00 より前に終えられる。12/3 当日はやらない。
   - 本番のアラームは、足すならカットオーバーの後に方式案を出す。
+
+## 2026-12-01 AWS Lambda の Node.js 22 サポート終了への対応を受け取る（12/4 以降に着手）
+
+- alphasystem（alphasystem-b9）から、ユーザー了承済みの申し送りを受け取った。記録の元は alphasystem の docs/conversations/2026-12-01.md「AWS Lambda の Node.js 22 サポート終了への対応」。
+- 背景: AWS Health の通知「[Action Required] AWS Lambda end of support for Node.js 22」が届いた（本番 938812705475、ap-northeast-1）。
+  - 2027-05-30 にパッチ停止、2027-07-29 に新規作成の禁止、2027-08-31 に更新の禁止。期限を過ぎても、関数の呼び出しは止まらない。
+- alphasystem が読み取りで確かめたこと（2026-12-01 08:30 ごろ）:
+  - 本番の Node.js 22 の関数は次の 5 件。us-east-1 には無い。
+    - 自前: prod-alphasys-db-backup-check（lib/backup-stack.ts:48）
+    - CDK が自動で作る裏方の 4 件: ProductionStack-AWS679f…、ProductionStack-CustomS3AutoDeleteObjects…、ProductionStack-CustomVpcRestrictDefaultSG…、NetworkStack-CustomS3AutoDeleteObjects…
+  - staging（570024666076）も同じ構成で、ほかに staging-alphasys-waf-daily-report（lib/constructs/waf-daily-report.ts:42）がある。
+  - lib/constructs/functions/db-sync-lambdas.ts:61,83 は NODEJS_18_X（サポート終了済み）。ただし、本番・staging のどちらにもデプロイされていない。
+  - aws-cdk-lib は ^2.233.0（最新は 2.278.0）。最新の CDK で裏方の Lambda が Node.js 24 になるかは、まだ確かめていない。
+- **段取り（ユーザー了承済み）:**
+  1. **12/4 以降に着手する**（12/3 のカットオーバーの凍結中は着手しない）。
+     - 自前の 2 関数（db-backup-check・waf-daily-report）を NODEJS_24_X にする。
+     - aws-cdk-lib を上げ、cdk diff で裏方の Lambda のランタイムを確かめる。
+     - db-sync（未デプロイ）は、消すかランタイムを上げるかの案を出し、ユーザーに確かめる。
+  2. staging にデプロイして動作を確かめ、そのあと本番にデプロイする。本番へのデプロイは、ユーザーの承認を得てから。
+  3. 目標は 2027 年 1〜2 月中に終えること。
+- 着手したとき、終えたとき、staging の確認結果は、alphasystem に返す。
+- 進め方: 着手のときに方式案（変更するファイル・db-sync の扱い・diff の結果）を出し、ユーザーの了解を得てから修正する。
+
+## 2026-12-01 12/3 カットオーバーの決定を受け取る（3-4 は A 案、0-5 は後回し、本番の読み取りを承認）
+
+- alphasystem（alphasystem-b9）から、ユーザーの回答（2026-12-01）が届いた。確定した時刻表は alphasystem の docs/design/2026-11-26-本番移行-計画.md の 7 章、決定の記録は alphasystem の docs/conversations/2026-12-01.md（Draft PR #189）。
+- **ユーザー決定:**
+  1. **3-4 営業メールは A 案。**
+     - staging の OFF は、12/1〜12/2 の日中（12/2 19:00 より前）に `deploy:staging` で行う。前に diff で `SALES_MAIL_POLLING_ENABLED` 以外に差分が無いことを確かめ、後で staging のログに「無効」と出ることを確かめる。
+     - 本番の ON は、**12/3 の 9:00 前に、凍結の例外として `deploy:prod` を 1 回だけ流す。その時点でもユーザーの承認を得る。** PR は事前に作り、diff が salesMailPollingEnabled とイメージの版（1.0.0）だけであることを確かめておく。
+  2. **0-5（staging 用の Google サービスアカウント・共有ドライブ）は、カットオーバーの後に回す。** ユーザーが作ったら知らせる。
+  3. **本番の読み取りを承認した**（`aws sesv2 get-account` と、`/alpha/prod/` の SSM の名前だけの一覧。値は読まない）。
+- alphasyscdk がやったこと:
+  - 本番の SES: ProductionAccessEnabled=true、SendingEnabled=true、審査 GRANTED（サンドボックスを抜けている）。上限は 24 時間 50,000 通・毎秒 14 通、直近 24 時間の送信 0。
+  - 本番の SSM: `/alpha/prod/` の下に 28 件。CDK が参照する 27 件はすべてある。CDK が参照しないのは `/alpha/prod/alphasyscdk/BACKUP_REPORT_WEBHOOK_URL` だけ（確認の Lambda が実行時に読むもの）。AUTH_URL は `.env.prod`（https://alphasys.alphacmc.com）から渡している。
+  - 両環境とも、今動いているのは frontend・backend とも 1.0.0（staging は :91、本番は :4）。
+  - staging の OFF: Draft PR #174。`diff:staging` は StagingStack のタスク定義だけ（`SALES_MAIL_POLLING_ENABLED` true → false と、イメージの版 0.5.0 → 1.0.0）。ほかの 3 スタックは差分なし。
+  - 本番の ON: Draft PR #175（#174 の上に作った）。`diff:prod` は ProductionStack のタスク定義だけ（false → true と、イメージの版 0.5.0 → 1.0.0）。
+  - イメージの版の差分は、`.env` を 1.0.0 にしたためで、今動いている版と同じ。
+- 次の段取り:
+  1. ユーザーの指示を受けて `deploy:staging` を流す（12/2 19:00 より前）。staging のログで「営業メール取り込みは無効」を確かめる。
+  2. 12/3 の 9:00 前: 直前に `diff:prod` を流し直し、ユーザーの承認を得て `deploy:prod`。本番のログで「有効」を確かめる。
+
+## 2026-12-01 staging の営業メールの取り込みを OFF にした（3-4 の前半）
+
+- **ユーザー指示: Claude が今 `deploy:staging` を流す（Draft PR #174 のブランチから）。**
+- 11:31 に `npm run deploy:staging` を流した（11:35 UPDATE_COMPLETE）。SharedStack・StagingRelayAccessStack・StagingWafStack は no changes。StagingStack はタスク定義 :92 になった。
+- 11:32 の staging の alphaexapi のログ（staging-alphasys-backend）に「営業メール取り込みは無効（SALES_MAIL_POLLING_ENABLED=true ではない）」が出た。
+- 11:36 にロールアウトが COMPLETED（タスク 1）。イメージのダイジェストは frontend `sha256:4ee40475…`・backend `sha256:cba98eb8…`（1.0.0。前と同じ）。
+- これで、staging も本番も営業メールを取り込まない（両方 OFF）。この間に届いたメールは未読で残り、本番を ON にした後に取り込まれる。
+- 次: 12/3 の 9:00 前に、直前に `diff:prod` を流し直し、ユーザーの承認を得て `deploy:prod`（Draft PR #175）。
+- 残り: PR #174 のマージ（ユーザー）。
+
+## 2026-12-01 PR ＃174・＃175・＃177 のマージ（本番 ON の値は、まだ反映していない）
+
+- ユーザーが #174（staging の OFF）・#175（本番の ON）・#177（記録）をマージした（11:24〜11:39）。
+- **staging ブランチの `cdk.json` は、本番の `salesMailPollingEnabled` が `true` になった。本番への反映（`deploy:prod`）はまだ。**
+  - そのため、12/3 9:00 前の予定より早く、ほかの理由で `deploy:prod` を流すと、本番の営業メールの取り込みが ON になる。12/3 までは `deploy:prod` を流さない（凍結の段取りとも合う）。
+  - 12/3 の `deploy:prod` は staging ブランチ（#175 入り）から流す。直前に `diff:prod` で、差分が `SALES_MAIL_POLLING_ENABLED` とイメージの版だけであることを確かめ、ユーザーの承認を得る。
