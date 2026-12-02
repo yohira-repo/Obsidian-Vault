@@ -1137,3 +1137,41 @@ alphasystem-b9 から連絡。ユーザーの回答（「それ以外は全部�
 - 手順書 `cutover_runbook.md` に 5-2（配布・事前ダンプ・preview・本体・戻し方）を追加し、全体の流れに 12/1〜12/4 の担当を反映。
 - staging の Bastion への配布（SSM send-command）は自動モードの判定で止まった。回避はせず、ユーザーに許可を求めた（docs/PENDING.md）。
   許可が出たら、staging に配布 → 試行 → 結果を alphasystem に返す。
+
+## 2026-12-02 2-4 の SQL 配布と戻し方を staging で試行（成功）
+
+- ユーザーが staging の Bastion での SSM 実行を許可（「OKです。」。12/1 に依頼し、12/2 に回答）。
+- 10:46 JST、`AWS_PROFILE=staging bash prisma/doc/migration/cutover/deploy_merge_sql.sh` を実行。alphaexapi の origin/main（360bab5）から配布し、
+  手元と Bastion のハッシュが一致した（preview `100a27e12941c9bd`、本体 `112cfef9e93394fd`）。置き場所は `/opt/alphadb-cutover/`。
+- 続けて `rehearse_merge_rollback.sh` を実行し、`ROLLBACK: IDENTICAL` になった（staging の DB は試行前と同じ内容に戻っている）。
+  - 試行前: `alp_bill_recipt` 15,087 行、税込の合計 16,942,314,314。`alp_bill_detail` は 0 行。
+  - ダンプ: 約 1 秒、4,088,326 バイト。
+  - preview: 72 組・145 行・消える行 73。申請番号が 2 種類以上の組 0、付け替える明細 0。
+  - 本体（`--single-transaction`）: UPDATE 72・DELETE 73。15,014 行になり、金額の合計は変わらなかった。
+  - 戻し（`pg_restore --data-only` で 2 表を入れ直す）: 約 1 秒。15,087 行に戻り、2 表の内容のハッシュが試行前と一致した。
+- 試していない点:
+  - `alp_bill_detail` が staging では 0 行なので、明細の入れ直しは実質的に試せていない。
+  - S3 からダンプを取得する手順は、staging にバケットが無いので試していない。
+- SSM の出力では、日本語の見出しが手元の表示で文字化けした。数値はすべて読めている。本番の SSM セッションでは、Bastion 上で直接表示されるので影響はない見込み。
+- 本番の配布は、12/2 日中にユーザーが `AWS_PROFILE=prod bash prisma/doc/migration/cutover/deploy_merge_sql.sh` を実行する（runbook 5-2 (a)）。
+
+## 2026-12-02 2-4 の SQL を本番 Bastion に配布（ハッシュ一致）
+
+- 10:49 JST ごろ、ユーザーが `AWS_PROFILE=prod bash prisma/doc/migration/cutover/deploy_merge_sql.sh` を実行し、`Status: Success`。
+  alphaexapi origin/main（360bab5）から配布した。手元と Bastion のハッシュが一致した（preview `100a27e12941c9bd`、本体 `112cfef9e93394fd`）。置き場所は `/opt/alphadb-cutover/`。
+- stderr の `tar: ... time stamp ... is 0.17 s in the future` は、手元 PC と Bastion の時計のずれによる警告。害はない。
+- 配布時の本番 Bastion のインスタンス ID は `i-09831ef844ed1f96f`。12/3 7:00 に、これと同じであることを確かめる（runbook 1 の控えと照合する）。
+- runbook 5-2 (a) は完了。残りは 12/2 日中の事前確認（runbook 1）。
+
+## 2026-12-02 夜間移行の事前確認（runbook 1）完了、問題なし
+
+- 11:00 JST ごろ、ユーザーが本番で確認した。結果はすべて問題なし。
+  - `alphadb-migration.timer` は enabled。NEXT は 2026-12-02 16:00 UTC（= **12/3 01:00 JST**）。LAST は 12/1 16:00:36 UTC。
+  - 設定ファイルは 2 つともあった（`/etc/alphadb-migration.env` 11/16、`/etc/alphadb-backup.env` 11/29。どちらも root:postgres 640）。
+  - 12/2 01:00 の実行は `nightly-20261202-010036` で `RESULT: SUCCESS`（01:00:48 JST）。
+  - 配布済みのスクリプト 12 本のハッシュを、alphadb が origin/main と照合し、すべて一致した。
+    `nightly/` の 8 本は LF（.gitattributes で eol=lf）。`queries/` の 4 本は Windows で checkout した CRLF のまま配布されているが、
+    `rewrite_sql` が CRLF を LF に直してから使うので問題ない。main と staging の間で、`nightly/`・`queries/` に差分は無い。
+- Bastion のインスタンス ID の控え: `i-09831ef844ed1f96f`（10:49 の配布時に取得）。12/3 7:00 に、これと同じであることを最初に確かめる。
+- 次の段取り: 12/2 19:00 に凍結 → 12/3 01:00 に最終実行（自動）→ 12/3 7:00 からユーザーが runbook の 2→4→5→5-2 を行う。
+  19:00 以降は、Bastion と alphasyscdk の本番デプロイに触れない。
