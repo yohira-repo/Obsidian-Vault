@@ -1967,6 +1967,13 @@ alphasystemより、alphadb 0.5.0のpublish完了の連絡あり:
 - 最初の回答待ちとして、版を 1.0.0 にする段取りを書いた
 - Draft PR #350（base staging）。版を 1.0.0 にする PR とは別にした。docs だけなので、ビルドは動かない
 
+## 2026-11-30 alphasys の版を 1.0.0 にする段取りをユーザーが承認し、着手した
+
+- セッションを開き直したあと（前任 alphasys-64）、alphasystem-09 から同じ依頼を再度受けた。下の①〜③の段取りをユーザーに確認し、「この段取りで進める」と承認を得た
+- ① feature/version-1.0.0（staging から作成）で、package.json と package-lock.json の version を 0.5.0 から 1.0.0 にした（`npm version 1.0.0 --no-git-tag-version`。変えたのは version の行だけ）。Draft PR #351 は base を staging にして作成。docs/PENDING.md（PR #350）の回答待ちから、この件を外した。alphasystem-09 に PR の作成を知らせた
+- ② ユーザーがマージしたあと、staging のビルドで ECR に alphasys-frontend:1.0.0 ができたことを確かめ、alphasyscdk-08 と alphasystem-09 に直接知らせる
+- ③ staging で確認できたら main へ（本番ではビルドせず、同じ 1.0.0 のイメージを使う）。Draft の解除・マージ・デプロイはユーザーが行う。期限は 12/1
+
 ## 2026-11-30 alphasys の版 1.0.0 は完了（alphasystem の記録で確認）
 
 - ユーザーが #350・#351 を staging に（11:27・11:30）、#352 を main にマージした（15:39）
