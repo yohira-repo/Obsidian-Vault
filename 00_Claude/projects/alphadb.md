@@ -1175,3 +1175,274 @@ alphasystem-b9 から連絡。ユーザーの回答（「それ以外は全部�
 - Bastion のインスタンス ID の控え: `i-09831ef844ed1f96f`（10:49 の配布時に取得）。12/3 7:00 に、これと同じであることを最初に確かめる。
 - 次の段取り: 12/2 19:00 に凍結 → 12/3 01:00 に最終実行（自動）→ 12/3 7:00 からユーザーが runbook の 2→4→5→5-2 を行う。
   19:00 以降は、Bastion と alphasyscdk の本番デプロイに触れない。
+
+## 2026-12-03 カットオーバー当日（alphadb 担当分）の経過
+
+実行はユーザー（本番）。出力を alphadb が確認した。手順は [cutover_runbook.md](../prisma/doc/migration/cutover_runbook.md)。
+
+### runbook 2: 最終実行の結果確認（8:00 ごろ、問題なし）
+
+- 開始は 7:56 ごろ（予定の 7:00 から約 1 時間遅れ。①〜④は 30〜40 分の見込みなので、9:00 には間に合う見込み）。
+- 本番 Bastion のインスタンス ID は `i-09831ef844ed1f96f` で、12/2 の控えと同じ（置き換わっていない）。
+- ストリーム `nightly-20261203-010036`、01:00:48 JST に `RESULT: SUCCESS`。
+- `LastModified=2026-12-02T15:00:08+00:00`（= 12/3 00:00 JST。19:00 の凍結の後のダンプ）。
+- `payable restore: restored=1727 relinked=0 ambiguous=0 mismatched=0 missing=0`。
+- 気づいた点: PowerShell 5.1 は外部コマンドに渡す引数の中の `"` を外す。そのため、`--filter-pattern '?RESULT ?"payable restore"'` は
+  `Unknown options: restore` になった。引用符を使わない `'?RESULT ?LastModified ?mismatched'` で通った（runbook の `RESULT` だけの形は影響なし）。
+
+### runbook 4: 本番の夜間移行を停止（8:05 ごろ、完了）
+
+- `is-active` は inactive → `disable --now`（`Removed .../timers.target.wants/alphadb-migration.timer`）→ ユニットのファイルを削除 → `daemon-reload` → `mask`。
+- `mask` は `does not exist, proceeding anyway` と `Created symlink ... → /dev/null` が 2 つずつ（staging で試したとおり）。
+- `is-enabled` は timer・service とも `masked`。**12/4 01:00 以降、本番の夜間移行は動かない**。
+- `list-timers | grep alphadb` の出力は未確認（③と一緒に確認する）。
+
+### runbook 5: 整合の再確認（8:10 ごろ、問題なし → DROP へ）
+
+- `check.sql` は `NOTICE:  check ok`。
+- 件数: users 123、contract 6406、bill_recipt 15087、payable_no 1727、keep 1727（最終実行の `restored=1727` と一致）。
+  bill_recipt は 12/2 の staging の試行と同じ 15087 行（④の preview も 72 組・73 行の見込み）。
+- 続けて `DROP SCHEMA nightly CASCADE` → ④(b) 事前ダンプ → ④(c) preview を依頼した。
+- `DROP SCHEMA nightly CASCADE`（`drop cascades to table nightly.bill_recipt_payable_keep`）→ `nightly` の件数 0。**runbook 5 完了**。
+- ②の残り: `systemctl list-timers --all | grep alphadb` は何も出なかった。
+
+### runbook 5-2: 請求の重複マージ（計画 2-4）
+
+- (b) 事前ダンプ: 08:09:53 に `systemctl start alphadb-backup.service` → `RESULT: SUCCESS`。
+  `s3://alphasys-prod-db-backup-938812705475/daily/2026-12-03/alphasys-20261203-080953.dump`（3,569,475 バイト、DB 67MB、TABLE DATA 34）。
+  TABLE DATA が 11/29 の 35 から 34 に減ったのは、直前に nightly の表を消したため。戻すときはこのキーを使う。
+- (c) preview: 12/2 の staging の試行とすべて同じ値。72 組・145 行・消える行 73、申請番号が 2 種類以上の組 0、付け替える明細 0、
+  税抜 15,402,104,188・消費税 1,540,210,126・税込 16,942,314,314、15,087 行。→ 本体の実行を依頼した。
+- 本体（`--single-transaction`、8:15 ごろ）: `UPDATE 0`・`UPDATE 72`・`DELETE 73`。金額の合計は不変（税込 16,942,314,314）、15,087 → **15,014 行**。
+  staging の試行と完全に一致した。**計画 2-4 完了**。念のため preview をもう一度流して「組 0」を確かめるよう依頼した。
+- 戻す場合は、上の 080953 のダンプから runbook 5-2 (d) の手順で行う。ただし 3-1・3-2 の取込と業務の入力の前に限る。
+- **朝の alphadb 担当分（計画 2-1〜2-4）は 8:15 ごろに完了**。残りは夕方の 6-1（staging の停止。alphadb が実行前に了承を得る）と
+  6-2（バックアップのタイマー有効化。ユーザー）、12/4 7:30 の確認（alphadb）。
+- 確認の preview（8:16 ごろ）: 重複の組 0、金額の合計は不変、15,014 行。重複が残っていないことを確かめた。
+
+## 2026-12-03 障害: 売上の請求 625 件が消えた → 復元クラスターから戻す（A 案、ユーザー決定 09:19）
+
+- alphasystem-b9 から連絡（09:19）。3-1 の取込のうち、08:47〜08:54 の 30 本（2025-07〜2026-09 の債務支払 CSV）が、誤って請求書の取込（新規）として実行された。
+  新規モードの削除処理で、2025-07〜2026-06 の売上の請求 625 件が消えた（月ごとに 50・55・56・51・51・52・52・53・52・49・52・52）。
+  2026-07〜09 は 3-2 で入れ直し済み。債務支払の 2024-12・2025-03 の 65 件は、取込のやり直しで直す（alphadb の担当外）。
+- **ユーザー決定（A 案）**: alphasyscdk が Aurora のポイントインタイム復元で、2026-12-02T23:47:00Z（08:47:00 JST）時点の DB を別のクラスターに作り（承認済み、20〜40 分）、そこから本番に戻す。本番のクラスターには触れない。
+- alphadb の確認（alphaexapi の調査と一致）: 削除は alphaexapi `invoice-import.repository.ts` の `billRecipt.deleteMany`。条件は bill_date が対象月、`order_contract IS NULL`。
+  消えたのは alp_bill_recipt だけで、alp_bill_detail は FK が無く、本番では 0 件。bill_no を参照する表とトリガーは無い。元の bill_no（15703 以下）は空いていて、シーケンスは 16516。
+  2-4 で組にした売上は 2012〜2020 年だけなので、対象の行はマージに関係しない。
+- 戻す SQL（extract・apply）と配布の拡張を alphadb Draft PR #163 に作り、手順の案を alphasystem に返した（09:25 ごろ）。
+  流れ: 配布 → 事前ダンプ（バックアップのサービス）→ 復元クラスターから取り出す → 本番に 1 トランザクションで INSERT → 件数・金額・md5・重複 0 を確認。
+  **本番での実行はユーザーの承認待ち**。SQL は未試験（構文チェックのみ）。staging で試すかをユーザーに確認中。
+- 予備の手段: 08:09:53 の事前ダンプにも、この 625 行がそのまま入っているはず。
+- **ユーザー承認（alphasystem 経由、09:2x）**: 「1,2,3 OK」。(1) #163 の手順（extract・apply、事前ダンプ、突き合わせ）で本番に戻す。突き合わせ案の c（範囲の外が変わっていないこと）を apply の確認に入れる。
+  (2) 復元クラスターを待つ間に staging で試す。(3) #163 はユーザーがマージする。復元クラスターの作成も承認済み（alphasyscdk、復元時刻 2026-12-02T23:47:00Z）。
+- 突き合わせ案（alphaexapi の a〜e）を apply に取り込んだ。範囲の外は、全行の md5 とシーケンスを入れる前後で比べ、違えば中止する。
+- **staging での試行（09:25〜09:27、成功）**: staging の Aurora は読み取り（pg_dump）だけ。Bastion のローカル Postgres に R（復元側の代わり）と P（本番の代わり）を作り、
+  両方に 2-4 のマージを流してから P の 625 行を消した。extract（R）は 625 件・月ごとの件数一致・md5 `3f69a2db…`。
+  apply（P）は `restore ok (outside unchanged, sequence=15703)`、入れた行の md5 が一致。2 回目は「既に 625 件ある」で中止した。
+  - 最初の試行では、試験側の不備（2 表だけのダンプで enum 型が無い）で止まった。
+  - 2 回目は「入れた後の重複 72 組」で中止した（staging はマージしていないため）。ここから、**重複の確認を戻した範囲に絞る**修正をした。
+    範囲の外に重複が 1 組でもあると、戻す行と関係なく中止になってしまうため。
+- **ミス**: #163 は 09:26 にマージされていたが、その後に修正を push した（確認の `gh pr view` と push を `;` でつないだため、MERGED でも止まらなかった）。
+  修正を Draft PR #165 で出し直し、alphasystem に知らせた。配布で確かめるハッシュは、apply `6af0db50a40d0857`（#163 の版は `3979703fbbd1c627`）、extract `775563558dfa9a10`。
+- 本番の段取り: #165 をマージ → 手元を git pull → 配布（ハッシュ確認）→ 復元クラスターができたら、手順 2（事前ダンプ）から順にユーザーが行う。手順 4・5 の出力は alphadb が確認する。
+- 09:28 #165 がマージされた（apply `6af0db50a40d0857`）。
+- 09:31 復元クラスターができた（alphasyscdk）。`prod-alphasys-db-restore-1203`（復元時刻 2026-12-02T23:47:00Z、本番と同じ SG・サブネット・シークレット。読み取り専用で使う）。
+  本番の手動スナップショット `prod-alphasys-before-restore-1203` も 09:22 に取得済み。片付けは、ユーザーが結果を確認した後に、alphasystem の合図で alphasyscdk が行う。
+- ユーザーに、手順 1（配布）・2（事前ダンプ）・3〜4（復元クラスターから取り出す）を依頼した。手順 5（本番への投入）は、手順 4 の出力を alphadb が確認してから行う。
+- 手順 1（配布、09:31）: 4 本とも手元と Bastion のハッシュが一致した（apply `6af0db50a40d0857`、extract `775563558dfa9a10`）。
+- 手順 2（事前ダンプ、09:37:29）: `RESULT: SUCCESS`、`daily/2026-12-03/alphasys-20261203-093729.dump`（3,602,717 バイト）。
+- 手順 4（復元クラスターから取り出し）: 重複の組 0（2-4 の後）、全行 14,949、最後の更新 `2026-12-02 23:46:45.106Z`（alphaexapi が調べた削除直前の更新と一致。復元時刻は正しい）。
+  月ごとの件数は期待値と一致、625 件、税込 1,142,331,950、bill_no 13342〜14719、md5 `3f69a2dbe89998d09249fc882303e4cf`（staging の試行と同じ値）。→ 手順 5（apply）を依頼した。
+- **手順 5（apply、09:40 ごろ）: 成功。売上の請求 625 件を本番に戻した**。
+  `restore check ok: rows=625 seq_last=16516` → INSERT 625 → `表全体の重複の組: 0`、`restore ok (outside unchanged, sequence=16516)`。
+  月ごとの件数・税抜・税・税込・備考あり・BOX リンク・書類 ID ありの数は、復元クラスターと一致した。入れた行の md5 `3f69a2db…` も一致。全行 14,324 → 14,949（+625）。
+  範囲の外の内訳（仕入 7,557、売上の 2026-07・08・09 が 57・60・59 件、売上の全期間）は、入れる前後で同じ。
+  仕入 7,557 は staging の 7,622 より 65 件少ない。これは債務支払の 2024-12・2025-03 で消えた 65 件と同じ数で、3-1 のやり直しで直す。
+- 残り: ユーザーが画面で確認 → Bastion の作業ディレクトリ（sales.csv）を削除 → alphasystem の合図で alphasyscdk が復元クラスターを削除。
+- 手順 7: ユーザーが画面で戻した売上の請求を確認し、**OK**。Bastion の作業ディレクトリ `/var/lib/pgsql/restore.grN1GS`（sales.csv）は、ユーザーが削除した（完了の報告あり）
+  （`rm -rf` → `ls -d /var/lib/pgsql/restore.*` が空であることを確認 → `exit`）。
+  alphasystem に、復元クラスターの削除の合図を出してよいと伝えた。**売上の請求の戻しで alphadb がすることは、これで終わり**。
+
+## 2026-12-03 2025-07 の売上 50 件が再び消えた → 08:09 のダンプから戻す（A 案）、6-1 を前倒しで実施
+
+- alphasystem-b9 から連絡（10:2x）: 09:40 に戻した 625 件のうち 2025-07 の 50 件が、09:59:44 の請求書の新規（#60）でもう一度消えた。
+  ほかの月の売上（2025-08〜2026-09）と債務支払の 26 か月は、alphaexapi の確認（10:20）で正しい状態。
+- **ユーザー決定（A 案）**: 08:09 の事前ダンプ（`daily/2026-12-03/alphasys-20261203-080953.dump`）を本番 Bastion のローカル Postgres に入れ、
+  2025-07 の売上 50 件を取り出して、本番に元の bill_no のまま 1 トランザクションで入れる。2025-07 の売上は 2-4 のマージに関係しないので、08:09 の値で正しい。
+- extract・apply を、psql の変数（`from`・`to`・`expect`）で範囲と期待件数を指定できるようにした（Draft PR #168）。省略すると 625 件のときと同じ動き。
+  配布のハッシュは、apply `aa5e398a1e9355f1`、extract `9b6b57393e2a419e`。
+- **ユーザーが staging での試験を許可**（alphadb のセッションで回答）。2025-07 の 50 件で成功した。50 件、税込 92,263,802、md5 `e0e5fa628602a78766f56137d171898e`、
+  restore ok、2 回目は「既に 50 件ある」で中止。月ごとの値は、今朝の復元クラスターの 2025-07 と一致した。試験スクリプトの `EXPECT` の既定値の不具合（`}` が余る）を直した。
+- **ユーザーが 6-1 の前倒しを了承**（alphadb のセッションで回答「今実行してよい」）。**10:37 に alphadb が SSM で実施**した。
+  staging の夜間移行は timer・service とも masked、list-timers 0 件。nightly スキーマを DROP（退避テーブルは 1727 行）して 0 件。**12/4 01:00 以降、staging の夜間移行は動かない**。
+- 本番の手順の案を alphasystem に返した（ユーザーの承認待ち）。流れ: 配布 → 事前ダンプ → 08:09 のダンプをローカルに入れる → 取り出し（ローカル）
+  → 投入（本番）→ ローカル DB と作業ファイルの削除 → alphaexapi と画面での確認 → **終了時のダンプ**（ユーザー依頼。「直し終えた状態」の控え。長く残すかはユーザーが判断）。
+- 6-2（本番の日次バックアップのタイマーの有効化、ユーザー）も、今行ってよいと alphasystem から伝えてある。
+- **ユーザー承認（alphasystem 経由、10:4x）**: 2025-07 の 50 件を戻す手順を承認（「1 OK」）。#168 はユーザーがマージする。
+  手順 8（終了時のダンプ）は **b 案: ダンプを取った後、alphasyscdk が手動のクラスタースナップショットも取って長く残す**。
+  手順 8 が終わったら alphadb が alphasystem に知らせ、alphasystem が alphasyscdk に合図する。
+- 手順 1〜4 をユーザーに案内した。3・4 は「DB 接続」より前に行い、`env | grep -c '^PG'` が 0 であることを確かめてから実行する。
+- 2025-07 の戻しの手順 1（配布、10:44）: 4 本とも手元と Bastion のハッシュが一致した（apply `aa5e398a1e9355f1`、extract `9b6b57393e2a419e`）。手順 2（事前ダンプ、10:47）: `Finished`（キーは S3 の一覧で確認する）。
+- 手順 3・4（ローカル Postgres）: postgres ユーザーの環境変数は `PGDATA` だけ（ローカルのデータ置き場。接続先に影響しない）。08:09 のダンプを `restore_0809` に入れて取り出した。
+  重複の組 72（マージ前の時点。想定どおり）、最後の更新 01:00:39 JST（最終移行）。2025-07 は 50 件、税込 92,263,802、md5 `e0e5fa628602a78766f56137d171898e`（staging の試験と一致）。→ 手順 5 を依頼した。
+- 手順 2 のキー: `daily/2026-12-03/alphasys-20261203-104727.dump`（3,655,149 バイト）。
+- **手順 5（apply、10:5x）: 成功。2025-07 の売上 50 件を本番に戻した**。`restore check ok: rows=50 seq_last=17733` → INSERT 50 →
+  `表全体の重複の組: 0`、`restore ok (outside unchanged, sequence=17733)`。入れた行の md5 `e0e5fa62…` が一致。全行 14,964 → 15,014（+50）。
+  売上は 2025-07〜2026-09 がすべてそろった（2025-08 以降は入れる前後で同じ）。仕入は 7,622 件（今朝の 65 件は 3-1 のやり直しで戻った。
+  金額は 3-1 で MF の CSV のとおりに直したので、旧システム由来の staging とは少し違う）。
+- 残り: 手順 6（ローカル DB `restore_0809` と作業ディレクトリの削除、ユーザー）→ 手順 7（alphaexapi と画面での確認）→ 手順 8（終了時のダンプ）→ alphasyscdk の手動スナップショット。
+- 手順 6（片付け）: ローカル DB `restore_0809` を削除（0 件）、作業ディレクトリ `/var/lib/pgsql/restore.vFr5X2` も削除し、残っていない。
+- **手順 8（終了時のダンプ、10:56:30）**: `daily/2026-12-03/alphasys-20261203-105630.dump`（3,658,170 バイト）、`RESULT: SUCCESS`。
+  ユーザーは手順 7（alphaexapi と画面での確認）の結果を待たずに実行した。手順 7 が OK なら、これを「直し終えた状態」の控えとし、alphasyscdk が手動スナップショットを取る。
+  直すことが見つかったら、直したあとにダンプとスナップショットを取り直す。alphasystem にその旨を伝えた。
+- **手順 7（alphaexapi の確認、10:56）: OK**。2025-07 は 50 件、税込 92,263,802、bill_no 13342〜13391。ほかの月の売上、債務支払の 26 か月、全件 15,014、
+  重複 0、#95 より後の新しいジョブ無し、を確認。→ **10:56:30 のダンプ（`alphasys-20261203-105630.dump`）を「直し終えた状態」の控えとする**。
+  alphasystem が alphasyscdk に手動スナップショットの合図を出した。**ユーザーの画面での確認も OK（報告あり）。2025-07 の戻しは完了**。
+
+## 2026-12-03 6-2 本番の日次バックアップのタイマーを有効化（ユーザー、alphasystem 経由で報告）
+
+- ユーザーが本番 Bastion で `sudo systemctl enable --now alphadb-backup.timer` を実行した。`list-timers` の NEXT は Thu 2026-12-03 17:00:00 UTC（**12/4 02:00 JST**）。
+- `list-timers --all | grep -i alphadb` に出るのは `alphadb-backup.timer` だけで、夜間移行のタイマーは出ていない（6-1 系の停止が保たれている）。
+- alphadb の残りは **12/4 7:30 の確認**（runbook 7: Google Chat の「✅ 取得済み」の通知と、本番に `nightly-20261204-*` のストリームが無いこと）。結果は alphasystem（alphasystem-b9）に返す。
+
+## 2026-12-03 取引先 243 の MF 請求書の紐付けを本番 DB に 1 行入れる SQL を用意（alphaexapi 依頼）
+
+- ユーザーの決定（alphasystem 経由、13:1x）: 取引先 243 の紐付け（alp_mf_link）を本番 DB に直接 1 行入れ、そのあと月次送信をやり直す。書き込みは alphadb の担当で、手順を出してユーザーの承認を得てから行う。
+- alphadb が SQL を作成: `prisma/doc/migration/cutover/2026-12-03-mf-link-243.sql`（PR #173、LF の sha256 先頭 `e30eba200ba438dd`）。
+  - 値は alphaexapi の再照合（upsertLink）と同じ: CUSTOMER / 243 / INVOICE / mf_id / SYNCED / synced_at=now() / last_error=NULL。`updated_at` は DB に既定値が無いので now() を明示。
+  - `-v mf_id=… -v dry=1` で試し（ROLLBACK）、`dry=0` で投入（COMMIT）。`--single-transaction` は付けない。
+  - 入れる前: mf_id が 22 文字の英数、顧客 243 が存在、(CUSTOMER,243,INVOICE) が無い、同じ mf_id の INVOICE の行が無い。入れた後: 1 行ある、INVOICE の mf_id の重複 0、SYNCED 件数（想定 20）を表示。出力は件数のみ。
+  - ローカルに PostgreSQL が無いため事前の試験はしていない。本番の dry=1 を試験とする。
+- 未決（PENDING）: mf_id の取り方（MF の画面の取引先 URL か、alphaexapi の本番 MF の読み取り＝ユーザー承認が要る）と、本番での実行の承認。
+  入れる前に、MF の画面で 243 の取引先にコード S0000000243 が付き、部署が 1 件以上あることをユーザーが確かめる。
+- 月次送信のやり直しの時期は alphasystem・ユーザーの判断（alphadb の範囲外）。
+- 追記（alphasystem）: ユーザーが MF の画面で、243 の取引先に部署が登録されていることを確かめた。mf_id は alphaexapi から alphadb に直接届く。残りは本番での実行の承認。
+- 手順の案（alphadb → alphasystem、ユーザーの承認待ち。実行はユーザー、各段の結果を alphadb に貼る）:
+  0. #173 をマージし、手元の alphadb を `git pull --ff-only` で揃える。
+  1. `AWS_PROFILE=prod bash prisma/doc/migration/cutover/deploy_merge_sql.sh` → `2026-12-03-mf-link-243.sql` のハッシュの先頭が `1149b08d6a5bbd69`。
+  2. 本番 Bastion で事前のダンプ（`sudo systemctl start alphadb-backup.service` → RESULT: SUCCESS）。
+  3. DB 接続 → `cd /opt/alphadb-cutover` → `psql -X -v ON_ERROR_STOP=1 -v mf_id=<ID> -v dry=1 -f 2026-12-03-mf-link-243.sql`（pre/post check ok、SYNCED 20、ROLLBACK）。mf_id の形式はここで確かめる。
+  4. 同じコマンドを `dry=0` で投入（COMMIT）。
+  5. INVOICE の状態別の件数を確認 → exit。戻す場合は (CUSTOMER,243,INVOICE) の 1 行を DELETE。
+- 変更（alphasystem）: alphaexapi の本番 MF の読み取りは、alphaexapi セッションの権限の判定で止まり、呼べていない。
+  mf_id は alphaexapi からは届かない見込みで、ユーザーが MF の画面（取引先 243 を開いたときの URL）から読み取り、alphadb に直接伝える予定（ユーザーの判断待ち）。
+- alphaexapi の突き合わせ: 値・列・確認の条件はコードと一致。指摘（INSERT … SELECT の enum を型の無い文字列で渡している）を受け、`::"MfEntityType"` などの型を明示する形に直した（#173）。ハッシュの先頭は **`e30eba200ba438dd`** に変わった（上の記載も更新済み、旧 0def9ed3…）。
+- alphaexapi が直した版（754a365、`e30eba200ba438dd`）を再確認し OK。差分は型の明示だけで、型名は migration の CREATE TYPE と一致。
+- mf_id の受け取り（alphasystem 経由）: ユーザーが MF の画面で取引先 243 を開いたときの URL から読み取った値は `U-cq8DlAuWpJXgV964mXJQ`（22 文字、「-」を含む base64url の形）。
+  最初の SQL の形式の確認（英数のみ）ではここで止まるため、`^[A-Za-z0-9_-]{22}$` に広げた（#173、0569b63、ハッシュの先頭 **`1149b08d6a5bbd69`**。手順 1 の記載も更新済み）。
+  今ある INVOICE の mf_id に「-」や「_」を含むものがあるかは、別に本番を読みに行かず、試し（dry=1）の NOTICE で件数（全／22 文字／英数のみ／-か_を含む）を出して確かめる。
+- 本番での実行の承認はまだ（alphasystem がユーザーに諮っている）。
+- alphaexapi の確認: アプリ（alphaexapi・alphasys）に mf_id の形式を前提にした検査は無く、URL の組み立てでも「-」「_」は問題ない。
+  訂正: 「19 件は 22 文字の英数」は不正確で、alphaexapi が実際に確かめた条件は `^[A-Za-z0-9_-]+$` だった。
+- **手順 3 に止める条件を追加（alphaexapi の依頼、alphadb も同意）**: 試し（dry=1）の NOTICE「既存 INVOICE mf_id」で「-か_を含む」が **0 件なら、dry=0 に進まず止めて相談**する。
+  画面の URL の ID と API の取引先 ID が同じ種類かは、まだ確かめていない。ランダムな base64url の 22 文字が 19 件あって「-」「_」が 1 つも無い確率は約 (62/64)^418 ≒ 2×10⁻⁶ なので、0 件なら別の種類の ID と考える。
+  1 件以上あれば同じ種類と見て、dry=0 に進む（承認があれば）。違う ID を入れても、送信時に部署の取得が 404 になって ERROR になるだけで、MF に請求書はできない。その場合は行を消すか直せば戻る。
+- alphaexapi も止める条件に賛成。投入（dry=0）が終わったら alphadb が alphaexapi に知らせ、月次送信をやり直した後の明細を alphaexapi が DB で確かめる。
+- **ユーザー承認（12/3 13:3x、alphasystem 経由、回答「1,2 OK」）**: 取引先 243 の紐付けの手順 0〜5 を承認。手順 3 で「-か_を含む=0」なら止めて alphaexapi と相談する条件も含む。
+  進め方: #173 のマージから、alphadb のセッションでユーザーを案内する（実行はユーザー）。紐付けが終わったら、ユーザーが月次送信（2026-11）をやり直す（ユーザー承認済み）。結果は alphasystem と alphaexapi に返す。
+- 実行（ユーザー、14:4x〜）:
+  0. #172・#173 を 14:43 にマージ。
+  1. `deploy_merge_sql.sh`（alphaexapi origin/main bae1a2d）で本番 Bastion（i-09831ef844ed1f96f）に配布。`2026-12-03-mf-link-243.sql` のハッシュの先頭は手元・Bastion とも `1149b08d6a5bbd69` で一致。stderr の tar の「time stamp … in the future」は手元と Bastion の時計の 1 秒程度のずれで、中身には影響なし。
+  2. 事前のダンプ 14:51:54 `RESULT: SUCCESS` → `s3://alphasys-prod-db-backup-938812705475/daily/2026-12-03/alphasys-20261203-145154.dump`（size=3667122、sha256 先頭 644f32b9d3dff87c）。戻す場合の基準。
+  3. 試し（dry=1）: `既存 INVOICE mf_id: 全=19 / 22文字=19 / 英数のみ=11 / -か_を含む=8`、pre check ok、INSERT 0 1、post check ok（INVOICE SYNCED 19 → 20）、ROLLBACK。
+     **「-か_を含む」が 8 件（1 件以上）なので、止める条件に当たらず、画面の URL の ID は既存と同じ種類と判断して手順 4（dry=0）に進む。**
+  4. 投入（dry=0）: NOTICE は試しと同じ（全=19 / 22文字=19 / 英数のみ=11 / -か_を含む=8）、pre check ok、INSERT 0 1、post check ok（SYNCED 20）、**COMMIT**。
+  5. 確認: INVOICE は `SYNCED | 20` のみ。243 の行は `CUSTOMER|243|INVOICE|22|SYNCED|t`（mf_id 22 文字、last_error NULL）。**取引先 243 の紐付けは本番 DB に入った。**
+     戻す場合は (CUSTOMER,243,INVOICE) の 1 行を DELETE（月次送信をやり直す前なら、ほかのデータに影響なし）。
+- 次: alphadb が alphaexapi と alphasystem に投入の完了を知らせる → ユーザーが月次送信（2026-11）をやり直す（承認済み） → alphaexapi が、やり直した後の明細を DB で確かめる。
+- alphaexapi が受け取りを確認（alphaexapi の Draft PR #279）。月次送信（2026-11）のやり直しが終わったら、ユーザー／alphadb（alphasystem 経由でも可）から alphaexapi に知らせる。alphaexapi は alphasystem に断ってから、本番 DB を読み取りだけで確かめる（13:3x の承認の範囲）。
+  確かめる点: 取引先 243・契約 6238 の成功、成功済みの 18 まとまりがすべてスキップで二重送信が無いこと。取引先 2・3 の 5 件は 1.0.1 の前なので失敗のままの見込み。
+- **方針変更（ユーザーの決定、alphasystem 経由 12/3 15:xx）**: 月次送信（2026-11）のやり直しは、243 の分だけでは行わない。alphaexapi 1.0.1（取引先 2・3 の修正）が本番に出た後に 1 回だけやり直し、243・2・3 をまとめて送る。
+  入れた 243 の行（alp_mf_link (CUSTOMER,243,INVOICE)）はそのまま残す（戻さない）。上の「次」の段取り（投入後すぐにやり直す）は、これで置き換わる。alphaexapi が DB で確かめるのは、そのやり直しの後。
+
+## 2026-12-03 取引先 2・3 の MF 請求書の紐付けを、画面の取引先 ID に入れ替える SQL を用意（alphasystem 依頼）
+
+- 経緯（alphasystem）: 2026-11 の月次送信を 1.0.1 で 16:02 にやり直した。243 は成功、二重送信なし。取引先 2・3 の 5 契約は「部署の取得」GET /partners/{ID}/departments で 404。
+  ユーザーが MF の画面で確かめ、取引先コード S0000000002・S0000000003 は 1 件ずつで、画面の URL の取引先 ID は紐付けの ID と両方とも異なる。243 は画面の ID で成功したので、2・3 も入れ替えれば送れる見込み。
+- 方針（ユーザー承認済み、alphasystem 経由）: 243（#173）と同じ形。(CUSTOMER,2,INVOICE)・(CUSTOMER,3,INVOICE) の mf_id を UPDATE（SYNCED、synced_at=now()、last_error=NULL、updated_at=now()）。
+  止める条件: 今の mf_id の先頭 4 文字が 2 は `hH8e`、3 は `3Y_l`／新しい値が `^[A-Za-z0-9_-]{22}$`／各 1 行の更新／2 つの値が同じなら止める。
+  新しい 2 つの ID はユーザーが alphadb に直接伝える。**記録・返答に ID の全体は書かない**（先頭 4 文字まで）。値と条件の突き合わせは alphaexapi-d4。
+  実行はユーザーが Bastion で。実行の前に、手順とハッシュを alphasystem にも知らせる。直した後、ユーザーが月次送信（2026-11）をもう 1 回だけ押す（見込み: 2・3 の 5 件が成功、ほか 54 件はスキップ）。
+- alphadb が作成: `prisma/doc/migration/cutover/2026-12-03-mf-link-2-3.sql`（LF の sha256 先頭 `75dc78d87589fd7d`）と手順書 `2026-12-03-mf-link-2-3.md`。
+  - 先頭 4 文字は `-v old2=hH8e -v old3=3Y_l` で渡す（戻すときに同じ SQL を値を入れ替えて使うため）。UPDATE の WHERE にも先頭 4 文字を入れ、GET DIAGNOSTICS で各 1 行を確かめる。
+  - 追加の止める条件: 新しい ID が今と同じ／ほかの INVOICE の行が新しい ID を使っている／更新した後に 2 行がそろわない／INVOICE の mf_id の重複。
+  - 出力は件数・長さ・先頭 4 文字・sync_status だけ。
+  - 戻し方: 手順 2 の事前のダンプから `pg_restore --data-only -t alp_mf_link` で元の ID をシェル変数に取り出し（画面には先頭 4 文字と長さだけ出す）、同じ SQL に渡す。
+  - 手順は 243 と同じ: 0 マージ → 1 配布（ハッシュ確認）→ 2 事前ダンプ → 3 dry=1 → 4 dry=0 → 5 確認 → 6 月次送信をもう 1 回。
+  - ローカルに PostgreSQL が無いため事前の試験はしていない。本番の dry=1 を試験とする（243 と同じ）。
+- Draft PR #180（feature/mf-link-2-3）。16:2x に alphaexapi-d4 へ突き合わせを依頼（値と列、アプリ側でほかに直すものの有無、再送信の見込み）、alphasystem-36 へ手順とハッシュ（75dc78d87589fd7d）を通知。次: ユーザーから新しい 2 つの ID → alphaexapi の OK → #180 のマージ → 手順 1 から。
+- **alphaexapi-d4 の突き合わせ OK**（直すところ無し。ハッシュ 75dc78d87589fd7d 一致）:
+  (1) SET の値は upsertLink（mfId・SYNCED・syncedAt=now・lastError=null、updatedAt は @updatedAt）と一致。enum 名・列の型・一意キー (entity_type, local_id, mf_product) と WHERE も正しい。戻し方の awk（COPY の 5 列目が mf_id、20261013085023 は NULL 許可だけで列順は不変）も正しい。
+  (2) ほかに直すもの無し。部署 ID は保存せず送信のたびに GET /partners/{mf_id}/departments で取り直す。キャッシュ無し。alp_mf_link を読むのは照合の画面・取引先同期・請求書送信だけ。取引先同期は PENDING の行だけ。PAYABLE の行には触らない。
+  (3) もう 1 回押したときの見込み: 処理 59・成功 5（取引先 2 の契約 6259・6270・6272、取引先 3 の 6320・6321。MF に新しくできる請求書は 2 通、期日 2026-12-31）・スキップ 54（前の 53 ＋ 16:01 に送れた 243 の 6238）・警告 0・失敗 0。押した後は alphaexapi が本番 DB を読み取りだけで確かめる。
+  気づいた点: 新しい ID を psql のコマンドに直接書くので、Bastion のシェルの履歴に全体が残る（243 も同じ）。気になるなら実行の後に history -d で消す。
+- 新しい 2 つの ID をユーザーから受け取った（16:3x）: 取引先 2 は先頭 `5LES`、取引先 3 は先頭 `JhxG`。どちらも 22 文字で `^[A-Za-z0-9_-]{22}$` に合い、互いに異なる（全体は記録しない）。ユーザーは「#180 マージ済み」と伝えたが、GitHub では OPEN のままだったため、マージを待って手順 1 に進む。
+- 実行（ユーザー、16:28〜）:
+  0. #180 を 16:28 にマージ（staging 197ff35）。手元の alphadb も 197ff35。
+  1. `deploy_merge_sql.sh`（alphaexapi origin/main ba1feb6）で本番 Bastion（i-09831ef844ed1f96f）に配布。`2026-12-03-mf-link-2-3.sql` のハッシュの先頭は手元・Bastion とも `75dc78d87589fd7d` で一致（tar の時刻の警告は前回と同じで影響なし）。
+  2. 事前のダンプ 16:31:54 `RESULT: SUCCESS` → `s3://alphasys-prod-db-backup-938812705475/daily/2026-12-03/alphasys-20261203-163154.dump`（size=3670777、sha256 先頭 88c8135cf9e911b2）。戻す場合はこのキーを使う。
+  3. 試し（dry=1）: 取引先 2 の今 先頭=hH8e／長さ 22／SYNCED／last_error なし、新 先頭=5LES／22。取引先 3 の今 先頭=3Y_l／22／SYNCED／last_error なし、新 先頭=JhxG／22。
+     pre check ok、取引先 2・3 とも UPDATE 1、post check ok（INVOICE 全 20）、状態別は前後とも SYNCED 20、ROLLBACK。**止める条件に当たらず、手順 4（dry=0）に進む。**
+  4. 本番の更新（dry=0）: 出力は試しと同じ（今 hH8e／3Y_l → 新 5LES／JhxG、各 UPDATE 1、post check ok、SYNCED 20 のまま）、**COMMIT**。
+  5. 確認: `2|5LES|22|SYNCED|t`、`3|JhxG|22|SYNCED|t`。**取引先 2・3 の紐付けは画面の取引先 ID に入れ替わった。** postgres ユーザーから exit 済み。
+     戻す場合は手順書（2026-12-03-mf-link-2-3.md）の「戻し方」で、事前のダンプ alphasys-20261203-163154.dump から元の ID を取り出し、`-v old2=5LES -v old3=JhxG` で同じ SQL を流す。
+- 次: alphadb が alphaexapi と alphasystem に完了を知らせる → ユーザーが月次送信（2026-11）をもう 1 回だけ押す（見込み: 処理 59・成功 5・スキップ 54・失敗 0） → alphaexapi が本番 DB を読み取りだけで確かめる。
+- alphaexapi-d4 が完了の連絡を受け取った。月次送信をもう 1 回押した後、alphasystem 経由でユーザーの承認が届いてから、前回と同じ範囲で本番 DB を読み取りだけで確かめる。結果は alphasystem に返し、写しを alphadb に送る。
+- **ユーザーが月次送信（2026-11）をもう 1 回押した（16:37 ごろ報告）: 処理 59・成功 5・スキップ 54・警告 0・失敗 0。** alphaexapi の見込みどおり。次: alphasystem 経由でユーザーの承認が届いたら、alphaexapi が本番 DB を読み取りだけで確かめる。
+- **alphaexapi-d4 の確認（16:39、alphasystem 経由の承認のもと読み取りだけ、トンネルは閉じた）**: 請求書送信 #109 は処理 59・成功 5・スキップ 54・失敗 0。取引先 2（6259・6270・6272）と 3（6320・6321）の 5 契約はすべて OK。243 と前の 17 社はスキップで二重送信なし。入れ替えた紐付け（5LES…・JhxG…）で部署の取得も作成も通った。**取引先 243・2・3 の紐付けの件は完了。**
+
+## 2026-12-03 取引先 235 の債務支払（PAYABLE）の紐付けが「対象外」のまま → 本番の読み取り、EXCLUDED なら 1 行 DELETE（alphasystem 依頼）
+
+- 事象（alphasystem）: 「MF取引先照合・設定」（債務支払）で再照合しても、取引先 235 が「対象外」のまま。MF（債務支払）側の取引先コードは S0000000235 で合っている。ユーザーは対象外にした覚えが無い。
+  コードで分かったこと: 再照合は紐付けが無い取引先だけをコードで照合し、既にある紐付けは上書きしない。EXCLUDED を作るのは画面の「対象外にする」ボタンだけで、確認画面が無い（押した瞬間に EXCLUDED）。
+- **ユーザー承認（alphasystem 経由、回答「1,2 でお願いします」）**:
+  1. 本番 DB の読み取り: (CUSTOMER,235,PAYABLE) の行の sync_status・mf_id の有無と長さ（先頭 4 文字まで）・last_error・created_at・updated_at・synced_at。あわせて PAYABLE で EXCLUDED の行の件数と local_id・updated_at の一覧。
+  2. 1 で EXCLUDED と確かめられたら、その 1 行を DELETE する SQL と手順（243・2・3 と同じ流れ）。止める条件: 対象が CUSTOMER・235・PAYABLE の 1 行だけ、sync_status が EXCLUDED、消すのが 1 行ちょうど。戻し方も書く。消した後、ユーザーが画面で「再照合」を押すと、コードで照合して SYNCED になる見込み。
+  3. 突き合わせは alphaexapi-d4（債務支払の紐付けを消してほかに影響が無いかも含む）。
+- 順序: 1 の読み取りの結果を先に alphasystem に知らせる。**235 が EXCLUDED でなかった場合や、ほかにも EXCLUDED が見つかった場合は、2 に進む前に alphasystem と相談する。**
+- 読み取りは、本番 Bastion でユーザーが読み取り専用のトランザクション（`PGOPTIONS='-c default_transaction_read_only=on'`）で実行する。
+- **読み取りの結果（ユーザー、16:5x、読み取り専用 on を確認）**:
+  (a) (CUSTOMER,235,PAYABLE): id=62、**EXCLUDED**、mf_id あり（先頭 Q4w9、22 文字）、last_error なし、created_at 2026-12-03 13:11:52 JST（synced_at と同時）、**updated_at 16:45:10 JST**。
+  (b) PAYABLE の状態別: SYNCED 50・EXCLUDED 1。 (c) EXCLUDED は 235 の 1 行だけ。
+  → 止める条件（EXCLUDED でない／ほかにも EXCLUDED）には当たらない。2 の SQL に進む。
+  気になる点: (1) EXCLUDED なのに mf_id が残っている（スキーマの説明では EXCLUDED は mf_id NULL のはず）。13:11 に照合で SYNCED になり、16:45:10 に何かが EXCLUDED に書き換えた形。
+  (2) 16:45:10 は読み取りの約 10 分前で、ユーザーが画面で再照合などを操作していた時間帯の可能性がある。何がこの更新をしたか（画面のどの操作・API か）は alphaexapi／alphasys で確かめてもらう。原因が画面の誤作動なら、消して再照合しても再び起きうる。
+  選択肢として、DELETE の代わりに SYNCED に戻す（mf_id はそのまま）UPDATE もあるが、承認済みの DELETE＋再照合で進める（コードで照合し直すので、結果を画面で確かめられる）。
+- alphadb が作成: `prisma/doc/migration/cutover/2026-12-03-mf-link-235-payable.sql`（LF の sha256 先頭 `b50285221597c570`）と手順書 `2026-12-03-mf-link-235-payable.md`。
+  `-v id=62 -v dry=1/0`。止める条件: (CUSTOMER,235,PAYABLE) が 1 件、id が 62、EXCLUDED、DELETE が 1 行ちょうど、消した後に行が無い。外部キーで参照する表は無い。
+  戻し方: 事前のダンプから id=62 の行だけを COPY で入れ直す（再照合の後なら、新しくできた行を先に消す）。
+- 17:0x 頃、alphasystem-36 に読み取りの結果と気になる点（16:45:10 前後のアプリのログの確認をすすめた）を、alphaexapi-d4 に突き合わせ（消して影響が無いか、再照合で SYNCED になるか、EXCLUDED で mf_id が残る道筋と 16:45:10 の手がかり）を依頼。ユーザーに 16:45 ごろの画面の操作を質問。次: alphaexapi の OK → #184 のマージ → 手順 1 から。
+- **alphaexapi-d4 の突き合わせ**: SQL に直すところ無し（ハッシュ b50285221597c570 一致）。
+  (1) 消してもほかに影響無し。alp_mf_link を読むのは照合の画面・取引先同期（PENDING だけ）・請求書送信（INVOICE だけ）。支払の送信（PAYABLE_SEND）は未実装。注意: 消してから画面を開き直すまで 235 は「未連携」に見え「新規作成」が出る。押すと MF に同じコードの取引先が 2 つできるので押さない。
+  (2) 消した後、照合の画面を開くと（GET candidates?product=PAYABLE）、counterparties の code S0000000235 に一致して SYNCED の行が自動でできる。紐付けがある間はその行をそのまま使うため、再照合で戻らなかった。
+  (3) 原因: 「対象外にする」（alphasys の MfSyncTable.tsx → alphaexapi PUT /money-forward/customer-sync/candidates/235?product=PAYABLE、action=EXCLUDE）は mf_id を残して EXCLUDED にする。今の 235 と同じ形。ボタンは確認なしで、押すと一覧が読み直されて並びが変わる。見込み（推測）: ほかの行を押すつもりで 235 の「対象外にする」を押した（画面の誤作動ではなく押し間違い）。16:45:10 の PUT は prod-alphasys-backend のログに出るはずだが、利用者は出ない。読むには別の承認が要る（未読）。
+  **SQL を使わない戻し方（alphaexapi のおすすめ）**: 照合の画面（債務支払）で 235 の行の「更新する」→ 続けて同じ行の「取り消す」。1 回目で mf_id を残したまま PENDING、2 回目で SYNCED に戻る（last_error NULL）。MF には書かない。2 回の間に取引先同期（月次送信など）が走ると MF の取引先を上書きするので、続けて押す。
+  再発防止の案: alphasys の「対象外にする」に確認のダイアログを付ける（まとめて行う改善の候補）。
+- **ユーザーの判断待ち**: A 画面の操作（更新する → 取り消す）か、B SQL で消して再照合か。alphadb もおすすめは A（本番 DB への書き込み・配布・事前ダンプが要らず、元の mf_id のまま戻る）。
+- **ユーザーの判断（17:3x、alphadb のセッションで直接）: B（SQL で消して再照合）で進める。** A（画面で「更新する」→「取り消す」）は今回は使わない。
+  16:45 の操作について: ユーザーの見込みは「誤ってリンクを踏んでしまった。確認画面も出ないので気が付かなかった」。ユーザーの評価は「UI としてはありえない」→ alphasys の「対象外にする」に確認のダイアログを付ける再発防止を alphasystem に伝える（実装は alphasys の担当・別途）。
+  #184 は 17:32 にマージ（staging c6a6d00）。手順は 2026-12-03-mf-link-235-payable.md の 0〜6。消した後、照合の画面を開き直すまで「新規作成」は押さない。
+- 実行（ユーザー、19:2x〜）:
+  0. 手元の alphadb は c6a6d00（#184 のマージ）。
+  1. `deploy_merge_sql.sh`（alphaexapi origin/main 34e263c）で本番 Bastion（i-09831ef844ed1f96f）に配布。`2026-12-03-mf-link-235-payable.sql` のハッシュの先頭は手元・Bastion とも `b50285221597c570` で一致。
+  2. 事前のダンプ 19:25:03 `RESULT: SUCCESS` → `s3://alphasys-prod-db-backup-938812705475/daily/2026-12-03/alphasys-20261203-192503.dump`（size=3673170、sha256 先頭 e7cc0a5929b59e56）。戻す場合はこのキーを使う。
+  3. 試し（dry=1）: id=62・EXCLUDED・mf_id 先頭 Q4w9 長さ 22・last_error なし・updated 16:45:10 JST（読み取りのときから変わらず）。pre check ok、DELETE 1、post check ok。PAYABLE は SYNCED 50・EXCLUDED 1 → SYNCED 50。ROLLBACK。**手順 4（dry=0）に進む。**
+  4. 本番の削除（dry=0）: 出力は試しと同じ（id=62・EXCLUDED・Q4w9、pre check ok、DELETE 1、post check ok、PAYABLE は SYNCED 50・EXCLUDED 1 → SYNCED 50）、**COMMIT**。
+  5. 確認: PAYABLE は `SYNCED | 50` だけ、(CUSTOMER,235,PAYABLE) は 0 件。postgres ユーザーから exit 済み。**235 の対象外の行は消えた。**
+     戻す場合は手順書の「戻し方」で、事前のダンプ alphasys-20261203-192503.dump から id=62 の行を入れ直す（再照合の後なら、新しくできた行を先に消す）。
+  6. 次: ユーザーが照合の画面（債務支払）を開き直す／再照合 → 235 が照合済みになるのを確かめる（「新規作成」は押さない）。
+  6. **ユーザーが照合の画面（債務支払）で確かめ、235 が照合済みになった（19:3x）。取引先 235 の債務支払の紐付けの件は完了。** 残り: alphasys の「対象外にする」に確認のダイアログを付ける再発防止（alphasystem に手配を依頼済み、alphasys の担当）。
+- **確認ダイアログの扱い（ユーザーの決定 B、alphasystem-6d 経由）**: 「対象外にする」に確認のダイアログを付ける件は、今は alphasys に依頼しない。カットオーバーが落ち着いてから、まとめて行う改善に入れる。手配は alphasystem の PENDING（まとめて行う改善の項目）で管理し、alphadb では追わない（上の「残り」はこれで置き換わる）。
+
+## 2026-12-04 本番の初回バックアップと、夜間移行が止まっていることの確認（runbook 7）
+
+手元 PC から読み取りだけで alphadb が確認した（`--profile prod`）。
+
+- S3: `daily/2026-12-04/alphasys-20261204-020036.dump`（3,673,767 バイト、02:00:40 JST）。
+- CloudWatch `/alphasys/prod/db-backup` のストリーム `backup-20261204-020036`: dump → verify（TABLE DATA=34）→ upload → confirm、
+  02:00:39 JST に `RESULT: SUCCESS`。
+- CloudWatch `/alphasys/prod/nightly-migration`: `nightly-20261204-*` のストリームは 0 件。最新は `nightly-20261203-010036`。
+  **本番の夜間移行は 12/4 は動いていない（止まっている）**。
+- Google Chat の 7:30 の通知（`✅ [本番] DB バックアップ 12/4: 取得済み`）: alphadb からは見えないため、ユーザーが確かめた。
+  「バックアップ通知は届いていました」（ユーザーの報告、alphasystem-6d 経由）。**runbook 7 はこれで完了**。
+- 結果は alphasystem に返した。

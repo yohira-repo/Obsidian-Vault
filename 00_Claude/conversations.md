@@ -1486,3 +1486,30 @@ Draft PR [#6](https://github.com/yohira-repo/Obsidian-Vault/pull/6) に、先行
 
 ### 残
 - ②（Claude Code セッションのPC間共有：妙案A中心＋必要時C）は方針合意済み・未着手。
+
+## 2026-12-04 Daily ノート作成時に前日分を自動で引き継ぐ（Templater 方式・A案）
+
+### 確定
+- 利用者が **A案（Templater プラグイン）** を選択。B案（同期スクリプトで作成）は採らない。
+- 新しい Daily ノートを作ると、直近の過去 Daily ノート（月別フォルダへ移動済みのものも対象）の内容を **チェック状態も含めてそのまま** 写す。
+- 写さないセクション: `## プロジェクト状況`・`## Claude作業ログ`（同期スクリプトが入れ直すため）。
+- チェック済み（`[x]`）の行の整理はしない（利用者の要望どおり、そのまま写す）。
+
+### 実施
+- Templater 2.27.0 を `.obsidian/plugins/templater-obsidian/` に配置し、`community-plugins.json` に追加。
+- テンプレート: `00_Claude/templates/Daily.md`。Templater 設定: 新規ファイル作成時に実行（folder モード）、`01_Daily` → 上記テンプレート。
+- 実ファイル（12/3 分、10 月の月別フォルダ分）を使ってロジックを確認済み。
+
+### 残
+- Obsidian を再起動して Templater を有効にし、翌日の Daily ノートで実際に動くか確認する（Obsidian CLI が無効なため、こちらでは有効化・実機確認ができない）。
+
+## 2026-12-04 Templater が動かなかった原因：新規作成時の実行は端末ごとの手動設定
+
+### 確定
+- 12/4 の Daily ノートを作成したが空のまま（0 バイト）。Templater 自体は読み込まれる構成だった。
+- 原因: Templater 2.27 では「Trigger Templater on new file creation」が安全のため **端末ごとの設定（localStorage）** になっており、`data.json` では有効にできない。既定はオフ。
+- 対処: 各 PC の Obsidian で「設定 → Templater → Trigger Templater on new file creation」を利用者がオンにする。Windows 2 台・Mac 1 台それぞれで必要（プラグイン本体と data.json は git で共有される）。
+
+### 残
+- 利用者がこの PC で設定をオンにし、空の 12/4 ノートを削除して作り直して動作確認する。
+- 他の PC でも同じ設定をオンにする。

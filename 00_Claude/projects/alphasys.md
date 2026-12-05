@@ -2000,3 +2000,136 @@ alphasystemより、alphadb 0.5.0のpublish完了の連絡あり:
 - 3-1・3-2 の取込中は該当月の請求を編集しないよう、ユーザーが利用者に知らせる。2-4 の前後に見る組は、preview の出力からユーザーが選ぶ
 - 12/3 朝は 7:00 開始。実行はユーザー。順番は 3-1 → 3-2（3-2 は取込モードを「新規」に切り替える。11/30 の回答 ② のとおり）
 - alphasys 側の残作業は無し（凍結〜12/3 に入れる変更も無い）。docs/PENDING.md に回答待ちは無い
+
+## 2026-12-04 申し送り: CSV 取込・MF 連携画面の改善の方式案を依頼された（alphasystem から）
+
+- ユーザーの指示: CSV 取込のエラーチェック・フィードバックの改善を始める。**方式案だけを出し、ユーザーが承認してからコードを変える**（着手しない）
+- 背景（alphasystem の docs/conversations/2026-12-03.md「CSV 取込のエラーチェック・フィードバックの改善要望」「2025-07 も誤って 0 件に」）
+  - 12/3、MF CSV 連携の画面で請求書タブ・新規のまま債務支払の CSV を入れ、対象月の売上を 0 件にした（2 回）
+  - ユーザーの指摘: ① 実行状況へ行ってからアップロードに戻ると請求書タブに戻る ② 年月を変えたらモードも新規に変えてほしい
+- 原因（alphasystem がコードで確認）
+  - `MfCsvContainer.tsx` のタブが `useState("INVOICE")` で、画面を移ると請求書に戻る
+  - `MfCsvImportSection.tsx` のモードが `useState("ADD")` 固定で、対象月を変えても変わらない
+  - 確認モーダルは対象月とモードだけで、種別とファイル名が出ない
+- API 側（A: 消す前に CSV を確かめる・1 トランザクション・0 件は警告）は alphaexapi に別途依頼済み
+- 方式案の対象
+  - B. MF CSV 連携の画面
+    4. タブを URL（`?tab=`）に持たせる
+    5. 対象月を変えたらモードを新規に戻す
+    6. ファイル選択時に見出し行で種別を判定し、違えばアップロード不可
+    7. 確認画面に種別（色分け）・ファイル名・対象月・モード・新規で消える件数を出す（件数は alphaexapi の API と合わせる）
+  - MF 連携画面の 2 件（12/3 に同じ改善に入れると決定済み）
+    8. 「MF取引先照合・設定」（`src/app/sales/customer/mf-sync/_presentational/MfSyncTable.tsx`）のボタン（対象外にする・新規作成・更新する・取り消す）に確認ダイアログ。差を付けるなら理由を書く。`@/components/confirm-modal` の利用、文言に取引先番号・名前・債務支払/請求書、「対象外」からの戻し方（今は「更新する → 取り消す」の 2 段階）。`docs/superpowers/specs/2026-10-14-MFクラウド連動-UI設計.md` 97 行目（確認なし即時反映、承認済み）の改訂とテスト「no confirm modal」の直し方も書く
+       - きっかけ: 12/3 16:45、本番で取引先 235（債務支払）が押し間違いで「対象外」に。alphadb が SQL で戻し済み
+    9. 月末で契約が終わる取引先を照合画面に出す（API は alphaexapi に依頼済み、合わせる）
+- 方式案に書くこと: 変更点、今の挙動との違い、影響範囲、テストの方針、版、PR の分け方
+- 返し先: alphasystem のセッション（ListAgents で `alphasystem-…`）に SendMessage。PR は base `staging` の Draft、マージはユーザー
+
+## 2026-12-04 方式案づくりへの着手をユーザーが承認
+
+- ユーザーが「方式案づくりに進めてください」と承認。コードを読み、方式案を作る（コードの変更は方式案の承認後）
+- 7・9 は alphaexapi の API 案に左右されるため、alphaexapi のセッションに状況を確認してから合わせる
+
+## 2026-12-04 まとめて行う改善の方式案（alphasys 担当分）を作った
+
+- 方式案: [docs/design/2026-12-04-まとめて行う改善-alphasys方式案.md](../docs/design/2026-12-04-まとめて行う改善-alphasys方式案.md)。**ユーザーが承認するまでコードは変えない**
+- 前提にしたこと（alphaexapi で確かめた）
+  - alphaexapi の方式案は 12/4 に推奨どおり承認済み。A（CSV 取込の安全化・確認 API `POST /money-forward/jobs/csv/{invoice|payable}-import/preview`）は 1.0.3 として staging にマージ済み（#290）
+  - MF-4（照合の候補に `warning`）・MF-6（月末で契約が終わる取引先を出す）は 1.0.4 の予定。9 は画面のコードを変えずに済む
+  - alphaexapi から alphasys への依頼: 実行状況の画面で、請求書・債務支払の CSV 取込にも「（削除 n）」を出す → 方式案に入れた
+  - 「対象外」（MF の ID あり）は「更新する」で予約中、「取り消す」で連携済みに戻る（`candidate-action.service.ts`）
+- 種別の判定（6）は、画面で見出しを読まず、確認 API の `detectedKind` にそろえる
+- PR 1（CSV）は確認 API を使うため、alphaexapi 1.0.3 の本番リリースの後で本番に出す
+- ユーザーに確かめたいこと（推奨は方式案のとおり）: ① タブは URL だけで覚えるか ② 確認ダイアログを 4 つのボタン全部に付けるか ③ PR を照合（1.0.1）→ CSV（1.0.2）の 2 本にするか ④ 画面を開いたときのモードは「追加」のままか
+- 方式案と記録は Draft PR #355（base は staging）で出した。alphasystem-6d に SendMessage で方式案を返した（ユーザーへの確認 4 件は alphasystem 経由でも回答を待つ）
+
+## 2026-12-04 方式案の確認 4 件を推奨どおりで承認、着手の指示（ユーザーが alphasystem で回答、alphasystem-6d 経由、07:4x）
+
+- ユーザーの回答:「①〜④ 推奨どおりで OK」。着手する
+  1. タブは URL（`?tab=`）だけで覚える。sessionStorage は使わない
+  2. 確認ダイアログは 4 つのボタン全部に付ける
+  3. PR は 2 本。照合の確認ダイアログ＋warning（1.0.1）→ CSV 取込の確かめ（1.0.2）。**1.0.2 の本番反映は、alphaexapi 1.0.3 を本番に出した後**
+  4. 画面を開いたときのモードは「追加」のまま
+- alphasystem からの文言の直し（方式の範囲内）: 「対象外にする」の戻し方を「更新する → 次の照合ジョブ」にしない
+  - 「更新する」は、alpha の内容で MF の取引先を上書きする予約（UPDATE は PENDING にし、次の取引先同期のジョブが MF に PUT する）
+  - 紐付けだけを戻す手順は「更新する」を押してから、すぐに同じ行の「取り消す」を押す。mf_id はそのまま SYNCED に戻り、MF には書き込まない（12/3 に alphaexapi と確かめた戻し方 A）
+  - ダイアログ・設計書・テストの文言をこれに合わせる。方式案も直した
+- 参考: alphaexapi 1.0.4（#293）で候補の API に `warning: string | null` が入る。staging への反映は 1.0.3 の確かめの後
+- 段取り: PR 1（照合、1.0.1）から着手。PR はいずれも base は staging の Draft
+
+## 2026-12-04 PR 1（照合の確認ダイアログ＋warning、1.0.1）を Draft PR ＃356 にした
+
+- PR: https://github.com/alphacmc/alphasys/pull/356 （base は staging、ブランチ feature/mf-sync-confirm-dialog）
+- 中身は方式案と、alphasystem の文言の直し（戻し方は「更新する」→ すぐに「取り消す」）のとおり
+- 実装で決めたこと（方式の範囲内）
+  - タブを URL に残すときは `router.replace` を使わず、`window.history.replaceState` で `?product=` を書き換える。`router.replace` だと page.tsx がもう一度動き、MF への照合が余計に 1 回走るため。PR 2 の CSV 連携の `?tab=` も同じやり方にする
+  - `ConfirmModal` に `confirmVariant` を足した（省くと今までどおり）
+- 確かめたこと: typecheck（テスト以外でエラー 0）、照合まわりのテスト 26 件はすべて成功、lint はエラーなし
+  - 全体のテストで、`EditProjectInfo.test.tsx` の 3 件が 5 秒の時間切れで落ちた。触っていないファイルで、同じコードでも単独で流すと通ったり落ちたりする（時間の揺れ）
+- まだ確かめていないこと: staging の画面での確かめ。始める前に alphasystem に知らせる
+- 次: PR 2（CSV 取込の確かめ、1.0.2）に着手する。本番に出すのは alphaexapi 1.0.3 の本番リリースの後
+
+## 2026-12-04 PR 2（CSV 取込の確かめ、1.0.2）を Draft PR ＃357 にした
+
+- PR: https://github.com/alphacmc/alphasys/pull/357 （base は staging、ブランチ feature/mf-csv-import-check）
+- 中身は方式案 B-4〜B-7 と、実行状況の削除件数のとおり
+- 実装で決めたこと（方式の範囲内）
+  - 実行状況の「（削除 n）」は、請求書・債務支払の取込では件数が入っているときだけ出す。alphaexapi は、0 件で取り消した FAILED のジョブに削除件数を書かない（null）ので、取り消したのに「削除 50」と出ることはない
+  - 0 件で FAILED になった取込にも「明細」を出す（SKIP の理由が明細に残るため。alphaexapi の A-3）。逆に、請求書・債務支払の取込で削除しただけのときは「明細」を出さない（削除は明細に入らない。DC だけ今までどおり）
+  - 確認画面の「実行」ボタンを赤くする（`confirmVariant`）のは、PR 1 にしかない引数なので、PR 2 では使わない（2 本を独立させるため）
+- 確かめたこと: typecheck、mf-csv・mf-jobs のテスト 126 件はすべて成功。全体では EditProjectInfo の時間切れ 2 件だけが落ちた（PR 1 と同じ揺れ）
+- **段取り**
+  - 1.0.2 を本番に出すのは、alphaexapi 1.0.3 を本番に出した後（先に出すと確認 API が 404 になり、CSV 取込ができなくなる）
+  - #356（1.0.1）を先にマージしたら、#357 に staging を取り込み、`package.json` の版と `src/types/money-forward.ts` のぶつかりを直す
+  - staging での確かめは、alphaexapi 1.0.3 が staging にある状態で行う。始める前に alphasystem に知らせる
+
+## 2026-12-04 ＃355・＃356 のマージを受け、1.0.1 を staging に出す段取り
+
+- ユーザーが #355・#356 をマージした（08:15〜08:16）。「staging で確認してください」との指示
+- ECR に alphasys-frontend:1.0.1 ができた（7ae2ec6、08:18:59 push、digest sha256:2adc2b8c…）。CodeBuild `staging-alphasys-frontend-ecr-build` は SUCCEEDED
+- staging の ECS（staging-alphasys-unified-service）は、まだ alphasys 1.0.0 で動いている（alphaexapi は 1.0.4。08:07 のデプロイ）
+- staging への反映は alphasysdeploy の staging ブランチの version.json で行う（alphaexapi の 1.0.3・1.0.4 と同じ形）→ alphasysdeploy #12（Draft、base は staging、alphasys 1.0.0 → 1.0.1）を作った。ユーザーがマージすると StagingEcsDeployPipeline が動く
+- staging の alphaexapi はもう 1.0.4 なので、照合の画面の warning も staging で見られる
+- 画面の確かめは、この PC からはブラウザで staging にログインできないため、ユーザーに手順を渡して見てもらう。alphasys は、デプロイ後のタスクのイメージが 1.0.1 であることを確かめる
+- 始める前に alphasystem に知らせる（済み）
+- 段取りの順番: ① ユーザーが alphasysdeploy #12 をマージ → ② alphasys がタスクのイメージが 1.0.1 であることを確かめる → ③ ユーザーが画面を見る
+- ③ でユーザーに見てもらうこと（staging の照合の画面では「実行」を押さない）
+  - 4 つのボタンで確認ダイアログが出て、文言に「【種別】取引先 番号 名前」が入っている
+  - 「戻る」で何も変わらない
+  - 「対象外にする」の実行ボタンが赤い。対象外の行に「紐付けだけを戻すには「更新する」→ すぐに「取り消す」」の注記が出る
+  - 債務支払タブに切り替えると URL が `?product=PAYABLE` になる
+  - 警告がある取引先は、名前の下に黄色で出る（alphaexapi 1.0.4）
+- alphasystem-6d からの返事: ECR の 1.0.1 と #12 の差分を確かめた。ユーザーに #12 のマージを頼む。staging の照合の画面は、alphaexapi 1.0.4 の確かめ（自動の紐付けと warning）も兼ねて、デプロイの後に 1 回で開いてもらう（alphaexapi は開いた時刻で DB を読むため）
+  - そのため、alphasys はデプロイが済んだら（タスクが 1.0.1 で動いたら）alphasystem に知らせる。③ の画面の確かめは、その後に alphasystem の段取りで行う
+- ① 済み: ユーザーが alphasysdeploy #12 をマージした（08:28）。StagingEcsDeployPipeline が 08:28:21 に起動した。② のタスクの入れ替わりを見張っている。済んだら alphasystem に知らせ、そのあとユーザーが照合の画面を開く
+- ② 済み: staging が 1.0.1 に入れ替わった。StagingEcsDeployPipeline は 08:33:09 に Succeeded。タスクは 08:30:23 に起動し、rollout は COMPLETED。alphasys-frontend:1.0.1 の digest は sha256:2adc2b8c…（ECR の 7ae2ec6 と同じ）。alphaexapi は 1.0.4 のまま。alphasystem に知らせた
+- 次: ③ ユーザーが照合の画面を開いて確かめる（alphasystem の段取りで、alphaexapi 1.0.4 の確かめと 1 回で）。結果は alphasys にも知らせてもらう
+- ③ の途中の結果（alphasystem-6d から、08:3x）: warning は、請求書の取引先 2・3 で取引先名の下に黄色で出た（alphaexapi 1.0.4 の「紐付けの取引先ID(…)が、MFの取引先一覧にありません…」）。債務支払はすべて連携済み。確認ダイアログ・戻る・赤いボタン・`?product=` は、ユーザーが確かめているところ
+- ③ 済み: staging の照合の画面の確かめ（alphasys 1.0.1）は、ユーザーの回答で **OK**（08:4x、alphasystem-6d 経由）
+  - 確かめた項目: 4 つのボタンで確認ダイアログが出て、文言に「【種別】取引先 番号 名前」が入っている／「戻る」で何も変わらない／「対象外にする」の実行ボタンが赤い／`?product=PAYABLE` になる
+  - warning は、請求書の取引先 2・3 で取引先名の下に黄色で出た。「実行」は押していない
+- 次: #357（1.0.2）に staging を取り込み、版のぶつかりを直す。staging での確かめは、始める前に alphasystem に知らせる
+
+## 2026-12-04 ＃357（1.0.2）に staging を取り込み、版のぶつかりを直した
+
+- staging（#356 の 1.0.1）を #357 に取り込んだ。ぶつかったのは package.json・package-lock.json の版だけで、1.0.2 に合わせた。`src/types/money-forward.ts` は自動でマージされた（warning と、確認 API の型の両方が入る）
+- 確かめたこと: typecheck（テスト以外でエラー 0）、mf-csv・mf-jobs・mf-sync・components のテスト 170 件がすべて成功。GitHub の判定は MERGEABLE
+- #357 の staging での段取り: ① ユーザーが #357 をマージ → ② ECR に alphasys-frontend:1.0.2 ができたことを確かめる → ③ alphasysdeploy の staging に 1.0.2 の PR を作り、ユーザーがマージ → ④ タスクが 1.0.2 に入れ替わったら alphasystem に知らせる → ⑤ ユーザーが CSV 連携の画面で確かめる。始める前に alphasystem に知らせる（staging の alphaexapi は 1.0.4 なので、確認 API はある）
+- 未決: ⑤ で staging の取込の「実行」まで押すか（押すと staging の DB が変わる）は、ユーザーと alphasystem で決めてもらうよう alphasystem に伝えた
+
+## 2026-12-04 ＃357 マージ、staging の確かめで取込の「実行」を 1 回押すことを承認（ユーザーが alphasystem で回答、alphasystem-6d 経由、08:4x）
+
+- ① 済み: ユーザーが #357 をマージした
+- 決定: staging の確かめでは、取込の「実行」を 1 回押す（上の未決への回答）
+  - 対象月 2026-10、新規、ファイルは MFクラウド請求書_202611.csv
+  - 確かめること: 確認画面（種別・ファイル名・対象月・モード・消える件数 61・CSV の月）と、実行状況の「（削除 61）」
+  - 押した後の DB の件数は、alphaexapi が READ ONLY で確かめる
+- alphasys の段取り: ECR の alphasys-frontend:1.0.2 を確かめる → alphasysdeploy の staging に PR（alphasys 1.0.1 → 1.0.2）を作る（マージはユーザー）→ 入れ替わったら alphasystem に知らせる
+- ECR に alphasys-frontend:1.0.2 ができた（4f633c2、08:45:45 push、digest sha256:87ac07cc…）。#359 のビルド（6c6b22b）は記録だけの変更のため 30 秒で終わり、イメージは作らなかった
+- alphasysdeploy #13（Draft、base は staging、alphasys 1.0.1 → 1.0.2）を作った。ユーザーのマージを待つ。入れ替わりを見張り、済んだら alphasystem に知らせる
+- #359 は、この日の最後の記録の push より前にマージされていた。その記録は新しい Draft PR #360 に移した
+- alphasystem-6d から: ECR の 1.0.2 と #13 の差分を確かめ、ユーザーに #13 のマージを頼む。alphaexapi 1.0.5 は、#13 の後に別の alphasysdeploy の PR で出す（順番: alphasys 1.0.2 → alphaexapi 1.0.5）
+- ユーザーが alphasysdeploy #13 をマージした（08:50）。StagingEcsDeployPipeline が 08:50:35 に起動した。入れ替わりを見張っている
+- staging が 1.0.2 に入れ替わった。タスクは 08:52:15 に起動し、rollout は 08:55 に COMPLETED。alphasys-frontend:1.0.2 の digest は sha256:87ac07cc…（ECR の 4f633c2 と同じ）。alphaexapi は 1.0.4 のまま。パイプラインの Source・ImageBuild・Deploy はすべて Succeeded。alphasystem に知らせた
+- 次: ユーザーが CSV 連携の画面で確かめる（取込の「実行」は 1 回だけ。対象月 2026-10、新規、MFクラウド請求書_202611.csv）。結果は alphasys にも知らせてもらう
+- 段取りの変更（ユーザーの決定「案 A」、alphasystem-6d 経由）: CSV 連携の画面の確かめは、alphasysdeploy #15（alphaexapi 1.0.5）の入れ替わりの後に、ログの頭の確かめとまとめて 1 回で行う。#15 はまだマージ前。確かめの項目は alphasys が渡したものをそのまま使う。結果は alphasys にも知らせてもらう
