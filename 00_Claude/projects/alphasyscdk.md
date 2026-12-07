@@ -2169,3 +2169,14 @@
 - このセッションでユーザーの直接の承認を取ってから流した。#207 のブランチ（#206 の上）。
 - 結果: StagingStack が UPDATE_COMPLETE（13:28:38）。TaskDefinition 13:25:30、タスクロールのポリシー 13:25:41、ECS サービス 13:28:26（安定まで待って完了）。SharedStack・StagingRelayAccessStack・StagingWafStack は no changes。
 - 次: alphasystem が staging で研修インスタンスの作成・削除（Linux・Windows）と CloudTrail の拒否 0 件を確かめる。通ったら、本番は次のリリースの回にまとめる。
+
+## 2026-12-07 ＃207 の staging の確かめが通った
+
+- alphasystem-b5 から: ユーザーが研修インスタンス（Linux・Windows）を作成・削除してエラーなし。CloudTrail（13:25:41〜14:47、1076 件）で、前は拒否されていた CloudFormation 経由の 5 つの操作がすべて成功（DescribeInstanceAttribute 30・CreditSpecifications 10・NetworkInterfaces 10・Volumes 8・ListAssociations 10）。タスクロールのエラーは DescribeInstances の InvalidInstanceID.NotFound 1 件だけ（権限のエラーではない）。拒否は 0 件。
+- 次の段取り: ユーザーが #206 → #207 の順にマージする（いつでもよい）。本番の diff:prod・deploy:prod は次のリリースの回にまとめる（それまで本番では CloudFormation 経由の読み取りの拒否が続くが、作成・削除は通るので待つ）。
+
+## 2026-12-07 ＃206・＃207 をユーザーがマージ
+
+- ユーザーが #206（14:50:12 JST）→ #207（14:50:32 JST）の順に staging へマージした。
+- 片付け: #206・#207 の worktree と手元のブランチを消した（staging に入っていることを確かめた上で）。feature/waf-prod-manual（最後のコミットの中身は staging に入っていた）と feature/record-start-build-test（マージ済み）も消した。
+- 残り: 本番の diff:prod・deploy:prod は次のリリースの回（PENDING のとおり）。

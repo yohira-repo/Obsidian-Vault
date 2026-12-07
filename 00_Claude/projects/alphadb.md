@@ -1508,3 +1508,21 @@ alphasystem-b9 から連絡。ユーザーの回答（「それ以外は全部�
   延長申請の却下は行を delete するだけで、それが 5_4_3 のスケジューラに問題ないかを確かめたい、とのこと → alphaexapi-a6 に確認を頼んだ。
 - ユーザーの報告: やり直しの段取りの 1〜5（#195 マージ、staging→main 同期、`alphadb-publish` 0.5.4、staging・本番の `prisma-merge-project-build`）完了。上の alphadb の確認と一致。残りは alphaexapi 1.0.13（alphaexapi の担当）。
 - alphaexapi-a6 の返答: alphaexapi 1.0.13（#325）で alphadb を ^0.5.4 に上げて実装済み。延長申請の却下で行を消すことは問題ない（スケジューラは「却下」と「申請なし」を区別せず、どちらも延長しないで定時に止める）。alphasys-7f にも直接伝えた、とのこと。**alphadb の approved_at の件はこれで完了**。
+
+## 2026-12-07 alphasystem からの申し送り（INBOX_FROM_ALPHASYSTEM.md）を取り込み、削除
+
+`INBOX_FROM_ALPHASYSTEM.md` に 2 件あった。取り込んだのでファイルは削除した。
+
+- **2026-11-10 の申し送り（夜間移行）**: staging の夜間移行の復旧、本番への配備、カットオーバーで本番の夜間移行を止めること。
+  いずれも対応済み（復旧・本番配備は 11/15〜11/16、本番の夜間移行は 12/3 に停止）。新しくやることは無い。
+- **2026-12-07 の依頼（alphasystem、ドキュメント統合）**: `prisma/seed.ts` に実在の社員 1 人の氏名・会社のメールアドレス・生年月日などが直書きされているので、架空の値に替える。
+  記録は alphasystem `alphadocs/docs/conversations/2026-12-07.md`。
+
+## 2026-12-07 prisma/seed.ts の社員データを架空の値に替える：ユーザーの判断「単純に修正するだけで良い」
+
+- alphadb は、版を 0.5.5 にして公開する案と、公開済みの版（0.5.0〜0.5.4 にも同じ seed.ts が入っている）を残すか消すかの選択を出した。
+- **ユーザーの判断（15:00 頃）**: seed.ts 自体が過去の名残で、単純に修正するだけで良い。公開済みの版の扱いを持ち出す理由が分からない
+  → **版は上げず、publish もしない。公開済みの版には手を付けない**（次に別の理由で版を上げたときに、架空の値の seed.ts が入る）。
+  本番では seed を流しておらず、alphasys・alphaexapi も seed を使っていないので、DB にも利用側にも影響しない。
+- 変更（ブランチ `feature/seed-fictitious-user`）: `userId` `alpha-taro`、`email` `xxxxx1@alphacmc.co.jp`、`userName` `アルファ 太郎`、
+  `userNameKn` `アルファ タロウ`、`birthday` `2000-01-01`。`gender`（MALE）・`scode`・`role`・`title` などはそのまま。

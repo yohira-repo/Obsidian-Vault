@@ -8242,3 +8242,93 @@ Parameter Store のシークレットは `scripts/register-secret-parameters.py`
 - **alphasyscdk-17 の報告**: 13:24〜13:28 に流した（ユーザーの直接の承認）。StagingStack UPDATE_COMPLETE（13:28:38）。タスクロールのポリシーは 13:25:41 に入った。ほかのスタックは no changes。
 - alphasystem が読んだ（13:29）: staging-alphasys-unified:112（frontend 1.0.11・backend 1.0.14）、running 1/1、古いタスクの片付けが残っていて deployments 2（IN_PROGRESS）。直近 15 分の ERROR 0。
 - 次: ユーザーが staging で研修インスタンスを Linux・Windows 1 台ずつ作成・削除 → alphasystem が CloudTrail（13:25:41 以降）でタスクロールの拒否が 0 かを確かめる。
+
+## 2026-12-07 ＃207 の staging の確かめが通った（タスクロールの拒否 0）
+
+- **ユーザーの報告**: 「全て実行しエラーは出ませんでした」（staging で研修インスタンスの Linux・Windows を作成・削除）。
+- **alphasystem が staging の CloudTrail を読んだ**（14:48、13:25:41〜14:47 のイベント 1076 件）: タスクロールの権限の拒否（AccessDenied・UnauthorizedOperation）は 0。前は拒否されていた CloudFormation 経由の DescribeInstanceAttribute 30・DescribeInstanceCreditSpecifications 10・DescribeNetworkInterfaces 10・DescribeVolumes 8・ListAssociations 10 がすべて成功。タスクロールのエラーは DescribeInstances の InvalidInstanceID.NotFound 1 件だけ（権限ではなく、作成・削除の前後でインスタンスがまだ・もう無いときの読み取り）。ほかのプリンシパルのエラーも権限のものは無い。ECS は :112、running 1/1、COMPLETED。
+- 次: ユーザーが alphasyscdk #206 → #207 の順にマージ（いつでもよい）。本番の diff:prod・deploy:prod は次のリリースの回にまとめる（12/7 決定）。
+- マージの方法（alphasyscdk-17 から）: #206 → #207 の順に「Create a merge commit」でマージする（#204 と同じ）。squash だと #207 に #206 のコミットが別物として残り、docs で衝突しうるため。本番の diff:prod は、次のリリースの回に alphasystem から alphasyscdk に知らせ、alphasyscdk のセッションでユーザーの承認を取ってから流す。
+- 14:50 ごろ、ユーザーが alphasyscdk #206 → #207 を staging へマージした（gh で確かめた）。記録は alphasyscdk の Draft PR #209。残りは #207 の本番（diff:prod・deploy:prod、次のリリースの回に alphasystem から alphasyscdk に知らせる）。
+
+## 2026-12-07 本番の研修ネットワークを別アカウントの VPC とピアリングしたい（ユーザーの要望、目的・相手を確認中）
+
+- **ユーザーの要望**: 「本番研修ネットワークを別のアカウントのネットワークに VPC ピアリングしたい」。
+- 分かっていること: 本番の研修 VPC は alphacdk の NetworkStack（本番アカウント、`10.100.0.0/16`）。11/14 に「社内との VPC ピアリングのため staging と別の範囲にする」と決めてある（docs/conversations/2026-11-14.md）。社内システムの VPC（alphasyscdk、prod-alphasys-vpc）とは別。
+- 担当は alphacdk（セッション無し。前回の受信ファイル〔Windows の AMI の件〕も未処理）。方式案を作る前に、相手のアカウント・VPC の CIDR・通す通信・相手側の管理者・時期をユーザーに確かめる。
+- **ユーザーの回答**（15:1x）: ① 相手は社内の別の AWS アカウント ② CIDR は `10.100.0.0/16` と重ならない ③ 目的は社内の端末から研修インスタンスに RDP で入る ④ 両方のアカウントともユーザーの管理 ⑤ 時期はなる早。今の研修マシンの移行も行いたい。
+- 次に確かめる: 社内の端末が相手の VPC にどうつながっているか（VPC ピアリングは推移しないため、Site-to-Site VPN〔仮想プライベートゲートウェイ〕経由だとピアリングの先へ届かない。Client VPN・Transit Gateway・相手の VPC 内の踏み台なら届く）、相手の VPC の CIDR の値、「今の研修マシン」が何か（相手のアカウントの EC2 か、台数・OS、alphasys の管理に入れるか）。
+- ユーザーの指示「alpha-network-docs セッションに聞いてください」→ alpha-network-docs-8a に聞いた（社内の端末から相手の VPC への入り方、相手の VPC の CIDR、今の研修マシン、相手側の管理方法、社内の端末の IP の範囲）。
+- **alpha-network-docs-8a の回答**（資料 alpha-network-docs の 10_保守/機器別/config_RTX1300.md §11・10_保守/11_構成台帳.md による。AWS は読んでいない）:
+  - 社内 → 相手の VPC は、社内ルーター RTX1300 からの **Site-to-Site VPN（VGW・BGP、IPsec 2 本）**。Client VPN・Direct Connect・Transit Gateway・踏み台は無い。→ **VPC ピアリングでは、社内の端末から本番の研修 VPC に届かない**（VGW 経由の通信はピアリングの先へ中継されない）。
+  - 相手の VPC の CIDR は 10.0.3.0/24・10.0.4.0/24（同じ VPC と推測、未確認）。アカウント名・VPC 名、ルートテーブル・SG の管理方法、今の研修マシンは資料に無い。VPN 接続は 2026-09-14 にコンソールで手作業で作った。
+  - 社内の端末の範囲: VLAN10（営業・総務）192.168.128.0/24、VLAN20（開発）192.168.64.0/24 が AWS 宛を許可。ゲスト・DMZ・リモート VPN は AWS へ届かない。NAT 無しなので、SG の許可元はこの 2 つ。
+  - RTX で別のアカウントの VGW へもう 1 組 VPN を張る手順のひな形がある（§11-1、tunnel 4・5 などが空き）。10.100.0.0/16 を足すときは VLAN20 への戻りのフィルタ 2105 に追加が要る。RTX の作業は業務時間外（AWS の VPN は日中に切れてはいけない）。
+- alphasystem の見立て: 目的（社内から RDP）を満たすには、ピアリングではなく、本番アカウントの研修 VPC に VGW を付けて RTX から直接 Site-to-Site VPN を張る案が素直。→ 方式案をユーザーに出す。
+- **ユーザーに出した方式案（判断待ち）**: A（推奨）RTX から本番アカウントの研修 VPC に VGW を付けて VPN をもう 1 組（ピアリングは作らない、今の VPN・相手のアカウントに触らない、VPN の利用料が月 5〜6 千円ほど増える、RTX の作業は業務時間外）／B Transit Gateway にまとめる（今の VPN の張り替えで切断あり、費用高）／C ピアリング＋相手の VPC に RDP の踏み台（2 段の RDP、踏み台の費用・管理）。A の作業: alphacdk が VGW・CGW・VPN 接続・研修 SG の RDP（192.168.128.0/24・192.168.64.0/24 だけ）を足す → alpha-network-docs が RTX の手順書（§11-1、フィルタ 2105 に 10.100.0.0/16）→ 業務時間外に RTX の作業・RDP の確かめ。今の研修マシン（場所・台数・OS・alphasys の管理に入れるか）も聞いている。
+
+## 2026-12-07 社内から本番の研修インスタンスへは、案 A（RTX から本番アカウントへ VPN をもう 1 組）にする・移行の後に今の VPN を消す（ユーザー決定）
+
+- **ユーザー決定**: 「推奨どおり、A でお願いします」。VPC ピアリングは作らない。
+- **ユーザーの要望**: 今の研修端末を移した後、今使っている VPN（相手のアカウントの VGW への VPN）を削除したい。
+- 段取り:
+  1. alphacdk が詳細の方式案を作る（セッションが無いので、受信ファイル ~/git/alphacdk/INBOX_FROM_ALPHASYSTEM.md に追記した）
+  2. ユーザーの了承
+  3. 実装・Draft PR
+  4. diff:prod・deploy:prod（ユーザーの承認）
+  5. alpha-network-docs が RTX の手順書を作る
+  6. 業務時間外に RTX を設定する
+  7. 社内の端末から RDP で確かめる
+  8. 今の研修端末を移す
+  9. 今の VPN を削除する（RTX の tunnel 2・3 と、相手のアカウントの VPN・CGW・VGW）
+- 確かめること:
+  - 今の VPN を、研修端末のほかに使っているものが無いか
+  - 今の研修端末の場所・台数・OS
+  - 移した後に alphasys の画面で管理するか
+
+## 2026-12-07 RTX の手順書の下書きと、今の VPN を消すときの調べ（alpha-network-docs）
+
+- **手順書の下書き**: 値は空欄。リポジトリに入れるのは、alpha-network-docs のセッションでユーザーの了承を得てから。
+  - 採番: tunnel 4/5、ipsec 203/204、IKE gateway 3/4、bgp neighbor 3/4。
+  - 戻りのフィルタは新しく 2106（10.100.0.0/16 → 192.168.64.0/24）にする。2105 は書き換えず、あとで 2105 だけ消せるようにする。
+  - AWS 側で決めること:
+    - Amazon 側の ASN（今の VGW は 10124。違う値だと RTX に 1 行増える）
+    - CGW（動的 BGP）
+    - ルート伝播
+    - SG の 3389（192.168.128.0/24・192.168.64.0/24）
+  - `bgp configure refresh` が今の neighbor 1/2 も張り直すかは未確認。そのため業務時間外に行う前提。
+  - alphacdk の受信ファイルに、ASN を方式案で決めるよう追記した。
+- **今の VPN（tunnel 2/3）を研修端末のほかに使っているか**: 資料だけでは「使っていない」と言えない。
+  - 「サーバ群は AWS 移行済み」とあるが、どのアカウント・VPC に移ったかは不明。
+  - 9/14 に営業・総務（VLAN10）も VPN を使えるようにした（理由は不明）。
+  - 削除の前に、次のどちらかで確かめるのが安全。
+    - 相手のアカウントの 10.0.3.0/24・10.0.4.0/24 にあるもの（EC2・RDS 等）と、VPC Flow Logs で 192.168.x からの通信を見る（AWS を読むのでユーザーの承認が要る）
+    - RTX でしばらく tunnel 2/3 の通信を見る
+- **削除のときに RTX から外すもの**: 一覧を受け取った。
+  - まず tunnel を disable にして影響を見る。そのあと BGP neighbor 1/2、ipsec 201/202、IKE gateway 1/2、フィルタ 2105 を外す。
+  - 残すもの: ipsec use、リモート VPN の NAT、tunnel 1。
+  - 実機の show config と突き合わせる。
+- alphasystem の見立て: 今の VPN の削除は、移行の後に、相手の VPC の中身と通信を確かめてから決める（いまは削除の段取りを確定しない）。
+
+## 2026-12-07 今の VPN（tunnel 2/3）は研修インスタンスだけが使っている（ユーザーの回答、alpha-network-docs 経由）
+
+- **alpha-network-docs-8a の報告**: ユーザーが alpha-network-docs のセッションで「研修用のインスタンスしか接続していません」と答えた。「サーバ群は AWS 移行済み」・VLAN10 への拡大は、この VPN の利用ではない。
+- 段取り（今の VPN の削除）: 新しい VPN（tunnel 4/5）を入れて確かめる → 研修端末を移す → tunnel 2/3 を tunnel disable で止めて影響を見る → RTX から削除（alpha-network-docs の一覧）→ 相手のアカウントの VPN 接続・CGW・VGW を消す（AWS の操作なのでユーザーの承認）。
+- RTX の手順書をリポジトリに入れるのは、alpha-network-docs のセッションでユーザーの了承待ち。
+- alpha-network-docs が手順書を Draft PR alpha-network-docs #8 にした（20_残タスク/AWS研修VPC_VPN追加手順.md・AWS既存VPN削除手順.md）。AWS 側の値（外側 IP・内側 IP・ASN）は deploy:prod の後にユーザー経由で alpha-network-docs に渡す。PSK はファイルに書かず実機で手入力。
+
+## 2026-12-07 alphacdk が受信ファイルの 2 件に対応した（alphacdk ＃35、ユーザー了承）
+
+- **alphacdk-cc の報告**: ユーザーが「①②とも推奨どおり」と了承し、Draft PR alphacdk #35（base staging）にした。
+  - ① Windows の AMI: lib/ec2-native-template-stack.ts に AmiWindowsLatestParam を足し、ImageId を「ImageIdParam → Windows なら最新 → Linux は指定なし」にした。synth:native の結果が alphaexapi の staging の cdk.template/Ec2NativeTemplateStack.template.json とバイト単位で一致。alphacdk のデプロイは要らない。
+  - ② 社内からの Site-to-Site VPN（案 A）: 方式案は alphacdk の docs/design/2026-12-07-社内から研修VPCへのSite-to-Site-VPN-方式案.md（ユーザー了承）。決まったこと: Linux の 22 は社内から許可しない（RDP は Windows だけ）、呼び水の ICMP は許可しない（確かめは Test-NetConnection -Port 3389）、Amazon 側の ASN は 64512 を明示する。本番だけに作る（staging は差分なしを確かめた）。本番は VPN 関連の 7 リソースを足すだけで、今あるものは変えない。
+- 次: ユーザーが本番の cdk diff を見てから deploy → PSK を除いたトンネルの値を alpha-network-docs に渡す → 業務時間外に RTX → RDP の確かめ。
+- 参考（alphacdk が確かめた）: 社内システムの ECS・RDS・ALB は研修 VPC ではなく prod-alphasys-vpc（10.0.0.0/16）にある。研修 VPC にあるのは NAT インスタンスと EIC だけ。
+- alphasystem から alpha-network-docs に、ASN 64512（RTX に `bgp import 64512` が要る）・ICMP なし・22 なしを伝える。
+- alpha-network-docs が手順書（alpha-network-docs #8、457f6d4）に反映した: `bgp import 64512 static filter 1 2` を必須に、ICMP の一時許可を外して確かめは Test-NetConnection -Port 3389、許可は TCP 3389・192.168.128.0/24・192.168.64.0/24 だけ。外側・内側の IP は deploy の後にユーザー経由で受け取る。
+
+## 2026-12-07 社内から研修 VPC への VPN の AWS 側ができた（alphacdk、本番）
+
+- **alphacdk-cc の報告**: 本番の diff は VPN 関連の 7 リソースの追加だけ（ユーザーが確かめた）→ deploy UPDATE_COMPLETE（19:34 JST）。VGW（ASN 64512）・CGW・VPN 接続ができた。ルートの伝播は 4 つのルートテーブルで有効。Windows の SG に 3389（192.168.128.0/24・192.168.64.0/24）が入った。alphacdk #35 はマージ済み、記録は alphacdk #37（Draft）。
+- トンネルの値（PSK を除く）は alphacdk から alpha-network-docs-8a に送った。PSK はユーザーがコンソールの「設定をダウンロード」で取り、RTX に手入力する。
+- 残り: 業務時間外に RTX の設定（alpha-network-docs #8 の手順書）→ 社内の端末から RDP の確かめ（ユーザー）→ 今の研修端末の移行 → 今の VPN の削除。
