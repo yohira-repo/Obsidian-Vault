@@ -2133,3 +2133,624 @@ alphasystemより、alphadb 0.5.0のpublish完了の連絡あり:
 - staging が 1.0.2 に入れ替わった。タスクは 08:52:15 に起動し、rollout は 08:55 に COMPLETED。alphasys-frontend:1.0.2 の digest は sha256:87ac07cc…（ECR の 4f633c2 と同じ）。alphaexapi は 1.0.4 のまま。パイプラインの Source・ImageBuild・Deploy はすべて Succeeded。alphasystem に知らせた
 - 次: ユーザーが CSV 連携の画面で確かめる（取込の「実行」は 1 回だけ。対象月 2026-10、新規、MFクラウド請求書_202611.csv）。結果は alphasys にも知らせてもらう
 - 段取りの変更（ユーザーの決定「案 A」、alphasystem-6d 経由）: CSV 連携の画面の確かめは、alphasysdeploy #15（alphaexapi 1.0.5）の入れ替わりの後に、ログの頭の確かめとまとめて 1 回で行う。#15 はまだマージ前。確かめの項目は alphasys が渡したものをそのまま使う。結果は alphasys にも知らせてもらう
+
+## 2026-12-04 staging の CSV 連携の画面が 1.0.2 で開けない（09:0x、ユーザーが報告。alphasystem-6d 経由）
+
+- 症状: `/common/mf-csv` が「An error occurred in the Server Components render」で開けない
+- ログ（alphasystem が読んだ staging-alphasys-frontend）: `Attempted to call toMfCsvTab() from the server but toMfCsvTab is on the client.`（`.next/server/app/common/mf-csv/page.js`）
+- 原因（alphasys で確かめた。見立てどおり）: #357 で、page.tsx（サーバー部品）が `"use client"` の MfCsvContainer.tsx から export した `toMfCsvTab()` を、サーバー側で呼んでいた。`"use client"` のファイルから export したものは、サーバーからは関数ではなく client の参照になるため、呼ぶと実行時に落ちる
+  - jest はこの境目を見ないので、テストでは見つからなかった。CodeBuild の next build も成功しているので、ビルドでも見つからない（実行時にだけ出る）
+- 同じ形がほかに無いかを調べた: src 全体で、`"use client"` の無いファイルが `"use client"` のファイルから関数・定数（小文字始まりか大文字だけの名前）を import している箇所を機械的に洗った → **この 1 か所だけ**。照合の画面（#356）は page.tsx の中で `?product=` を読んでおり、client の関数を呼んでいないので問題ない
+- 影響: staging の CSV 連携の画面だけ（タブすべて）。本番は 1.0.0 のままで影響なし
+- **まだコードは変えない**（alphasystem から。ユーザーの承認待ち）
+- 直し方の案（alphasystem の案に同意）: `MF_CSV_TABS`・`MfCsvTab`・`toMfCsvTab` を `"use client"` の無い `src/app/common/mf-csv/_lib/mf-csv-tab.ts` に移し、page.tsx・MfCsvContainer.tsx・テストはそこから import する。版は 1.0.3
+- 回答待ち（alphasystem 経由でユーザーに）: ① 上の直し方（1.0.3）で進めてよいか ② 再発防止を A（洗い出しのスクリプトを jest のテストにし、1.0.3 に入れる。推奨）にするか、B（記録に残すだけ）にするか
+- 段取り: alphaexapi 1.0.5（alphasysdeploy #15）の後のまとめた画面の確かめは、1.0.3 が staging に入れ替わってから行う（今は CSV 連携の画面が開けないため）。alphasystem に伝えた
+
+## 2026-12-04 1.0.2 の不具合の直し方と再発防止を承認（ユーザーが alphasystem で回答、alphasystem-6d 経由、09:1x）
+
+- ユーザーの回答:「1> OK 2> A」
+  1. 直し方は提案のとおり。`MF_CSV_TABS`・`MfCsvTab`・`toMfCsvTab` を `src/app/common/mf-csv/_lib/mf-csv-tab.ts`（"use client" 無し）に移す。page.tsx・MfCsvContainer.tsx・テストはそこから import する。版は 1.0.3
+  2. 再発防止は A。洗い出しのスクリプトを jest のテストにして 1.0.3 に入れる（"use client" のファイルから関数・定数を import しているサーバーのファイルがあれば落ちる）
+- 確かめ: typecheck・テスト・ローカルの next build → next start → curl
+- 段取り: Draft PR（base は staging）ができたら alphasystem に知らせる → マージ後に ECR を確かめ、alphasysdeploy の PR を作る（いつもの流れ）→ staging が入れ替わったら、まとめた画面の確かめに進む
+- 1.0.3 を Draft PR #361 にした（https://github.com/alphacmc/alphasys/pull/361 、base は staging、ブランチ feature/mf-csv-tab-server-call）
+  - 承認のとおり `_lib/mf-csv-tab.ts` に移し、再発防止のテスト `src/__tests__/client-boundary.test.ts` を足した。このテストは、1.0.2 のコードに戻すと page.tsx の該当箇所を名指しで落ちる
+  - 確かめたこと: typecheck、テスト（触っていない EditProjectInfo の時間切れ 3 件だけが落ちた）、lint
+  - ローカルで next build → next start → curl: ログイン無しでは 307（middleware）。ローカルの .env の秘密鍵で作った ADMIN のセッション Cookie を付けると、`/common/mf-csv`・`?tab=PAYABLE`・`?tab=DC` が 200 で、債務支払タブが選ばれた状態でサーバーで描画された（RSC は `"error":null`）
+- 次: ユーザーが #361 をマージ → ECR の 1.0.3 を確かめる → alphasysdeploy の staging に PR → 入れ替わったら、まとめた画面の確かめ（alphaexapi 1.0.5 の入れ替わり後）
+- #361 は 09:14:16 にマージされた（a1114ec）。ECR に alphasys-frontend:1.0.3 ができた（09:17:16 push、sha256:3ae7c2bf…。alphasystem と alphasys の両方で確かめた）
+- alphasysdeploy #16（Draft、base は staging、alphasys 1.0.2 → 1.0.3）を作った。staging の version.json の alphaexapi は、すでに 1.0.5（#15 はマージ済み）。ユーザーのマージを待つ。入れ替わりを見張り、済んだら alphasystem に知らせる → まとめた画面の確かめ
+- ユーザーが alphasysdeploy #16 をマージした（09:2x）。入れ替わりを見張っている
+- staging が 1.0.3 に入れ替わった。タスクは 09:21:10 に起動し、rollout は 09:24 に COMPLETED。alphasys-frontend:1.0.3 の digest は sha256:3ae7c2bf…（ECR の a1114ec と同じ）、alphaexapi は 1.0.5（sha256:6d03e2e2…）。パイプラインはすべて Succeeded。alphasystem に知らせた
+- 次: まとめた画面の確かめ（alphasystem の段取り）。まず /common/mf-csv と ?tab=PAYABLE が開けること（1.0.2 の不具合の直り）、そのあと承認済みの取込 1 回（対象月 2026-10、新規、MFクラウド請求書_202611.csv）と、確認画面・「（削除 61）」
+
+## 2026-12-04 staging の CSV 連携の画面（1.0.3）の確かめは、すべて OK（ユーザーの回答、09:2x、alphasystem-6d 経由）
+
+- 0: `/common/mf-csv` と `?tab=PAYABLE` が開ける。1.0.2 の不具合は直った
+- 1: 請求書タブで、債務支払の CSV はアップロードできない
+- 2: 対象月を変えると、モードが新規になる
+- 3: 2026-10・新規・MFクラウド請求書_202611.csv で、種別のバッジ・CSV の月・見込みが出る
+- 4: 確認画面に、種別・ファイル名・対象月・モード・消える件数 61・CSV の月が出る
+- 5: 承認どおり、「実行」を 09:28 に 1 回押した
+- 6: 実行状況に「（削除 61）」が出る。「戻る」で請求書タブに戻る
+- DB の件数は alphaexapi が READ ONLY で確かめる
+- これで alphasys の担当分（1.0.1 照合の確認ダイアログ・warning、1.0.2 CSV 取込の確かめ、1.0.3 その直し）は、staging での確かめが済んだ
+- 残り: 本番に出す段取り（alphasysdeploy の main。1.0.3 は alphaexapi 1.0.3 以降の本番反映の後）は alphasystem の段取りに任せる
+
+## 2026-12-04 依頼: USER のトップ画面とメニューのグレーアウトの方式案（ユーザー、09:4x、alphasystem-6d 経由）
+
+- ユーザーの言葉:「USER のトップ画面が試作のままなので、ADMIN と同様の画面としてください。また上部のメニューリンクのうち、社員システム、ホームを除いてプロテクト（グレーアウト）してください。」
+- **方式案だけを出す。コードはユーザーが承認してから変える**
+- alphasystem の解釈: ① USER のトップ画面を ADMIN と同じ作りにする（ADMIN 専用の中身は見せる・見せないを分けて示す） ② 上部メニューの「社員システム」「ホーム」以外を押せない表示にする（対象は USER だけと解釈。全ロールの場合の影響も書く。URL を直接打ったときに権限の確かめで止まるかも調べる）
+- 方式案に書くこと: 今の USER と ADMIN のトップ画面の違い、上部メニューのリンクの一覧とロールごとの見え方、変更点・影響範囲・テスト・版（1.0.4 の見込み）
+- 本番に alphasys 1.0.3・alphaexapi 1.0.5 を出している最中（09:40 に alphasysdeploy #14 をマージ）。この変更は別の PR にする
+- 決定（ユーザーの回答、09:4x、alphasystem-6d 経由）: 上部メニューのグレーアウトは **USER だけ**が対象。ADMIN は今のまま
+- 方式案を作った: [docs/design/2026-12-04-USERトップ画面とメニュー-方式案.md](../docs/design/2026-12-04-USERトップ画面とメニュー-方式案.md)。**承認まではコードを変えない**
+  - コードで分かったこと: ADMIN のトップ画面（`/admin`）も「仮画面です（ポータル画面は検討中）」の通知だけ。USER（`/user`）は試作のボタン（Todoリスト・リモート・ログアウト）が残っている（10/7 の d055e8b で ADMIN だけ置き換えた）
+  - **URL の直打ち**: middleware で守っているのは `/admin`・`/common`・`/manager` だけ。`/sales`・`/division` の配下は、取引先一覧・プロジェクト一覧・営業メール・人件費原価一覧などにページの確かめが無く、USER でも開ける
+  - ユーザーに確かめたいこと（推奨は前者）: ① トップは ADMIN と同じ仮画面の通知にする／USER 向けに何か置く ③ middleware で `/sales`・`/division` も ADMIN 限定にする／グレーアウトだけ ④ 使われなくなる試作（/todo-list・/api/remote・remote-access.ts）は残す／消す ⑤ 左の業務メニューの「情報設定」の灰色化はこの PR でやらない／入れる
+- 本番への反映が完了した（09:47、alphasystem-6d から）。frontend 1.0.3・backend 1.0.5（prod-alphasys-unified:7、running 2/2）。frontend のログは「✓ Ready」が 2 回でエラー無し。このあとユーザーが本番の照合の画面と CSV 連携の画面を開く。1.0.4（USER のトップ画面とメニュー）の方式案は、ユーザーが 4 点を判断中
+
+## 2026-12-04 USER のトップ画面とメニュー（1.0.4）の方式案を承認、着手（ユーザーが alphasystem で回答「1-5 推奨案でお願いします」、09:5x、alphasystem-6d 経由）
+
+- 1: USER のトップは、ADMIN と同じ仮画面の通知（ProvisionalScreenNotice）にする
+- 2: 上部メニューのグレーアウトは USER だけ（決定済み）
+- 3: middleware で `/sales`・`/division` も、ADMIN 以外は `/unauthorized` にする（URL の直打ちを止める）。本番で今 USER が開ける状態を止めるもの。**ADMIN がこれまでどおり開けることを、テストと staging で必ず確かめる**
+- 4: 使わなくなる試作（/todo-list・/api/remote/[id]・remote-access.ts）は、この PR では残す
+- 5: **食い違いあり、確認中**。方式案の推奨は「左の業務メニューの『情報設定』の灰色化はこの PR ではやらない」だが、alphasystem からは「USER には灰色にする」と伝わった。alphasystem にユーザーへの確認を頼んだ。回答までは 5 を入れずに進める
+- ほかのロール: alphadb の Role は USER と ADMIN だけ（RoleType の MEMBER・SUB_LEADER・LEADER は技術経歴の役割で、ログインのロールではない）。ロールが無い・不明な人も ADMIN 以外として止まる。PR に書く
+- PR は 1 本、base は staging の Draft、版は 1.0.4。staging に USER のアカウントがあるかは、alphasystem がユーザーに確かめている
+
+## 2026-12-04 確認 5（左メニューの「情報設定」）は「灰色にする」に決定（ユーザーの回答、alphasystem-6d 経由）
+
+- USER のときは、左の業務メニューの「情報設定」を、リンクなし・`aria-disabled` の灰色にする（上部メニューと同じ形）。ADMIN は今のまま。1.0.4 の同じ PR に入れる
+- staging の USER 側の確認は、USER ロールの社員の方が行う
+- PR には、ほかのロールの扱いと、staging で確かめる短い項目（USER: トップの仮画面・上部メニューの灰色・情報設定の灰色・/sales と /division の URL 直打ちで /unauthorized、ADMIN: これまでどおり全部開ける）を書く
+
+## 2026-12-04 1.0.4 を Draft PR ＃363 にした
+
+- PR: https://github.com/alphacmc/alphasys/pull/363 （base staging、Draft）
+- 実装で決めたこと: 左の業務メニュー（クライアント部品）にロールを渡すとき、初めはセッションを `SessionProvider` に渡す形にした。ところがこの形では id_token・access_token が HTML に書き出されるため、やめた。代わりに `RoleContext` を作り、ロールの文字列だけを渡す
+- 確認: テスト（関係 123 件、全体 1064 件。失敗は以前からある EditProjectInfo のタイムアウトだけ）、`next build`、`next start` に USER・ADMIN の Cookie を付けた curl。ADMIN は `/sales`・`/division` を含めてすべて 200
+- ローカルの `/member/skills` は DB が無いのでエラー画面になる。そのため左メニューは `/member/employees` で確かめた（USER は灰色、ADMIN はリンク）
+- 次: ユーザーのマージ後に ECR 1.0.4 を確かめ、alphasysdeploy の staging 版を 1.0.4 にする PR を作る。そのあと、USER ロールの社員の方と ADMIN で staging を確かめる
+
+## 2026-12-04 ＃363（1.0.4）マージ、alphasysdeploy ＃17 で staging を 1.0.4 にする段取り（alphasystem-6d 経由）
+
+- ユーザーが #363 をマージした（10:44、91c5690）。ECR に alphasys-frontend:1.0.4 ができた（10:47:09 push、sha256:70943e6c…）。CodeBuild は SUCCEEDED
+- alphasys-backend:1.0.4（08:05 push、8b924e9）は alphaexapi のイメージで、今回の変更とは関係ない。staging の alphaexapi は 1.0.5 のままにする
+- alphasysdeploy #17（Draft、base は staging、alphasys 1.0.3 → 1.0.4）を作った。https://github.com/alphacmc/alphasysdeploy/pull/17
+- 段取り: ① ユーザーが #17 をマージする → ② alphasys がタスクの入れ替わり（イメージの digest が 70943e6c…）を確かめ、alphasystem に知らせる → ③ USER ロールの社員の方と ADMIN が、#363 の「staging で確かめること」を確認する
+- ① 済み: ユーザーが alphasysdeploy #17 をマージした（10:54）
+- ② 済み: staging が 1.0.4 に入れ替わった。パイプラインはすべて Succeeded、タスク定義は staging-alphasys-unified:100、rollout は COMPLETED（タスクは 10:57:49 に起動）
+  - frontend: alphasys-frontend:1.0.4（sha256:70943e6c…）。backend: alphasys-backend:1.0.5 のまま
+  - 起動ログは両方とも error・warn なし。alphasystem に知らせた
+- 次は ③（alphasystem からユーザーに確かめる項目を渡す）
+
+## 2026-12-04 staging の 1.0.4 の確かめは全部 OK、本番へ出す段取り（alphasystem-6d 経由、12:4x）
+
+- ③ 済み: USER ロールの社員の方が 1〜4（トップの仮画面、上部メニューの灰色、情報設定の灰色、/sales・/division の URL 直打ちで /unauthorized）を確かめ、すべて OK。ADMIN も 5・6（メニューがすべて押せる、/sales・/division の各画面が開ける）を確かめ、すべて OK
+- 本番に出す alphasysdeploy #18（staging → main、Draft）は alphasystem が作った
+- 段取り: ① ユーザーが #18 をマージする → ② 本番の入れ替わりは、前回と同じく alphasystem が見る（本番を読むのは、ユーザーの承認の範囲で）。alphasys は本番を見ない
+- ① 済み: ユーザーが alphasysdeploy #18 をマージした
+- ② 済み: 本番が alphasys 1.0.4 に入れ替わった（12:54、alphasystem が確認）
+  - MainEcsDeployPipeline は Succeeded。タスク定義 prod-alphasys-unified:8 が COMPLETED で、running 2/2
+  - frontend は 1.0.4、backend は 1.0.5 のまま
+  - 起動ログ: frontend は「✓ Ready」が 2 回、backend は「Nest application successfully started」が 2 回出た。エラーなし
+- これで 1.0.4（USER のトップ画面とメニュー）は本番まで反映済み
+
+## 2026-12-04 本番の照合の画面と CSV 連携の画面（1.0.3・alphaexapi 1.0.5）はユーザーが確かめ済み（alphasystem-6d 経由、13:0x）
+
+- 09:47 に本番に出した alphasys 1.0.3・alphaexapi 1.0.5 で、ユーザーが照合の画面（MF 取引先照合・設定）と CSV 連携の画面を確かめた。問題の報告はない
+- これで、申し送りの CSV 取込・MF 連携画面の改善（1.0.1〜1.0.3、alphaexapi 1.0.3〜1.0.5）は、本番での確かめまで済んだ
+
+## 2026-12-04 本番の通常リリースを staging → main のマージで行う方式を承認、buildspec の Draft PR ＃370（ユーザーが 18 時台に「推奨どおりでお願いします」、alphasystem-6d 経由）
+
+- 方針: これからの本番の通常リリースは、alphasys の staging → main のマージで行う。本番の ecr-build（DEPLOY_ENV=prod）は、package.json の version が上がっていれば、alphasysdeploy の main の version.json を書き換える。それをきっかけに MainEcsDeployPipeline が動き、本番の ECS が入れ替わる
+- 設計は alphasyscdk の `docs/superpowers/specs/2026-12-04-main-merge-release-design.md`。処理の中身は alphasysdeploy の `scripts/release-prod.sh` にあり、buildspec はそれを取って呼ぶだけ
+- alphasys の変更: `buildspec.yml` の post_build の最後に、alphasystem から渡されたブロックをそのまま足した。Draft PR #370（base は staging）https://github.com/alphacmc/alphasys/pull/370
+  - package.json の version は上げない
+- 動く条件は、DEPLOY_ENV=prod・RELEASE_ENABLED=true・それまでのビルドの成功の 3 つ。RELEASE_ENABLED と DEPLOY_TOKEN は、alphasyscdk の PR-D で本番の ecr-build にだけ入る。それまでは本番でも skip になる
+- 確かめたこと:
+  - YAML として読めた
+  - ブロックを bash で動かすと、staging・本番（RELEASE_ENABLED なし）・ビルド失敗のどれでも skip（exit 0）
+  - staging の ecr-build の環境変数に RELEASE_ENABLED と DEPLOY_TOKEN は無い
+- 段取り: ① ユーザーが #370 をマージする → ② alphasys が staging の ecr-build のログに「release: skip」が出ていて、ビルドが SUCCEEDED であることを確かめ、alphasystem に知らせる → ③ alphasyscdk の PR-D（RELEASE_ENABLED=true）は alphasystem の段取りで進める
+- ① 済み: ユーザーが #370 をマージした（19:04、cded810）。記録の #371 も同じ時刻にマージされた
+- ② 済み: staging の ecr-build を 2 回確かめた。#370 の 98119d9d と #371 の 41cbcfcc で、どちらも post_build に「release: skip (DEPLOY_ENV=staging RELEASE_ENABLED= SUCCEEDING=1)」が 1 行出て、ビルドは SUCCEEDED
+- ③ 済み: 下の「本番の自動リリースが有効になった」を参照
+
+## 2026-12-04 本番の自動リリースが有効になった（19:26、alphasystem-6d から）
+
+- alphasyscdk の deploy:prod で、本番の ecr-build に RELEASE_ENABLED=true が入った
+- これからの alphasys の本番リリース:
+  - staging → main をマージしたとき、その中で package.json の version が上がっていれば、数分で本番の ECS がその版に入れ替わる
+  - 本番の ecr-build が alphasysdeploy の main の version.json を書き換え、MainEcsDeployPipeline が動く
+  - 版を上げないマージ（docs だけなど）では、本番は変わらない
+  - 前提: 共通の ECR にその版のイメージがあること。staging にマージして staging のビルドが済んでいれば、イメージはある
+- 決まり（alphasystem からのお願い）:
+  - 最初の本番リリースには、ユーザーが立ち会う
+  - version を上げた staging → main の PR を作るとき・マージを勧めるときは、**先に alphasystem に知らせる**
+- 本番の切り戻し: alphasysdeploy の main の version.json を、手で前の版に戻す
+  - コミットの件名は `rollback(prod): <キー> <今の版> → <戻す版>（理由）`
+  - 手順は alphasysdeploy の README の「場面 2: 本番の切り戻し」と、alphasyscdk の手順書 5-1-2
+
+## 2026-12-05 依頼: MF 実行状況の画面に「全件削除して取り直す」を足す（alphasystem-6d から、11:1x）
+
+- 背景: alphaexapi #310（1.0.8、未マージ）で、債務支払の API 取込が「洗い替え」から「契約で突き合わせて更新」に変わる（申請番号・書類 ID・備考などが残る）。ユーザーの指示で、全件を消して作り直すオプション（`replaceAll=true`）も付いた。「どうしても必要な局面がある」ので、画面から選べるようにする
+- ユーザーが「推奨どおり」で承認した形（11:1x、alphasystem で受けた）: MF 実行状況の画面で、月次取込や債務支払取込の「再実行」の横に、確認ダイアログ付きの「全件削除して取り直す」を置く
+- 頼まれたこと: 置く場所・ダイアログの文言・API の呼び方・マージの順番（#310 が先）を方式案にし、ユーザーの了承を得てから実装する（Draft PR、base staging）
+
+## 2026-12-05 「全件削除して取り直す」の方式案を作った
+
+- 方式案: [docs/design/2026-12-05-MF実行状況に全件削除して取り直す-方式案.md](../docs/design/2026-12-05-MF実行状況に全件削除して取り直す-方式案.md)
+- 推奨:
+  - 置く場所は 2 か所。A は上の段の「月次取込」の右、B は表の「債務支払取込」の行
+  - B は実行中でなければ、成功していても出す（今の「再実行」は FAILED のときだけ出る）
+  - ダイアログには、消える項目（申請番号・書類 ID・備考・発行日・確認日・書類）と、請求番号が振り直されることを書く
+  - マージは alphaexapi #310 → alphasys 1.0.5 の順。本番も同じ順にする
+- コードで確かめたこと:
+  - 今の alphaexapi は `ValidationPipe` が `whitelist: true` なので、知らない `replaceAll` を黙って捨てる。そのため、alphasys が先に出ても 400 にはならない。ただし、画面の文言と動きが合わなくなる
+  - 債務支払の再実行は、前のジョブが無くても動く
+- 確認したいこと 4 件をユーザーに出す（alphasystem 経由）。了承までは実装しない
+
+## 2026-12-05 「全件削除して取り直す」の方式案を推奨どおりで了承、実装して Draft PR ＃376 にした（ユーザーが alphasystem で回答、13:4x、alphasystem-6d 経由）
+
+- 決定:
+  1. 置く場所は 2 か所。A は上の段の「月次取込」の右（「月次取込（債務支払を全件削除）」）、B は「債務支払取込」の行（「全件削除して取り直す」）
+  2. B は実行中以外いつも出す
+  3. ダイアログの文言は方式案のとおり
+  4. マージの順番は alphaexapi #310 → alphasys の順。本番も同じ順
+- #310 は staging にマージ済みで、staging は alphaexapi 1.0.8 で動いている（alphasystem から）
+- 実装: Draft PR #376（base staging、alphasys 1.0.5）https://github.com/alphacmc/alphasys/pull/376
+- 確認:
+  - 関係するテスト 154 件が通った。全体は 1087 件が通り、失敗は以前からある EditProjectInfo のタイムアウト 3 件だけ
+  - 型チェックのエラーは 0 件。lint のエラーも無い
+  - `next build` は成功した
+- 段取り:
+  - ① ユーザーが #376 を staging にマージする
+  - ② alphasys が ECR の 1.0.5 を確かめ、alphasysdeploy の staging を 1.0.5 にする PR を作る
+  - ③ staging で確かめる（始める前に alphasystem に知らせる）
+  - ④ 本番は、alphaexapi 1.0.8 が本番に入ってから。alphasys 1.0.5 を main にマージする前に alphasystem に知らせる（自動リリースのため）
+
+## 2026-12-05 staging で全件削除を試す時期と対象月の決まり（alphasystem-6d から、13:4x）
+
+- いま alphaexapi 1.0.8 を確かめている。staging の 2026-09 の債務支払には、申請番号・書類 ID を CSV で戻してある。このあとユーザーが 2026-09 の通常の月次取込を行い、alphaexapi が前後を比べる
+- 全件削除のボタンを staging で試すのは、その確かめが済んでからにする
+- 対象月は申請番号の無い月（例: 2026-10）にする。**2026-09 では押さない**（戻した申請番号がまた消える）
+- 始める前に alphasystem に知らせる
+- #376 の PR 本文の「staging で確かめること」を、2026-10 に直し、この注意を足した
+
+## 2026-12-05 ユーザーが alphasys のセッションでも「推奨どおりで実装を進めてください」と回答（14:0x）
+
+- 「全件削除して取り直す」の方式案（#375）の確認 4 件を、推奨どおりで了承した。alphasystem 経由の 13:4x の了承と同じ内容を、ユーザーが直接確かめた形になる
+- 実装はもう Draft PR #376 にしてある（推奨どおり、1.0.5）。追加の変更はない
+- 段取りは変わらない:
+  - #376 を staging にマージ → ECR 1.0.5 → alphasysdeploy の staging の PR → staging で確かめる
+  - staging で試すのは alphaexapi 1.0.8 の確かめの後で、対象月は 2026-10。2026-09 では押さない
+  - 本番は alphaexapi 1.0.8 の後。main にマージする前に alphasystem に知らせる
+
+## 2026-12-05 ＃376（1.0.5）を staging にマージ、alphasysdeploy ＃25 で staging を 1.0.5 にする段取り（alphasystem-6d 経由、14:4x）
+
+- ユーザーが #376 を staging にマージした（14:39、0f663d3）。#375（方式案と記録）も 14:39 にマージされた
+- ECR に alphasys-frontend:1.0.5 ができた（0f663d3、14:41:47 push、sha256:a0b9c08a…）。CodeBuild は SUCCEEDED。#375 のビルドは docs だけの変更なので、イメージは作っていない
+- alphasysdeploy #25（Draft、base staging、alphasys 1.0.4 → 1.0.5、alphaexapi は 1.0.8 のまま）を作った。https://github.com/alphacmc/alphasysdeploy/pull/25
+- alphaexapi 1.0.8 は、staging での確かめも本番リリース（14:30）も済んだ（alphasystem から）。そのため、staging で全件削除を試す前提は満たしている
+- 段取り:
+  - ① ユーザーが #25 をマージする
+  - ② alphasys が staging の入れ替わりを確かめ、alphasystem に知らせる
+  - ③ alphasystem に知らせてから、全件削除のボタンを 2026-10 で試す（2026-09 では押さない）
+  - ④ 本番（alphasys 1.0.5 の main へのマージ）の前に、alphasystem に知らせる
+- ① 済み: ユーザーが alphasysdeploy #25 をマージした（14:43）
+- ② 済み: staging が 1.0.5 に入れ替わった。パイプラインはすべて Succeeded
+  - タスク定義 staging-alphasys-unified:105。rollout は COMPLETED で、タスクは 14:46:05 に起動した
+  - frontend: alphasys-frontend:1.0.5（sha256:a0b9c08a…）。backend: alphasys-backend:1.0.8 のまま
+  - 起動ログは両方とも error・warn なし
+  - alphasystem に知らせ、③ の前に確かめる項目（2026-10 で A のダイアログ確認、B の表示、B の実行）を渡した
+- ③ は、ユーザーが画面で押す。alphasystem 経由で進めてよいかの返事を待つ
+
+## 2026-12-05 staging の全件削除の確かめで、2026-09 に対して実行されていた（15:34、alphasys がログで確認）
+
+- alphasystem から「2026-10 で試した」と連絡があり、ジョブの結果とログの確かめを頼まれた（staging の読み取りのみ、件数だけ）
+- staging の backend のログ（JST）:
+  - 15:32:53 に 2026-09 を表示した
+  - 15:34:05 に `POST /money-forward/jobs/PAYABLE_IMPORT/rerun?targetMonth=2026-09&replaceAll=true` が来た
+  - 15:34:08 に「2026-09 の BillRecipt を 80 件削除」の INFO と、「申請番号・書類 ID のある請求 80 件を消した」の WARN が出た
+  - そのあと 15:34:46 に 2026-10 を表示した。2026-10 の POST は無い
+- ERROR は 0 件。機能は設計どおり（削除と WARN の記録）に動いた
+- ジョブの状態・作り直した件数・upload_mode はログに出ないので、確かめていない（画面か DB で見る）
+- 影響: alphaexapi 1.0.8 の確かめのために CSV で戻した、staging の 2026-09 の申請番号・書類 ID 80 件が、また消えた。本番には影響なし
+- alphasystem に報告し、次の 2 つを決めてもらうよう頼んだ。① 2026-09 を CSV（順 51・52）で戻すか、戻すなら誰が戻すか ② 2026-10 でもう一度確かめるか
+- 本番（staging → main の PR）は、この扱いが決まるまで止めておくことを勧めた
+- 別件の提案（未決定）: 対象月の入力を変えると、「表示」を押さなくてもボタンの対象月が変わる。全件削除のダイアログで対象月を目立たせる、表示中の月とずれていたら押せなくする、などの手当てを足すか
+
+## 2026-12-05 訂正: 2026-10 の全件削除も実行されていた（ユーザーの連絡を受けてログを取り直した、15:36）
+
+- ユーザーから「9 月分の直後に 10 月分も実行した」と連絡があった（alphasystem-6d 経由）。前の確認の「2026-10 の POST は無い」は誤りだった
+- 誤りの原因: 前回は 1 本のストリームを 15:34:53 に読んだ。2026-10 の POST は 15:34:50 で、CloudWatch への取り込みが間に合っていなかった
+- 今回は 15:30 以降を、ロググループの全ストリームから filter-log-events で取り直した。行は 12 行で、すべてタスク f4e8b1d3 のストリームにあった。staging のタスクもこの 1 つだけ
+- 15:34:50 に `POST .../PAYABLE_IMPORT/rerun?targetMonth=2026-10&replaceAll=true` が来た。15:34:53 に「2026-10 の BillRecipt を 0 件削除」の INFO が出た。WARN は 0 件
+- jobs/import の replaceAll は 0 回。ERROR・例外は backend・frontend とも 0 件
+- 学び: 実行の直後に CloudWatch を読むと、数秒分がまだ取り込まれていないことがある。「無い」と言うときは、少し待ってから filter-log-events で全ストリームを取り直す
+- 回答待ちのうち「2026-10 でもう一度確かめるか」は不要になった（PENDING.md の行を直した）
+
+## 2026-12-05 押し間違いの手当ては不要、staging の 2026-09 は戻さない、本番の PR ＃378 を作った（ユーザーの決定 15:4x、alphasystem-6d 経由）
+
+- 決定:
+  - 全件削除のボタンの押し間違いを防ぐ手当て（対象月を目立たせる、表示中の月とずれたら押せなくする等）は**やらない**。ユーザーの言葉は「特に違和感ないので、不要」
+  - staging の 2026-09 は**戻さずにこのまま**にする。戻すかどうかは、alphaexapi #314 の確かめとあわせて別に決める
+  - 本番の段取りに進む
+- alphasys 1.0.5 の staging → main の Draft PR #378（base main）を作った。https://github.com/alphacmc/alphasys/pull/378
+  - コードの差は #376 の分だけ。docs・conversations を除いた main と staging の差分が、3c45fe2 の差分とバイト単位で一致した（14 ファイル、+548 −25）
+  - ほかに入るのは版（1.0.4 → 1.0.5）と記録（#375）だけ
+- 段取り:
+  - ① ユーザーが alphasystem に知らせる
+  - ② ユーザーが #378 をマージする（本番の自動リリース）
+  - ③ alphasyscdk-76 が本番の入れ替わりを見張る（前回と同じ）
+  - ④ 本番では、全件削除のボタンは押さずに、表示だけ確かめる
+
+## 2026-12-05 依頼: alphaexapi 1.0.9（＃314）に合わせて「全件削除」の画面を直す方式案（alphasystem-6d から、16:0x）
+
+- alphaexapi #314（1.0.9、未マージ）で、全件削除のオプションが請求書の API 取込にも効くようになる。月次取込では請求書・債務支払の両方が消え、再実行は INVOICE_IMPORT にも付けられる。ユーザーが承認した「CSV 取込と API 取込の結果をそろえる」案 1 による
+- 頼まれたこと: 方式案だけを作る（了承前は実装しない）。A の名前・文言、請求書取込の行の B、リリースの順番を書く
+
+## 2026-12-05 「全件削除を請求書にも効かせる」の方式案を作った
+
+- 方式案: [docs/design/2026-12-05-全件削除を請求書にも効かせる-方式案.md](../docs/design/2026-12-05-全件削除を請求書にも効かせる-方式案.md)
+- コードで確かめて分かったこと:
+  - A（「月次取込（債務支払を全件削除）」）は、1.0.9 の後は実際より軽く見える（請求書も消える）。いちばん危ない
+  - B の注意書き「申請番号・書類 ID は元に戻せない」も、1.0.9 の後は合わなくなる。1.0.9 は全件削除の後も申請番号を MF から引いて入れ、書類 ID も引くため。alphasystem は「B は合ったまま」と言っていたが、そうではない
+  - 請求を消すと明細の行が孤立して残る（alphaexapi の方式案 1-3）のに、今の注意書きに明細が無い
+- 推奨:
+  1. A を「月次取込（全件削除）」にし、「請求書・債務支払とも削除」と伝える
+  2. 請求書取込の行にも B を置く
+  3. 注意書きは請求書・債務支払で出し分け、明細を足す。債務支払は「申請番号と書類 ID は MF から引き直す」に直す。備考の扱いは alphaexapi に確かめてから決める
+  4. #378（1.0.5）は今の本番（alphaexapi 1.0.8）と合っているので、先に出してよい。alphaexapi 1.0.9 を alphasys 1.0.6 より先に単独で出さない。同時（staging は 1 つの alphasysdeploy の PR）か、alphasys が先
+- 確認したいこと 4 件をユーザーに出す（alphasystem 経由）。了承までは実装しない
+- 備考・明細の扱いを alphaexapi-95 がコードで確かめた（16:1x）。方式案 1-3 の文言に反映した
+  - 請求書: 手書きの備考は戻らない。MF の note に URL があれば、ドキュメントリンクだけ入り直す
+  - 債務支払: 備考は全部消える
+  - 申請番号は入れ直す。書類 ID はジョブの後に引き直す
+  - 明細は孤立して残る（CSV の新規でも同じ）
+  - 請求書の全件削除では WARN は出ない
+- alphaexapi から別の提案があった（請求書の全件削除で、発行日などのある請求の数を WARN 1 件で出す）。alphaexapi の範囲で、ユーザーの判断待ち（alphasystem 経由）。alphasys の方式案では扱わない
+
+## 2026-12-05 本番は alphaexapi 1.0.10 と alphasys を 1 回でそろえて出す（ユーザーの方針 16:2x、alphasystem-6d 経由）
+
+- ユーザーの言葉:「本日は社員は休みなので、多少の停止・バグは全く問題ない。できれば一気にリリースしたいので、何度もデプロイしたくない。」
+- 決定:
+  - 本番は alphaexapi（1.0.10）と alphasys を 1 回でそろえて出す（ユーザーが alphaexapi に直接「全部一緒に」と決めた）
+  - staging も、alphaexapi と alphasys を 1 回でそろえる
+  - #378（1.0.5 だけの本番 PR）は単独では出さない。1.0.6 とまとめる
+- alphasys の判断: #378 は閉じずに残す。head が staging なので、1.0.6 が staging に入ると自動で乗る。題を「1.0.6 が staging に入るまでマージしない」に変え、本文の頭に注意を足した。1.0.6 が乗ったら、題と本文を直して alphasystem に知らせる
+- 段取り:
+  - ① 1.0.6 の方式案の確認 1〜3 はユーザーに聞いている。答えが来たら実装する（Draft PR、base staging）
+  - ② staging は、alphasysdeploy の 1 つの PR で alphasys 1.0.6 と alphaexapi 1.0.10 を一緒に上げる
+  - ③ staging で確かめる
+  - ④ 本番は alphaexapi 1.0.10 と alphasys 1.0.6（#378）を 1 回で出す。main にマージする前に alphasystem に知らせる
+- 段取りの変更（alphasystem-6d から、16:3x）:
+  - staging の一括 PR は、alphaexapi-95 が alphasysdeploy #26 を書き換えて作る。alphaexapi 1.0.10 と alphasys 1.0.6 を 1 つの PR に入れる。alphasys は deploy の PR を作らない
+  - alphasys 1.0.6 のイメージが ECR にできたら、alphasystem と alphaexapi-95 の両方に知らせる
+  - alphaexapi 1.0.10（#315）のマージは、「明細も一緒に消すか」へのユーザーの答えの後になる。ユーザーがマージしたら、alphasystem から知らせが来る
+  - 明細を一緒に消すことになっても、注意書きの「明細は消え、元に戻せません」はそのまま合う（今は孤立して画面から開けなくなる、消すなら行も無くなる）
+
+## 2026-12-05 「全件削除を請求書にも効かせる」を全て推奨どおりで了承、Draft PR ＃379（1.0.6）にした（ユーザーの決定 16:5x、alphasystem-6d 経由）
+
+- 決定:
+  1. A を「月次取込（全件削除）」にし、請求書・債務支払の両方が消えると伝える
+  2. 「請求書取込」の行にも B を置く（実行中でないとき出す。INVOICE_IMPORT/rerun?replaceAll=true）
+  3. 注意書きは直した文言にする（種別で出し分け、明細を含む、債務支払は申請番号・書類 ID を引き直す）
+  4. 決定済み: staging も本番も、alphaexapi 1.0.10 と 1 回でそろえる
+- 明細は alphaexapi 1.0.10 で「請求を消すとき一緒に消す」に決まった。注意書きの「明細は消え、元に戻せません」はそのままで合う
+- 実装: Draft PR #379（base staging、alphasys 1.0.6）https://github.com/alphacmc/alphasys/pull/379
+- 確認:
+  - 関係するテスト 156 件が通った
+  - 全体は 1089 件が通り、失敗は以前からある EditProjectInfo のタイムアウト 3 件だけ
+  - 型チェック・lint にエラーは無く、`next build` も成功した
+- 段取り:
+  - ① ユーザーが #379 を staging にマージする（#378 に 1.0.6 が乗るので、題と本文を直す）
+  - ② ECR に 1.0.6 ができたら、alphasystem と alphaexapi-95 の両方に digest をつけて知らせる
+  - ③ alphaexapi-95 が alphasysdeploy #26 で、alphaexapi 1.0.10 と alphasys 1.0.6 を一緒に staging に出す
+  - ④ staging で確かめる（始める前に alphasystem に知らせる）
+  - ⑤ 本番は #378 と alphaexapi 1.0.10 を 1 回で出す。main にマージする前に alphasystem に知らせる
+
+## 2026-12-05 ＃378 が ＃379 より先にマージされ、本番に 1.0.5 が出た。1.0.6 の本番 PR ＃380 を作った（17:0x）
+
+- ユーザーが alphasys #379（1.0.6）と alphaexapi #315（1.0.10）を staging にマージした（alphasystem-6d 経由）
+- ところが #378（staging → main）が 17:05:13 に、#379 が 17:05:25 にマージされていた。#378 が 12 秒早かったため、main には 1.0.6 が乗らず、1.0.5 が入った
+- 本番の自動リリースが動き、alphasysdeploy の main に 21376f0「release(prod): alphasys 1.0.4 → 1.0.5」が入った（17:05:59）。本番は alphasys 1.0.5 と alphaexapi 1.0.8 で、この組み合わせは合っている（安全）。本番のタスクの入れ替わりは alphasys では見ておらず、alphasyscdk-76 に頼んだ
+- ECR に alphasys-frontend:1.0.6 ができた（c5e6f92、17:08:06 push、sha256:a27026c2…）。alphasystem と alphaexapi-95 の両方に digest をつけて知らせた
+- 1.0.6 を本番に出すための新しい Draft PR #380（staging → main）を作った。https://github.com/alphacmc/alphasys/pull/380 。コードの差は #379 の分だけ（df943ff とバイト単位で一致）
+- 守ること: **alphaexapi 1.0.10 を本番に出すのは、alphasys 1.0.6（#380）と同じ回か、その後にする**。1.0.5 と 1.0.10 の組み合わせでは、月次取込の全件削除が請求書も消すのに、画面がそれを伝えないため
+- 段取り:
+  - ① alphaexapi-95 が alphasysdeploy #26 で、alphaexapi 1.0.10 と alphasys 1.0.6 を一緒に staging に出す
+  - ② staging で確かめる
+  - ③ #380 のマージと alphaexapi 1.0.10 の本番反映を、同じ回に行う（マージの前に alphasystem に知らせる）
+- 学び:
+  - head が staging の本番 PR を開いたまま「乗るのを待つ」と、題で止めても先にマージされうる
+  - 本番 PR は、出したい中身が staging に入ってから作る。待つ間は閉じておく
+- alphaexapi-95 から返事があった（17:1x）:
+  - alphasysdeploy #26 は、alphasys 1.0.6 と alphaexapi 1.0.10 の形に書き換え済みで、マージを待っている（2bce253）
+  - 本番で alphaexapi 1.0.10 を出すのは、alphasys 1.0.6（#380）と同じ回か、その後にする。alphaexapi の staging → main の PR を作る前に確かめる
+- ① 済み: ユーザーが alphasysdeploy #26 をマージした。staging は alphasys 1.0.6・alphaexapi 1.0.10 になる（alphasystem-6d から）
+- 分担の変更: staging の入れ替わりの確認は、重複を避けるため alphaexapi-95 だけが行う。alphasys は見ない
+- alphasys がやること: 画面の観点の確かめ（ボタン名・ダイアログ・請求書取込の行のボタン）。ユーザーの月次取込の確認が済んだ後に、alphasystem から頼まれる。それまで待つ
+- staging の月次取込の確認は合格した（alphaexapi 1.0.10、申請番号・書類 ID・請求番号・金額が CSV と同じ。alphasystem-6d から、17:3x）
+- alphasys は、画面の確認の短い手順（4 項目、どのボタンも実行せず「戻る」で閉じる）を alphasystem に送った
+- #380 は開いたまま Draft で、マージできる状態（MERGEABLE・CLEAN）。コードの差は #379 の分だけのまま（df943ff とバイト単位で一致）
+- 次の段取り:
+  - ① ユーザーが画面を確かめる
+  - ② OK なら、#380 のマージと alphaexapi 1.0.10 の本番反映を同じ回に行う（マージの前に alphasystem に知らせる）
+
+## 2026-12-06 前日（12/5）の本番リリースの結果を確かめた
+
+- 本番 PR #380（alphasys 1.0.6）は、2026-12-05 17:55 にマージされた。記録用の #381 も 18:25 にマージされた
+- alphasysdeploy の main の流れ（JST）:
+  - 17:56:18 b3d9080「release(prod): alphasys 1.0.5 → 1.0.6」
+  - 17:56:35 bddfbb4「release(prod): alphaexapi 1.0.8 → 1.0.10」
+- 本番の version.json は alphasys 1.0.6・alphaexapi 1.0.10 になった。2 つが同じ回にそろい、「alphaexapi 1.0.10 を alphasys 1.0.6 より先に出さない」決まりは守られた
+- 本番のタスクと画面は alphasys では見ていない（入れ替わりの確認は alphasystem・alphasyscdk の担当）
+
+## 2026-12-06 申し送り: alphasystem のドキュメント統合で見つかった不具合の候補 19 件（INBOX_FROM_ALPHASYSTEM.md を取り込み）
+
+- 出どころ: alphasystem の 2026-12-05 のドキュメント統合のセッション。`docs/system/` を書く中で、alphasys の origin/main（d705596）のコードを読んで見つけたもの
+- ユーザーの指示（alphasystem 経由）:「不具合は alphasys のセッションに直接依頼してください」
+- 進め方:
+  - いつもどおり、方式案を示してユーザーの了承を取ってから直す（Draft PR、base staging）
+  - 「確認済み」は alphasystem がコードで確かめたもの。「指摘」はサブエージェントが挙げたもので、動かしては確かめていない。着手する前に自分で確かめる
+  - 1 は、操作マニュアル（alphasystem/docs/system/10-操作マニュアル/ の社員.md）に「保存前に終了年月日を直す」注意が書いてある。直したら alphasystem に知らせ、注意を消してもらう
+- 申し送りのファイルは、ユーザーが staging に 234a4fe「infobox from alphasystem」でコミットしていた。この記録の PR で git rm した
+
+### 一覧と、alphasys が staging（234a4fe）のコードで確かめた結果（12/6 08:1x）
+
+| # | 優先度 | 内容 | staging での確かめ |
+|---|---|---|---|
+| 1 | 高 | 業務経歴の編集画面で、終了年月日の初期値が開始年月日になる。開いたまま保存すると終了年月日が壊れる（確認済み） | **残っている**。`member/skills/[scode]/details/setting/page.tsx` の 55 行目が `format(new Date(skillData.fromYmd), …)` |
+| 2 | 高 | `/api/get-role` がログインを確かめず、どのメールでもロールと氏名を返す | `src/app/api/get-role/route.ts` はある。中身はまだ読んでいない |
+| 3 | 高 | 確認ダイアログなしで実行される操作。研修インスタンスの全起動・全停止、延長申請の承認・削除、部門メンバーの「×」、社員所属先一覧の「削除」、業務経歴書編集の「削除」（直すかの判断が要る） | まだ見ていない |
+| 4 | 中 | 業務経歴書で最終学歴「短大卒」が「閲覧者」と出る | **残っている**。`create-sheet.action.ts` の 61 行目が `JUNIOR_COLLEGE: "閲覧者"` |
+| 5 | 中 | 業務経歴書が、基本情報（alp_skillbase）の無い社員で失敗する見込み（INNER JOIN） | まだ見ていない |
+| 6 | 中 | 人件費の単価設定で、直近 12 か月の絞り込みが正しくない見込み | **残っている**。`getUserCost` が `ym`（YYYYMM）を `"YYYY-MM"` の文字列と比べている |
+| 7 | 中 | プロジェクトの取引先を変えても、配下の受注契約の customer_no が変わらない | まだ見ていない |
+| 8 | 中 | 契約の予定金額（alp_contract.cont_earnings）を入れる画面が無い | まだ見ていない |
+| 9 | 低 | 通勤費の変更依頼が画面に残っている。従業員情報タブの説明に DC 自己負担額が無い | まだ見ていない |
+| 10 | 低 | 延長申請の注意「翌日の HH:mm に停止します。」が未実装の定時停止を前提にしている | まだ見ていない |
+| 11 | 低 | ログイン画面を直接開いてログインすると 404 になる | **残っている**。`LoginClient.tsx` の 17 行目で callbackUrl の既定が `/dashboard` |
+| 12 | 低 | 社員所属先一覧の「登録」の失敗の文が「削除中にエラーが発生しました」 | **残っている**（`update-belong-div.action.ts` の 37 行目） |
+| 13 | 低 | unauthorized・not-found の「トップページへ戻る」が ADMIN でも /user へ移る | まだ見ていない |
+| 14 | 低 | 氏名・フリガナで、エラー文は「32文字以内」なのに 31 文字までしか通らない | **残っている**。`add-employee.schema.ts` の superRefine が `length >= 32` ではじく |
+| 15 | 低 | README の古い記述（AUTH_SECRET、develop ブランチ・main で ECR に push） | まだ見ていない |
+| 16 | 追加 | 取引先の削除で、プロジェクト・契約が残っているかを確かめない | まだ見ていない |
+| 17 | 追加 | 「インボイス検索」の結果が入力欄に入らない | まだ見ていない |
+| 18 | 追加 | 要員の登録で開始日を入れられない | まだ見ていない |
+| 19 | 追加 | 取引先一覧の絞り込み欄のプレースホルダーが英語 | **残っている**。共通の `components/ui/data-table.tsx` の 81 行目が `Filter By ${filteringName}`。ほかの一覧にも出る |
+
+- 対応済みの確かめ: alphasys の PR を「toYmd・終了年月日・get-role・短大・dashboard・通勤費・getUserCost・cont_earnings・予定金額・インボイス検索」で探した。どれも直した PR は無かった（出てきたのは別の件の古い PR だけ）
+- この申し送りに含まれないもの: alphaexapi・alphasyscdk 側の疑い（研修インスタンス API の本人確認、ガードの無い API、ALB の振り分けなど）
+- 申し送りの「承認待ち・着手しない」の扱い: 取り込んだだけで、どれも着手していない。どれから直すかと方式案の要否を、ユーザーに確かめる
+
+## 2026-12-06 申し送り 1（業務経歴の終了年月日）から直すと決め、方式案を書いた
+
+- ユーザー:「推奨どおり、1 から方式案を作ってください」。1 を最優先にすると決まった
+- 方式案: [docs/design/2026-12-06-業務経歴の終了年月日-方式案.md](../docs/design/2026-12-06-業務経歴の終了年月日-方式案.md)
+- 確かめたこと:
+  - 原因は `page.tsx` の 55 行目（83aa218、2025-09-02 から）。既存の page.vitest.tsx は欄の値を見ていなかった
+  - 同じ画面で、終了年月日を空にして更新しても消えない（action が undefined を渡し、Prisma が無視する）。更新・削除の失敗の文が「作成中に…」
+- 了承待ち（まだ直していない）: 2-2 空にしたら消す、2-3 失敗の文、4 壊れた行の候補を本番 DB から読むだけで出すか。版は 1.0.7 の予定
+
+## 2026-12-06 申し送り 1 の方式案を推奨どおりで了承
+
+- ユーザー:「推奨どおりで実装を進めてください」
+- 決まったこと:
+  - 2-1 初期値を toYmd に直す
+  - 2-2 更新で終了年月日を空にしたら null を渡して消す
+  - 2-3 更新・削除の失敗の文を直す
+  - 4 すでに壊れている行の候補（to_ymd = from_ymd）を、本番 DB から読むだけで出す。alphasystem に頼む。alphasys の PR では DB を書き換えない
+- 版は alphasys 1.0.7。Draft PR、base staging
+
+## 2026-12-06 申し送り 1 を実装して Draft PR ＃384 にし、壊れた行の洗い出しを alphasystem に頼んだ
+
+- #384（feature/skill-toymd-fix → staging、alphasys 1.0.7）: 方式案の 2-1・2-2・2-3
+- テスト: jest を 6 件追加。直す前のコードでは 4 件が落ちることを確かめた。jest 全体は 1095 件が通過。EditProjectInfo.test.tsx の 3 件は全体で回したときだけ落ち、単独では通る（関係ない）
+- alphasystem-cd に送ったこと:
+  - 本番 DB を読むだけで、to_ymd = from_ymd の行の候補を出してほしい（担当は向こうで判断。本人への連絡の段取りはユーザーと決める）
+  - 1.0.7 が本番に出たら、操作マニュアルの注意を消してもらう
+- この後の段取り: #384 が staging に入る → staging で確かめる → staging→main の版上げ PR を作る → マージを勧める前に alphasystem に知らせる
+
+## 2026-12-06 alphasystem が ＃384 の依頼を受けた
+
+- お願い 1（壊れた行の候補の洗い出し）は、alphasystem から alphadb-9a に回った。本番を読む前にユーザーへ直接承認を取り、個人情報はユーザーにだけ見せる
+- お願い 2: 1.0.7 が本番に出たと知らせたら、alphasystem が社員.md の注意を消す
+- alphasys がやること: staging→main の版上げ PR を作ったら、マージを勧める前に alphasystem に知らせる
+
+## 2026-12-06 ＃384 がマージされ、staging に出すための alphasysdeploy ＃27 を作った
+
+- #384 は 08:40 にマージ（6eb7b31）。記録の #383 もマージ済み
+- staging-alphasys-frontend-ecr-build: 08:40 開始、08:43 SUCCEEDED。ECR alphasys-frontend:1.0.7 を 08:43:20 に push
+- alphasysdeploy #27（feature/alphasys-1.0.7 → staging、Draft）: version.json の alphasys を 1.0.6 → 1.0.7。alphaexapi は 1.0.10 のまま
+- この後: #27 のマージ → staging の入れ替わりを確かめる → 画面で確かめる（終了年月日の欄、保存しても変わらない、空にして保存すると現在） → staging→main の版上げ PR → マージを勧める前に alphasystem に知らせる
+
+## 2026-12-06 1.0.7 を早めに本番へ出すと決まり、本番 PR ＃386 を作った。壊れた行の洗い出しは被害 0 件
+
+- alphasystem 経由のユーザー決定（推奨どおりで承認）: #384（1.0.7）を早めに本番へ出す。出すまでは編集画面で保存するたびに終了年月日が新しく壊れうるため
+- 洗い出しの結果（alphadb、本番を読むだけ）: to_ymd = from_ymd は 4 件。退職者 1 人の、元のシステムからの誤り。#384 の不具合の被害は 0 件
+- ユーザー決定: 4 件は直さない。本人への連絡もしない
+- #386（staging → main、Draft）: alphasys 1.0.6 → 1.0.7。中身は #384 と #383（docs）。alphaexapi は 1.0.10 のまま
+- マージまでの順番（alphasystem に送った）:
+  1. alphasysdeploy #27 をマージ → staging が 1.0.7 に入れ替わる（入れ替わりは alphasys が確かめる）
+  2. staging の画面で確かめる: 編集を開くと終了年月日の欄が期間の終わりと同じ／そのまま更新しても期間が変わらない／空にして更新すると現在になる（後で元に戻す）
+  3. #386 の Draft を解除してマージ → 本番が自動で入れ替わる
+  4. 本番に出たら alphasystem に知らせ、社員.md の注意を消してもらう
+
+## 2026-12-06 staging が alphasys 1.0.7 に入れ替わった（alphasysdeploy ＃27）
+
+- alphasysdeploy #27: 09:13:38 にマージ（ユーザー）
+- StagingEcsDeployPipeline: Source 09:13:50 → ImageBuild 09:14:22 → Deploy 09:19:34、すべて Succeeded
+- タスク定義 staging-alphasys-unified:107（alphasys-frontend:1.0.7、alphasys-backend:1.0.10）。deployment は PRIMARY・COMPLETED の 1 本、running 1/1。タスクは 09:15:59 に RUNNING
+- 起動ログ: frontend「✓ Ready in 1516ms」、backend 09:15:58「Nest application successfully started」。09:15 以降、両方のロググループに ERROR は無し
+- 手元の aws CLI でチェックマーク（✓）が cp932 で出せずに aws 側の [ERROR] が出たが、アプリのエラーではない（PowerShell で UTF-8 にして読んだ）
+- alphasystem に返した。次: ユーザーが staging の画面で確かめる → #386 のマージ → 本番の入れ替わりを alphasys が確かめて alphasystem に知らせる
+
+## 2026-12-06 staging の画面の確かめ方のボタン名を「保存」に直した
+
+- alphasys が書いた手順は「更新」だったが、業務経歴の編集画面のボタンは「保存」（SkillSettingContent.tsx:72、isEdit ? "保存" : "追加"）。ユーザーが指摘し、alphasystem から「保存」と伝え直した
+- #386 の本文の手順を「保存」に直した。編集画面の開き方も「行をクリック（または行のメニューの「編集」）」にした
+- この記録の前の節の「更新」も、画面では「保存」のこと
+- 学び: 画面の手順を書くときは、ボタン名・リンク名をコードで確かめてから書く
+
+## 2026-12-06 staging の画面が合格し、本番が alphasys 1.0.7 に入れ替わった（09:57:51）
+
+- ユーザーが staging の画面を確かめて合格（alphasystem 経由）。#386 は 09:51:42 にマージ
+- 本番を読む前に、ユーザーに直接承認を取った（10:00「読んでよい」）。読むだけで、変更はしていない
+- prod-alphasys-frontend-ecr-build（e789018c）: 09:51:45〜09:52:03 SUCCEEDED。「alphasys: package.json の version 1.0.6 → 1.0.7（5eab62a）」「ECR: alphasys-frontend:1.0.7 sha256:8a163a71…」「push した: alphacmc/alphasysdeploy main eabbd1c」。prod は docker build・push を skip（いつもどおり）
+- MainEcsDeployPipeline: Source 09:52:12 → ImageBuild 09:52:44 → Deploy 09:57:56、すべて Succeeded
+- ECS: タスク定義 prod-alphasys-unified:16（frontend 1.0.7・backend 1.0.10）、PRIMARY・COMPLETED の 1 本、running 2/2。**入れ替わりが終わった時刻は 09:57:51**（deployment completed・steady state）
+- 起動ログ: frontend 2 タスクとも「✓ Ready」、backend 09:54:08・09:54:36「Nest application successfully started」。09:53 以降の ERROR は両ロググループとも 0 件（10:01 時点）
+- alphasystem に返し、社員.md の注意を消すよう頼んだ。alphasyscdk の WAF・deploy:prod は 09:57:51 より後なら進めてよいと伝えた
+- 申し送り 1 はこれで alphasys の作業は終わり。残りの申し送り（2〜19）はこれから決める
+
+## 2026-12-06 本番の deploy:prod（alphasyscdk）が終わるまで、alphasys の main へのマージを勧めない
+
+- alphasystem から（10:11 ごろ受信）: ユーザーが本番の deploy:prod（ALB アクセスログ、タスク定義 :17）を流す。約 10〜15 分
+- alphasystem から終わったと知らせが来るまで、alphasys の staging→main のマージを勧めない（受信の時点で main 向けの開いた PR は無い）
+
+## 2026-12-06 本番の deploy:prod が終わり、main へのマージを勧めるのを再開してよくなった
+
+- alphasystem から: deploy:prod は 10:34:36 に COMPLETED。タスク定義は prod-alphasys-unified:17（frontend 1.0.7・backend 1.0.10）
+- alphasys の main へのマージを勧めるのを再開してよい
+
+## 2026-12-06 申し送りの残りの進め方が決まり、2 と小さな不具合の方式案を書いた
+
+- ユーザーの決定（推奨どおりで承認、alphasystem 経由）:
+  - 先に 2（/api/get-role の認証）の方式案を作る
+  - 確かめ済みの 4・6・11・12・14・19 を 2 と同じ版でまとめて直す（デプロイを 1 回にする）
+  - 3（確認ダイアログ）は直すかを別に聞く。今回の版には入れない
+  - 5・7〜10・13・15〜18 は、2 の後にコードで確かめて、残っているかを alphasystem に知らせる
+- 方式案: [docs/design/2026-12-06-get-roleの認証と小さな不具合-方式案.md](../docs/design/2026-12-06-get-roleの認証と小さな不具合-方式案.md)。版は 1.0.8
+- 確かめたこと:
+  - staging でログインなしに /api/get-role を呼ぶと 200（存在しないメールで試した）
+  - route.ts が `alp_users` の行を丸ごと console.log している（生年月日・住所・口座・保険番号などが CloudWatch に残る）
+  - 6 は ym（YYYYMM）を YYYY-MM と比べていて、12 月は 1 件も出ない
+  - alphaexapi の sales-mail コントローラにガードが無い（ALB からは届かない。範囲外として alphasystem に知らせる）
+- 了承待ち: 案 A（AUTH_SECRET をヘッダーで確かめる）、CloudWatch に残った個人情報の扱い、11 の外部への戻り先の対策
+
+## 2026-12-06 申し送り 2・4・6・11・12・14・19 の方式案を推奨どおりで了承
+
+- ユーザー:「推奨どおりで実装を進めてください」
+- 決まったこと:
+  - 2 は案 A（AUTH_SECRET をヘッダー x-alphasys-internal で確かめ、違えば 401。返すのは role だけ。社員の行の console.log を消す。取れなかったら console.error）
+  - CloudWatch に残っている社員の個人情報は、alphasyscdk・alphasystem に保持期間と量を確かめてもらう。alphasys の PR では扱わない
+  - 11 は既定の戻り先を / にし、/ で始まるパス以外（// や https://… など）も / にする
+  - 4・6・12・14・19 は方式案の表のとおり
+- 版は 1.0.8（#390 に実装を足す）
+
+## 2026-12-06 申し送り 2・4・6・11・12・14・19 を ＃390 で実装した（1.0.8）
+
+- #390（feature/get-role-auth-and-small-fixes → staging、Draft）に実装を足した（c5fccab）
+- 方式案から変えた・足した点:
+  - getRole を auth.ts から src/lib/get-role.ts に分けた（テストのため）。合図のヘッダー名と秘密の値の取り方は src/lib/internal-request.ts（Edge からも読まれるので node:crypto は使わない。比べるのは route 側）
+  - 11 は「/ で始まるパスだけ」ではなく「同じホストの URL だけを通し、パスの形に直す」にした。middleware が渡す戻り先は request.url（ALB の後ろでは http:// のこともある）なので、プロトコルは見ない。サーバーで描画するときは window が無いので、ホストの無いパスだけを通す
+- テスト: jest を 25 件追加。直す前のコードでは 13 件が落ちた。jest 全体は 1117 件が通過（EditProjectInfo の 3 件は前からで関係ない）。tsc はソースにエラー無し
+- staging の確かめ方は #390 の本文に書いた（ボタン名はコードで確かめた）
+
+## 2026-12-06 sales-mail 削除の守りを確かめ、Bearer と ADMIN の確認を ＃390 に入れることを了承
+
+- alphasystem-cd の依頼（ユーザー承認済み）で、deleteMailAction が middleware の対象外のパスから呼べるかを、ローカルと staging（1.0.7、05:20:45 UTC）で確かめた。**呼べなかった**（Next.js 15.5 がアクションを持つページへ内部で送り直し、そこで middleware が動く）。入力は不正な値にしたので、何も消していない。詳細は [方式案](../docs/design/2026-12-06-サーバーアクションの守りとsales-mailのBearer-方式案.md)。
+- alphaexapi を呼ぶ箇所で Bearer を送っていないのは deleteMailAction だけだった。
+- ユーザーが直接了承した（AskUserQuestion）:
+  - deleteMailAction に「ADMIN でなければ alphaexapi を呼ばない」と「Bearer を付ける」を足し、**#390（1.0.8）に入れる**。alphaexapi 1.0.11（#323）と同じ回に出すため。
+  - 新たに見つかった /member/skills の穴（USER が他の社員の業務経歴を作る・直す・消せる）は **別の方式案にし、1.0.8 には入れない**。
+- その後 alphasystem-cd から、/member/skills の方式案を作るよう依頼があった（ユーザー承認済み。要件: ADMIN は他の社員の分も操作できる、USER は自分の分だけ、判定はサーバーのセッションから、skillDataId は持ち主を DB で引く。管理用アクション 71 ファイルへの共通の権限確認も同じ版に。出すのは 1.0.8 の次の版で、alphaexapi の member/aws-instance と同じ回）。
+
+## 2026-12-06 alphadb 0.5.4（延長申請の approved_at）には、今は上げない
+
+- alphadb-48 から、0.5.4 を公開し staging・本番の DB に適用したと連絡があった。alp_extension_request に approved_at（ADMIN が承認した時刻、NULL は未承認）を足した版。
+- alphasys は 1.0.8（#390）では上げない（alphasys の判断。ユーザーの承認事項ではない）。
+  - 理由: 承認は alphaexapi の /admin/aws-instance/shutdown/:name/extend に頼んでいて、alphasys は DB に書かない。alphasys が直接するのは stopTime を読むことと、承認の成功の後の delete だけ（※最初は「却下のときの delete」と書いたが誤り。却下は alphaexapi の delete-extensionRequest を呼ぶ）。列は NULL を許すので 0.5.0 のままで動く。
+  - alphasys の画面で approved_at を使うことになったら、その版で上げる。
+- alphadb に、却下で行を消すことが 5_4_3 のスケジューラにとって問題ないかを確かめてもらうよう頼んだ。alphadb の返事: DB から見れば問題ない（行が無ければ延長されず、出し直すと approved_at が NULL の新しい行ができる）。スケジューラの前提に合うかの最終判断は alphaexapi-a6 に回し、問題があれば alphaexapi-a6 から alphasystem-b5 に連絡が行く。
+
+## 2026-12-06 alphaexapi 1.0.13（延長申請の承認・定時起動停止）に合わせる方式案を書いた
+
+- alphaexapi-a6 から依頼（alphaexapi 側はユーザーが直接了承）。却下は行を消すだけで問題ない（スケジューラは却下と申請なしを区別せず、20:00 に止める）。
+- [方式案](../docs/design/2026-12-06-延長申請の承認と定時起動停止の設定-方式案.md): 承認は新しい approve の API を呼び申請を消さない・表に「承認済み」・alphadb ^0.5.4。定時起動・停止の設定の画面は新しい画面なので、了承の後に page-mock.html から。
+- ユーザーの了承待ち。上の「alphadb 0.5.4 には今は上げない」は 1.0.8 の話で、この承認の対応の版で上げる。
+
+## 2026-12-06 次の回の中身と、申し送り 3（確認ダイアログ）を全部入れることが決まった
+
+- ユーザーが推奨どおりに決めた（alphasystem-b5 経由。方針の決定で、実装の中身の了承ではない）。
+- 出す回: 1.0.8・alphaexapi 1.0.11 の次の **1 回** に、次をまとめて出す。
+  - alphasys の次の版: 業務経歴の持ち主の確かめ・管理用アクションの requireAdmin・member/aws-instance の 3-5・延長申請の承認の切り替えと「承認済み」・申し送り 3 の確認ダイアログ
+  - alphaexapi 1.0.12・1.0.13、alphasyscdk #204
+  - staging 向けの PR は 2〜3 本に分ける（案: ①action-guard と業務経歴 ②管理用アクションの requireAdmin ③aws-instance の 3-5・延長申請の承認・確認ダイアログ）。staging→main と version.json は 1 回。
+  - 定時起動・停止の設定の画面は後の回。
+- 申し送り 3: 確認なしで実行される操作（全起動・全停止、延長申請の承認・削除、部門メンバーの「×」、社員所属先一覧の「削除」、業務経歴の編集の「削除」）の全部に確認を入れ、上の回に入れる。[方式案](../docs/design/2026-12-06-確認なしで実行される操作に確認を入れる-方式案.md) を書いた。
+- 実装の中身（業務経歴の方式案の ①〜④、延長申請の承認の作り、確認ダイアログの作り）は、このセッションでユーザーの了承を取ってから進める。
+
+## 2026-12-06 次の回の 3 つの方式案を推奨どおりで了承
+
+- ユーザーが AskUserQuestion で直接了承した。
+  - [業務経歴の持ち主の確かめと管理用アクションの権限確認](../docs/design/2026-12-06-業務経歴の持ち主の確かめと管理用アクションの権限確認-方式案.md): ①role・scode は都度 DB から引く ②通らなければエラー画面 ③管理用アクション 82 ファイルすべてに requireAdmin と漏れを防ぐテスト ④member/aws-instance の 3-5（X-User-Role・email を外す、403・404 の文言）
+  - [延長申請の承認](../docs/design/2026-12-06-延長申請の承認と定時起動停止の設定-方式案.md): approve の API を呼び申請は消さない・表に「承認済み」（承認済みは ✓ 不可、ゴミ箱は可）・alphadb ^0.5.4。定時起動・停止の設定の画面は今回作らない
+  - [確認ダイアログ（申し送り 3）](../docs/design/2026-12-06-確認なしで実行される操作に確認を入れる-方式案.md): 既存の ConfirmModal で 7 つの操作すべてに確認、消す・止めるは赤
+- 進め方: #390（1.0.8）のマージ後に staging から新しいブランチを切り、staging 向け PR を 2〜3 本に分けて実装する。
+
+## 2026-12-06 ＃390 の衝突を解消し、1.0.8 と alphaexapi 1.0.11 を staging に出す段取りが決まった
+
+- #390 は conversations/2026-12-06.md だけが衝突していた（記録の PR が staging に入ったため）。origin/staging を取り込み、両方の記録を時系列に並べて解消した（63d04bd、MERGEABLE / CLEAN）。
+- alphaexapi #323（1.0.11）はユーザーがマージ済み。
+- 段取り: #390 のマージ → staging の ecr-build で alphasys-frontend:1.0.8 ができたかを確かめて alphasystem-b5 に知らせる → alphasysdeploy の staging の version.json で alphasys 1.0.8 と alphaexapi 1.0.11 を **一度に** 上げる。
+
+## 2026-12-06 ＃390 がマージされ、staging への出し方の分担と次の回の実装の始め方が決まった
+
+- ユーザーが #390 をマージした。alphaexapi 1.0.11 のイメージは 16:00 にできていて、staging-alphasys-frontend-ecr-build は 16:09 から実行中だった。
+- 分担（alphasystem-b5 から）: staging の ECR の確かめと、alphasysdeploy の staging PR（alphasys 1.0.8・alphaexapi 1.0.11）は alphasystem-b5 がやる。重複を避けるため、alphasys はやらない。
+- alphasys は次の回の実装に進む。マージ済みのローカルブランチ feature/get-role-auth-and-small-fixes と docs/record-2026-12-06-deploy-prod を消し、staging から feature/skill-owner-guard を切った。
+- 次の回の staging 向け PR は 3 本: ①action-guard と業務経歴（このブランチ。版を 1.0.9 に上げる ※後で 1.0.10 に変更。下の「1.0.9 のイメージに #392・#393 が入らなかった」） ②管理用アクションの requireAdmin ③member/aws-instance の 3-5・延長申請の承認・確認ダイアログ。
+
+## 2026-12-06 次の回（1.0.9 → 出すのは 1.0.10）の staging 向け PR を 3 本作った
+
+- ① #391 action-guard と業務経歴の持ち主の確かめ（版 1.0.9。出すのは 1.0.10） ② #392 管理用アクション 78 ファイル・85 関数に requireAdmin（#391 の上） ③ #393 延長申請の承認の切り替え・確認ダイアログ 7 か所・member/aws-instance の 3-5、alphadb ^0.5.4（#392 の上）。すべて Draft、base は staging。
+- マージの順: **1.0.8 の staging→main がマージされた後**に、#391 → #392 → #393（alphasystem-b5 の依頼で PR の本文にも書いた。先に入れると 1.0.8 の本番に混ざる）。
+- 出す回: alphaexapi 1.0.12・1.0.13、alphasyscdk #204 と同じ回。#393 の承認は alphaexapi 1.0.13 が要る（alphasys だけ先だと承認が 404）。
+- メモ: alphadb を上げた後は prisma generate が要る（npm install で自動で走らなかった）。CodeArtifact のトークンは .npmrc の手順どおり環境変数で渡した。
+
+## 2026-12-06 1.0.8 の staging の確かめが済み、本番 PR ＃394 を作った
+
+- ユーザーが staging（1.0.8・alphaexapi 1.0.11、16:19 入れ替え）の画面の確かめを終えた（alphasystem-b5 経由）。
+- staging→main の本番 PR #394 を作った（Draft。Draft の解除とマージはユーザー）。差分は #390（1.0.8）と記録の PR だけで、#391〜#393 は入っていないことを確かめた。
+- 段取り: alphaexapi 1.0.11 の staging→main と同じ回に出す。マージの前に alphasystem が alphasyscdk に知らせ、deploy:prod と重ならないことを確かめる。本番での確かめは、ADMIN で入り直し・ログインなしの /api/get-role が 401・メールの削除・CloudWatch に get-role の ERROR が無いこと。
+- #394 のマージ（本番の後）に、#391 → #392 → #393 を staging にマージしてよくなる。
+
+## 2026-12-06 1.0.9 のイメージに ＃392・＃393 が入らなかったので、1.0.10 で出すと決まった
+
+- 経緯: ユーザーが #394（1.0.8 の本番、08:10 UTC マージ）の後に #391 → #392 → #393 を staging にマージした。alphasystem-b5 が staging の ECR を見ると、alphasys-frontend:1.0.9 は #391（2f9aed6）のイメージにだけ付き、#392（6b53c91）・#393（20533ab）のイメージにはコミットのタグしか無かった。
+- 理由（buildspec を読んで確かめた）:
+  - staging の ecr-build は package.json の version を ECR のタグにする。ECR は IMMUTABLE なので、同じ 1.0.9 の 2 回目以降の push は失敗する
+  - post_build の push のブロックには set -e が無く、:1.0.9 の push が失敗してもコミットのタグの push と imagedefinitions の書き出しが続き、ビルドは成功の扱いになる（失敗が見えない）
+  - 版の上げを、重ねた 3 本の最初の #391 にだけ入れていた（alphasys の段取りの誤り）
+  - 本番の ecr-build もビルドせず、release-prod.sh が version を見て同じ :1.0.9 を使うので、このまま出すと本番にも #392・#393 が入らない
+- ユーザーの決定（推奨どおり、alphasystem-b5 経由）: 版を 1.0.10 に上げるだけの PR を staging から切って出す。**staging・本番とも 1.0.10 を使い、1.0.9 は出さない**。
+- 段取り: この PR のマージ → alphasystem-b5 が staging の ECR に alphasys-frontend:1.0.10 ができたかを確かめる → alphasysdeploy の staging PR（alphasys 1.0.10・alphaexapi 1.0.13）を alphasystem-b5 が作る。
+- ソースのコメントに「alphasys 1.0.9」と書いた箇所（action-guard など）は、1.0.10 で出る変更のことを指す。版だけの PR にするため、コメントは直さない。
+- **学び**: 1 つの版を重ねた PR 複数本に分けるときは、package.json の version を上げるのは **最後にマージする PR** にする（または PR ごとに上げる）。段取りを書く時点で「版を上げる PR」を決め、本文にも書く。
+
+## 2026-12-06 インスタンス作成画面の進み具合のエラーを 1.0.11 で直すと決まった
+
+- 起きたこと（staging 1.0.10、12/6 19:42〜19:44、ADMIN が操作）: インスタンスの作成は成功したが、「インスタンス情報取得中にエラーが発生しました」が出た。進み具合の読み取りは、1 回目は server-yohira-stack、2 回目からは server-undefined-stack を読み、alphaexapi が 500（Stack does not exist）を返した。
+- 原因: 作成が成功すると React 19 がフォームをリセットする。「ユーザー選択」の Select（Radix）はそのリセットで値を空に戻して onValueChange を呼び、handleSelectUser がインスタンス名を書き換える。進み具合の読み先はフォームのインスタンス名から毎回作っていたので、別のスタックを読みにいった。ユーザーは「ユーザー選択で入れた」と答えた。
+- ユーザーの決定（alphasystem-b5 経由）:「画面の直しも入れて下さい」。案A（作成が成功したときに読み先のスタック名を固める + Select から空の値が来たらインスタンス名を変えない）で直し、**今回の本番の回に入れる**。版は **1.0.11**。
+- 削除の後に画面が POST /admin/aws-instance/status を読み続けて 404 になる件は、alphaexapi 1.0.12（#324）が原因。alphaexapi 側で直すので、alphasys は変えない（alphasystem-b5 の判断）。そのため 1.0.11 の alphasys の PR はこの 1 本だけになり、版の上げもこの PR に入れる。
+- 「以前はエラーが出ていなかった」理由: 不具合は課題5_5_1（10/22）からあり、staging でユーザー選択で作成を成功させたのが、ログの残る 30 日で今日が初めてだったと見ている（30 日より前と本番は確かめられていない）。alphasys の進み具合の扱い（get-progress.action の catch と、画面での data.message の扱い）は 2026-03 から変わっていない。#392 では get-progress.action の try の前に requireAdmin を足しただけ。alphaexapi の /progress の 500 も 1.0.10 より前から同じ（alphaexapi の答え）。
+- PR: Draft #396（base staging、版 1.0.11 の上げも含む）。staging のログ（30 日分）で、間違ったスタック名を読んだのは 12/6 19:42・19:44 だけ。
+
+## 2026-12-06 1.0.11 の staging の確かめが済み、本番は 12/7 の日中に出すと決まった
+
+- staging の確かめ: ユーザーが 12/6 の 22 時台に済ませた（研修インスタンスの作成・削除・Windows の AMI、業務経歴の持ち主、確認ダイアログ、延長申請と承認）。alphasystem-b5 から伝わった。
+- ユーザーの決定（alphasystem-b5 経由）: **本番は 2026-12-07 の日中に出す**。alphasys の staging→main の Draft PR は今夜のうちに作り、マージは明日ユーザーが行う。
+- 作った PR: **Draft #397**（staging → main、alphasys 1.0.8 → 1.0.11。#391〜#393・#395・#396）。1.0.9 と 1.0.10 は本番に出さない。
+- 同じ回に出すもの（alphasystem-b5 の指示で直した）: alphaexapi **1.0.14**（本番 PR は alphaexapi #328。1.0.12・1.0.13 に Windows の AMI と削除の後の 404 の直しを足した版）と alphasyscdk **#204・#206**（#206 は ssm の公開パラメータの権限）。延長申請の承認は alphaexapi の approve API を呼ぶので、#397 と #328 は同じ時間帯にマージする。
+- 順番は **アプリが先、ロールが後**: #397 と alphaexapi #328 をマージ → 本番の反映を確かめる → その後に alphasyscdk #204・#206 の diff:prod・deploy:prod。アプリが出るまで alphasyscdk は本番に触らない。alphasyscdk に知らせるのは、アプリが出た後に alphasystem が行う（マージの前に知らせる段取りはやめた）。
+- 記録の #398 は、いつマージしてもよい。
+- 本番での確かめ方は #397 の本文に書いた（データを変えない操作だけ）。

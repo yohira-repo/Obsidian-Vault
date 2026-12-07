@@ -2976,3 +2976,626 @@ alphacdkのstagingにマージ済み(PR #18・#21・#23)。`npm run synth:native
   - 案 3 は、ログの形はテストとローカルで確かめ済みとし、本番で初めて出た行で見る。
   - 補足: 例外フィルターは 4xx も ERROR として出す（今までと同じ）。
   - CloudWatch の読み方: filter-pattern "WARN:"・"ERROR:" で、押した時刻の前後 10 分を読む。DB は読まない。
+- staging の入れ替わり（alphasystem、09:03 に確認）: タスク定義は :98（frontend 1.0.2、backend 1.0.5）で、デプロイは 1 本だけ、COMPLETED。
+  - alphaexapi の起動ログの確認: ecs/alphaexapi/aa2ac257… で、08:59:47 JST に起動した。131 行すべて「[時刻] INFO: …」で、1.0.4 と同じ形。WARN・ERROR は 0 件。
+- WARN の頭の確かめ方は、案 1 に決まった（alphasystem 経由）。
+- 段取り: ユーザーが CSV 連携の画面（取込の「実行」1 回）と、案 1（給与・賞与の取込で MFクラウド請求書_202611.csv を実行）を確かめる。押した時刻を受けて、alphaexapi が読む。
+  - DB（READ ONLY）: #72 以降のジョブと、2026-10 の件数。
+  - CloudWatch: "WARN:"・"ERROR:" での絞り込みと、日本語が化けないか。
+
+## 2026-12-04 1.0.5（frontend 1.0.3）の staging の確かめ: CSV 連携の取込の「実行」（＃72）は期待どおり（ユーザーが 09:28 に実行、alphasystem-6d 経由）
+
+- ユーザーが、CSV 連携の画面で取込の「実行」を 09:28 に押した（2026-10・新規・MFクラウド請求書_202611.csv。frontend 1.0.3・backend 1.0.5）。
+  - 画面では、確認画面に「消える件数 61」、実行状況に「（削除 61）」が出た。
+- alphaexapi の読み取り（staging の DB、READ ONLY、09:31:23 JST。トンネルは閉じた）:
+  - #72: INVOICE_IMPORT、2026-10、新規、SUCCEEDED。
+    - 処理 61・OK 61・SKIP 0・WARN 0・ERROR 0、deleted_count 61、lastError なし。
+    - 09:28:10.203〜09:28:11.035 JST。明細は OK 61 件だけ。
+  - #73 は無い。
+  - 2026-10 の売上の請求は 61 件（税抜の合計 95,134,215）のまま。いちばん新しい更新は 09:28:11.025 で、#72 の中。
+- 次: ユーザーが案 1（給与・賞与の取込で MFクラウド請求書_202611.csv）を行う。時刻を受けたら、alphaexapi が次を読む。
+  - CloudWatch: 09:28 の分も含めて、"WARN:"・"ERROR:" で絞り込めるか、日本語が化けないか。
+  - DB: 給与のジョブが作られていないか。
+- 案 1 の結果（ユーザーが 09:35 に実行。画面には「見出しに「従業員番号」がありません」と出た）:
+  - CloudWatch（staging-alphasys-backend、09:18〜09:45 JST）:
+    - filter-pattern "WARN:" で 2 行が出た。「[時刻] WARN: [MoneyForwardJobController] 給与CSVの受付を拒否した: 見出しに「従業員番号」がありません」（09:35:03 と 09:35:36）。
+    - filter-pattern "ERROR:" で 2 行が出た。例外フィルターの「[時刻] ERROR: [POST] /money-forward/jobs/csv/payroll-import?…&dataType=SALARY（BONUS） - {…400}」。
+    - 期間の中は 147 行（INFO 143・WARN 2・ERROR 2）。頭の無い行は無い。日本語の化けも無い。氏名・金額も出ていない。
+    - 給与・賞与タブで行われた（SALARY と BONUS の 2 回）。給与 CSV の見出しの確認も「従業員番号」の文言を出すため、従業員タブと似た文言になった。
+    - 09:28 の取込は、preview と POST /csv/invoice-import の INFO だけ。成功したので、WARN・ERROR は無い。
+  - DB（READ ONLY、09:36:06 JST。トンネルは閉じた）: ジョブは #72 が最後（給与のジョブは作っていない）。2026-10 は 61 件のまま。
+  - → 1.0.5 の staging の確かめは、alphaexapi の読み取りは完了。
+- 気づいた点（未決）: 例外フィルターは 400 も ERROR として出す（今までと同じ）。本番で ERROR で絞り込むと、入力の誤りの 4xx も引っかかる。直すかどうかは、別に判断が要る。
+- 次: 本番への反映（alphaexapi 1.0.3・1.0.4・1.0.5、alphasys 1.0.1〜1.0.3）の順と時期は、alphasystem がまとめて相談する。
+
+## 2026-12-04 本番への反映が完了（alphaexapi 1.0.5・alphasys 1.0.3、alphasystem-6d が 09:47 に確認）
+
+- alphasysdeploy #14 は 09:40 にマージされた。
+- 本番: prod-alphasys-unified:7 で COMPLETED、running 2/2。backend は 1.0.5、frontend は 1.0.3。
+- 起動ログ: 「[…Z] INFO: Nest application successfully started」が 2 タスク分。WARN・ERROR は 0 件（IMAP のライブラリの JSON のログは前からのもの）。
+- 次: ユーザーが本番の照合の画面と CSV 連携の画面を開く。結果は alphasystem が知らせる。本番の読み取りが要るときは、そのときに相談する（本番は対象ごとにユーザーの承認が要る）。
+- alphaexapi から alphasystem に伝えた、本番で照合の画面を開くときの見込み:
+  - コードが 1 件だけ合う取引先は、本番の DB で自動で紐付く（MF には書かない）。
+  - 2・3 は 12/3 に本番の ID を入れ替え済み（alphadb #180）。そのため、警告は出ない見込み。出たら知らせてもらう。
+  - 取引先 243 は請求書の画面に出て、紐付く見込み。
+- 本番の確かめ（alphasystem から）: ユーザーが、本番の照合の画面と CSV 連携の画面を確かめた。問題の報告は無い。
+  - → 2026-12-04 のまとめて行う改善（A・MF-4・MF-5・MF-6）は、本番への反映まで完了。
+  - 残り（未決）: 例外フィルターが 4xx も ERROR で出す点を直すか。
+
+## 2026-12-04 例外フィルターは「直す」（4xx は WARN、5xx は ERROR）。方式案を出した（ユーザーの判断、alphasystem-6d 経由）
+
+- ユーザーの判断: 例外フィルターを直す。4xx は WARN、5xx は ERROR にする。方式案から始め、コードはユーザーの承認の後に書く。版は 1.0.6 の見込み。
+- 方式案: [2026-12-04-例外フィルターのログの重さ-方式案.md](../design/2026-12-04-例外フィルターのログの重さ-方式案.md)
+  - 4xx は WARN、5xx は ERROR。
+  - 想定外の例外（500）は、スタックも出す。
+  - 行に、状態コードとコンテキスト [AllExceptionsFilter] を足す。
+  - 応答の JSON は変えない。
+  - 確認 1〜5（いずれも推奨あり）は回答待ち:
+    1. 4xx の中で ERROR に残すもの（推奨: 残さない）
+    2. 429 の扱い（推奨: WARN）
+    3. 想定外の例外のスタック（推奨: 出す）
+    4. 状態コード・コンテキストを行に足すか（推奨: 足す）
+    5. 412 のメッセージのメールアドレス（推奨: 今回は直さない）
+- ユーザーが方式案（1.0.6）を承認した（alphasystem-6d 経由）。確認 1〜5 は推奨どおり。
+  1. 4xx は ERROR に残さない（401・403 も WARN）。
+  2. 429 は WARN。
+  3. 想定外の例外のスタックを出す。
+  4. 状態コードと [AllExceptionsFilter] を行に足す。
+  5. 412 のメッセージのメールアドレスは、今回は直さない。別に判断する（alphasystem の判断待ちに残す）。
+  - 段取り: 着手して、Draft PR（base は staging）ができたら alphasystem に知らせる。
+- 1.0.6 の Draft PR #301 を作った（feature/exception-filter-log-level、base は staging）。
+  - 変えたのは all-exceptions.filter.ts と、そのテスト（新規 15 件）、package.json・package-lock.json（1.0.6）。
+  - 確かめたこと: typecheck → テスト（109 スイート・988 件、すべて成功）。lint は、変えたファイルにエラーなし。
+  - この後: ユーザーが #301 をマージ → alphasystem が ECR を確かめる → alphaexapi が alphasysdeploy で 1.0.6 の PR を作る → staging で案 1 を使い、400 が「WARN:」に出て「ERROR:」に出ないことを確かめる（読む前に alphasystem に知らせる）。
+- ユーザーが #301（1.0.6）をマージした（13:16:50 JST、d526873。ユーザーから直接聞いた）。
+  - alphasysdeploy Draft PR #19 を作った（version.json は alphasys 1.0.4・alphaexapi 1.0.6、base は staging）。
+    - alphasysdeploy の作業フォルダーは alphasys のブランチ（feature/alphasys-1.0.4）のままだった。そのため、そのフォルダーは触らず、別の git worktree で作った。
+  - alphasystem に、ECR の確認（alphasys-backend に 1.0.6・d526873 があるか）を頼んだ。#19 のマージは、その確認の後に行う。
+  - この後: 入れ替わりの後に、alphaexapi が起動ログを確かめる。その後、案 1 で、400 が「WARN:」に出て「ERROR:」に出ないことを確かめる（読む前に alphasystem に知らせる）。
+- ECR の確認（alphasystem）: alphasys-backend:1.0.6 がある（タグは 1.0.6 と d526873、13:20:01 に push、digest は sha256:8a46ffdf…）。alphasystem が、ユーザーに「#19 をマージしてよい」と伝える。
+  - マージの後の入れ替わり・起動ログ・案 1 の確かめは、段取りどおり alphaexapi が行う。
+- ユーザーが alphasysdeploy #19（staging、alphaexapi 1.0.6）をマージした（alphasystem からの知らせ）。
+  - 段取り: alphaexapi が、入れ替わりと起動ログを確かめる。案 1 でユーザーに取込を頼むときは、手順（画面・月・種別・ファイル）を alphasystem に送る。alphasystem がユーザーに伝える。
+- staging の入れ替わり（1.0.6）を確かめた（読み取りだけ）:
+  - #19 は 13:33:36 にマージ。パイプラインは 13:33:39 に始まり、13:39:00 に Succeeded。
+  - ECS: staging-alphasys-unified:101 で COMPLETED、running 1。frontend は 1.0.4、backend は 1.0.6。
+  - 起動ログ: ecs/alphaexapi/cbb7b5f1… で、13:36:14 JST に起動した。131 行すべて INFO で、WARN・ERROR は 0 件。
+- 案 1 の手順を alphasystem に送った（alphasystem がユーザーに伝える）:
+  - 画面と対象: CSV 連携の画面の「給与・賞与」タブで、対象月 2026-11、種別は給与（SALARY）を 1 回。
+  - ファイル: MFクラウド請求書_202611.csv（わざと種別の違う CSV）。
+  - 期待: 画面に「見出しに「従業員番号」がありません」が出る。ジョブは作られない。ログは WARN が 2 行（MoneyForwardJobController と AllExceptionsFilter の 400）で、ERROR は出ない。
+  - 押した時刻を受けたら、alphaexapi が読む: CloudWatch は前後 10 分を "WARN:"・"ERROR:" で、DB（READ ONLY）は #73 が無いこと。
+
+## 2026-12-04 1.0.6 の staging の確かめは期待どおり: 400 が WARN になり、ERROR は 0 件（ユーザーが 13:43 に案 1 を実行、alphasystem-6d 経由）
+
+- ユーザーが案 1 を実行した: 給与・賞与タブ、2026-11、給与、MFクラウド請求書_202611.csv。
+- alphaexapi の読み取り:
+  - CloudWatch: staging-alphasys-backend の 13:36〜13:55 JST。
+  - DB: READ ONLY のトランザクションで、13:45:25 JST に読んだ。トンネルは閉じた。
+  - 実行は 13:43:53.934 の POST /csv/payroll-import（dataType=SALARY）の 1 回。
+  - filter-pattern "WARN:" で 2 行が出た。
+    - 「WARN: [MoneyForwardJobController] 給与CSVの受付を拒否した: …」
+    - 「WARN: [AllExceptionsFilter] [POST] …payroll-import?targetMonth=2026-11&dataType=SALARY 400 - {…}」
+  - filter-pattern "ERROR:" は 0 行（1.0.5 では 2 行目が ERROR だった）。
+  - 期間の中は 135 行（INFO 133・WARN 2）。頭の無い行は無い。日本語の化けも無い。氏名・金額も出ていない。
+  - DB: ジョブは #72 が最後（ジョブは作られていない）。2026-10 は 61 件のまま。
+- → 1.0.6 の staging の確かめは、alphaexapi の読み取りは完了。
+- 次: 本番への反映の段取りは、alphasystem に合わせる。
+- 本番への反映の段取り（alphasystem）: alphasystem が、本番に出す alphasysdeploy #20（staging → main、alphaexapi 1.0.6）を作った。
+  - ユーザーがマージしたら、本番の入れ替わりは、前回と同じく alphasystem が見る（ユーザーの承認の範囲で）。済んだら alphaexapi に知らせる。
+
+## 2026-12-04 1.0.6 は本番まで完了（alphasystem-6d が 13:52 に確認）
+
+- 本番が alphaexapi 1.0.6 に入れ替わった。
+  - MainEcsDeployPipeline は Succeeded。
+  - prod-alphasys-unified:9 が COMPLETED、running 2/2。frontend は 1.0.4、backend は 1.0.6。
+- 起動ログ: backend は「Nest application successfully started」が 2 回、frontend は「✓ Ready」が 2 回。「WARN:」「ERROR:」の行は無い。
+- → 1.0.6（例外フィルターのログの重さ）は、本番まで完了。
+- 残り: 412（MF の認可が無い）のメッセージにメールアドレスが入る件。alphasystem の判断待ちのまま。
+
+## 2026-12-04 本番ログの日本語の文字化けは「調べない（済）」として閉じる（ユーザーの判断、alphasystem-6d 経由）
+
+- 12/3 の「本番ログの日本語の文字化けを後日調べるか」は、調べずに閉じる。
+- 理由:
+  - 化けは aws CLI の表示の問題で、CloudWatch の中身は正しかった（12/3 に分かった）。
+  - 12/4 の staging の読み取り（1.0.5・1.0.6）でも、UTF-8 を指定すれば化けなかった。
+- 412（MF の認可が無い）のメッセージにメールアドレスが入る件は、引き続き alphasystem の判断待ち。 → **2026-12-05 直さないと決定して閉じた**（2026-12-05.md 参照）
+
+## 2026-12-04 buildspec.yml に本番リリースのブロックを足す（alphasystem からの依頼）
+
+- 依頼元: alphasystem-6d。中身はユーザー承認済み（2026-12-04 18時台、「推奨どおりでお願いします」）。設計は alphasyscdk の `docs/superpowers/specs/2026-12-04-main-merge-release-design.md`。
+- 変更: `buildspec.yml` の post_build の最後に、本番の通常リリースのブロックを足した（ほかの行は変えない）。
+  - DEPLOY_ENV=prod・RELEASE_ENABLED=true・ビルド成功のときだけ、alphasysdeploy を取って `scripts/release-prod.sh` を呼ぶ。
+  - それ以外は「release: skip (…)」を 1 行出すだけ。
+- 確かめたこと: YAML として読める（post_build の commands は 4 つ）。`bash -n` が通る。staging（DEPLOY_ENV=staging）・本番で RELEASE_ENABLED なし・ビルド失敗のとき、どれも skip の 1 行だけ。
+- package.json の version は上げない（依頼どおり）。RELEASE_ENABLED=true（alphasyscdk PR-D）になるまでは本番でも skip。
+
+## 2026-12-04 本番の自動リリースが有効になった（alphasystem からのお知らせ）
+
+- 2026-12-04 19:26、alphasyscdk の deploy:prod で RELEASE_ENABLED=true になり、本番の自動リリースが有効になった（buildspec のブロックは #304 で staging に入っている）。
+- これからの動き:
+  - staging → main をマージしたとき、その中で package.json の version が上がっていれば、数分で本番の ECS がその版に入れ替わる（本番の ecr-build が alphasysdeploy の main の version.json を書き換える）。
+  - 版を上げないマージ（docs だけなど）では、本番は変わらない。
+  - 前提: 共通の ECR に、その版のイメージがあること（staging にマージして staging のビルドが済んでいればある）。
+- 決まりごと:
+  - 最初の本番リリースには、ユーザーが立ち会う。
+  - version を上げた staging → main の PR を作るとき・マージを勧めるときは、先に alphasystem に知らせる。
+  - 本番の切り戻しは、alphasysdeploy の main の version.json を手で前の版に戻す（alphasysdeploy の README と、alphasyscdk の手順書 5-1-2）。
+
+## 2026-12-04 請求書の API 取込でも、備考の BOX の URL をドキュメントリンクに入れる（方式案、承認待ち）
+
+- alphasystem-6d から（ユーザーの依頼の転送）: MF の月次取込（API の請求書取込）でも、請求書の備考の BOX の URL を bill_note の `[ドキュメントリンク]` に入れたい。2026-11-26 の「API 取込は変えない」を変える話。方式案をユーザーに出す。承認前に実装しない。
+- 方式案: [docs/design/2026-12-04-請求書API取込のドキュメントリンク-方式案.md](../design/2026-12-04-請求書API取込のドキュメントリンク-方式案.md)。
+- 分かったこと:
+  - MF の請求書 API v3 のドキュメントは JavaScript で組み立てる作りで、読めなかった（openapi.yaml・json は 404）。備考の項目（`note` と見込む）があるかは、**staging の実データで確かめる必要がある**（承認待ち）。
+  - `extractDocumentLinks`・`upsertBillRecipt` の `documentLinks` は、そのまま使える。変えるのは `invoice-import.service.ts` だけの見込み。
+  - 2026-07 は MF の品名に契約番号が無いので、API では 1 品目も取り込めない（7 月分は加工 CSV で入れる）。
+- ブランチ `feature/invoice-import-document-links`（staging から）に方式案を置き、Draft PR を作った。
+
+## 2026-12-04 請求書の API 取込のドキュメントリンク: 方式案の承認と実装（1.0.7）
+
+- alphasystem-6d から（ユーザーの回答の転送、21時台）: #308 の方式案を推奨どおりで承認。
+  - ① staging で GET /billings（2026-09、読むだけ）を 1 回呼び、項目名と件数だけ確かめる。呼ぶ前に alphasystem に知らせる。
+  - ② CSV と同じ扱い。API 取込では [ドキュメントリンク] 節をいつも入れ替える。
+  - ③ 過去月はまとめて取り直さない。**ユーザーの補足: 「リリース以降の年月のデータは、今後取り直す可能性がある」**。1.0.7 のリリース以降の月は、API で何度取り直しても正しい結果になることを前提に作り、テストし、方式案にも書く。
+- 実装した（ブランチ feature/invoice-import-document-links、Draft PR #308、版 1.0.7）:
+  - `invoice-import.service.ts`: 請求書の `note` を読み、CSV と同じ `extractDocumentLinks` で契約ごとの URL を `documentLinks` に渡す。備考が空なら触れない。該当の行が無ければ WARN（`warningCount` を数える）。
+  - 取得した請求書の数と、備考のある請求書の数を INFO で 1 行出す（値は出さない）。
+  - テスト: 備考の扱い 6 件と、本物の BillReciptRepository で取込を 2 回流す「取り直し」4 件を足した。typecheck の後、全体 998 件が通った。変えたファイルの eslint はエラー無し（CRLF を除いて確かめた）。
+  - 方式案に「3-2. 1.0.7 のリリース以降の月は、何度取り直しても正しいこと」を足した。
+- ①の確かめ方は、**変更を提案中（ユーザーの回答待ち）**: 直接呼ぶには、staging のトークンを手元で復号し、期限切れなら更新（DB への書き戻しが要る）することになり、「読むだけ」を超える。代わりに、1.0.7 を staging に出した後、2026-09 の API 取込を 1 回行い、ログの「備考ありM件」・WARN・節の数（59）で確かめる。そのため、①の GET /billings はまだ呼んでいない。
+
+## 2026-12-05 1.0.7（請求書の API 取込のドキュメントリンク）の staging での確かめの段取り
+
+- alphasystem-6d から（ユーザーの回答と決定、09:29）:
+  - ユーザーが staging で MF の API を読んで確かめた。請求書に `note` の項目があり、BOX の URL が入っていた。項目名の確認は済み。
+  - **確かめ方は推奨どおり（ユーザー決定）**: ① 1.0.7 を staging に出す ② ユーザーが画面から 2026-09 の請求書の API 取込を 1 回 ③ ログ（staging-alphasys-backend の「備考ありM件」）・ジョブの WARN・DB の節のある請求の数（59 の見込み）で確かめる。
+  - #308 は 09:15 に staging にマージ済み。
+- 確かめたこと（読み取りだけ）:
+  - staging-alphasys-backend-ecr-build は 09:15〜09:18 に成功（#308 のマージ 3736858）。ECR の alphasys-backend に 1.0.7（3736858）がある（09:18:34）。
+  - **staging にはもう 1.0.7 が出ていた**: alphasysdeploy の staging に「alphaexapi 1.0.7 staging」（8398255、yohira-repo、09:22:26）。StagingEcsDeployPipeline が 09:22 に成功し、ECS（staging-alphasys-unified:103、alphaexapi 1.0.7・alphasys 1.0.4）の入れ替えが 09:27 に完了。alphasysdeploy の PR は作らなかった（要らない）。
+- 取込の後の DB の数え方を用意した（手元の scratchpad の `staging-read-doclinks.js`、READ ONLY のトランザクション、値・URL は出さない）:
+  - 対象月の売上の請求の数・税抜の合計・節あり・節なし・節が無く備考だけ・節が 2 つ以上・節の中の URL の重複・節の外の手入力・1 行あたりの URL の数・最後の更新時刻。
+  - bill_note と金額・支払期日が取込の前後で変わったかは、ハッシュ（12 桁）で比べる。
+  - 指定したジョブ番号からのジョブと、明細の結果ごとの数。
+- 段取り: （取込の前に数えるかはユーザーの判断）→ ユーザーが 2026-09 の請求書の API 取込を 1 回 → alphaexapi が CloudWatch の「備考あり」の行・ジョブ・DB を確かめる（読む前に alphasystem に知らせる）。
+
+## 2026-12-05 1.0.7 の staging での確かめの結果（2026-09 の API 取込）
+
+- alphasystem-6d から: 2026-09 の API 取込は、ユーザーが画面から 09:27 ごろに行った。取込の「前」の数は取れなかった（取込が先に済んでいた）ので、後だけ数える。読む前に知らせる約束は、この依頼で了承済み（alphasystem 起点の確認）。
+- ユーザーが貼ったログ: 00:27:31Z「請求書を24件取得した(備考あり24件、対象月2026-09)」、00:27:35Z「対象月(2026-09)の既存BillRecipt(発注契約)を80件削除した(API取込前の洗い替え)」。
+- staging の DB を読んだ（READ ONLY、件数だけ、09:32）:
+  - ジョブ: 2026-09 の取込は 2 回あった。
+    - 09:16（#73 請求書・#74 債務支払）: ECS の入れ替え（09:27 完了）の前なので、1.0.6 で動いたとみられる。
+    - 09:27（#75 請求書・#76 債務支払）: 1.0.7。「備考あり」の行が出ているのはこちら。
+    - どれも SUCCEEDED。明細は請求書 OK 59、債務支払 OK 80。WARN・SKIP・ERROR は 0。債務支払は processed 86・succeeded 80（同じ契約の取引をまとめるため）。
+  - **2026-09 の売上の請求: 59 行、節あり 59・節なし 0、節が 2 つ以上 0、節の中の URL の重複 0、1 行あたりの URL は 59 行すべて 1、節の外の手入力 0**。見込みどおり。
+  - 取込の前の数が無いので、節の中身が前と同じかは比べられない（ハッシュは後の分だけ記録: note b76ee59fd381、金額・支払期日 260bf480978d）。
+- **見つかったこと（1.0.7 とは別の、もとからの動き）: 債務支払の API 取込で、2026-09 の申請番号・電帳法書類 ID が消えた**。
+  - 債務支払の API 取込（`payable-import.service.ts`）は、対象月の発注契約の請求をすべて消してから作り直す（洗い替え）。作り直すときに申請番号を渡さないので、申請番号・電帳法書類 ID は空になる。
+  - staging の 2026-09 の債務支払: 80 行、申請番号 0、電帳法書類 ID 0（bill_no は新しく振られた 15967〜16046、更新は 09:27）。比べると、2026-07 は 80 行中 78、2026-08 は 81 行中 81 に両方が入っている。
+  - 既知の仕様としての記録は見つからなかった。2026-11-27 の決定は「MF API の取込は今のまま上書きする」だけで、申請番号・電帳法書類 ID（11/22〜26 に足したもの）が API 取込で消えることには触れていない。
+  - 請求書と債務支払の API 取込は、1 回の操作で続けて動く（`IMPORT_CHAIN = [INVOICE_IMPORT, PAYABLE_IMPORT]`）。請求書だけを取り直しても、債務支払も洗い替えになる。
+  - 本番でも、債務支払の API 取込を行った月は同じになっているはず。本番は確かめていない（ユーザーの承認が要る）。
+- 回答待ちに足した: ①直すか（方式案を出す）②staging の 2026-09 を戻すか ③本番を確かめるか。
+
+## 2026-12-05 債務支払の API 取込で申請番号が消える件: 直すと決定、本番の確認、方式案
+
+- alphasystem-6d から（ユーザーが推奨どおりで承認、09:3x）:
+  1. 直す。方式案をユーザーに出す（承認前に実装しない）。対応が取れない行の扱い・ログとジョブ明細・夜間移行（keep_payable.sql）との関係・版（1.0.8 か 1.0.7 か）も案に書く。
+  2. staging の 2026-09 は、直した後の staging での確かめのときに戻す（戻し方も方式案に）。
+  3. 本番で消えている月が無いか、alphaexapi が確かめる（本番の DB を READ ONLY、件数だけ）。読む直前にユーザーに直接承認を取る。
+  - **直すまでは、本番で申請番号が入っている月の月次取込（API）は行わない**（ユーザーに伝えてある）。 → **2026-12-05 解除**（プログラムの制限ではなく運用上の申し合わせ。1.0.8 の本番リリースで解いた。ユーザー決定）
+- 本番の確認: **ユーザーの直接の承認（AskUserQuestion、「承認する」）**のうえ、本番の踏み台を通して READ ONLY で件数だけ読んだ（10:50 JST）。接続情報・値は出していない。トンネルは閉じた。同じスクリプトを先に staging で流して確かめた。
+  - 2024-08〜2026-09: どの月も、行数＝申請番号あり＝書類 ID あり（12/03 の CSV 取込 3-1）。**消えた月は無い**。
+  - 2026-10: 80 行、申請番号 0・書類 ID 0。12/03 12:24 の API 取込 1 回でだけ入った月で、もともと無い。
+  - 債務支払の API 取込は、本番では 2026-10 の 1 回だけ。
+  - 備考・発行日・確認日・書類・明細は全月で 0（12/03 の CSV 新規取込で消えた。11/26 承認済み）。
+  - API の取込のジョブは deleted_count を 0 と記録している（実際には消している）。
+  - 結果は alphasystem に返した。
+- 方式案を出した（承認待ち）: [docs/design/2026-12-05-債務支払API取込で申請番号を残す-方式案.md](../design/2026-12-05-債務支払API取込で申請番号を残す-方式案.md)、Draft PR #310（ブランチ feature/payable-api-import-keep-app-no）。
+  - 推奨は案 B: 洗い替えをやめ、契約と請求日で突き合わせて、金額・支払期日だけを更新する。MF に無くなった行だけ消す（申請番号か書類 ID があれば WARN）。重複は 1 行を残して WARN。消した数を deleted_count に。書き込みは 1 トランザクション。
+  - 版は 1.0.8（1.0.7 のイメージは ECR にあり上書きできない）。本番には 1.0.7 と一緒に、staging → main の 1 回のマージで出す案。
+  - staging の 2026-09 は、1.0.8 を出した後、債務支払 CSV の順 51（新規）・52（追加）で戻し、そのあと API 取込で申請番号・請求番号が変わらないことを確かめる。
+  - 別の論点: 2026-10 以降は、API の取込だけだと申請番号が入らない（書類を開けない）。今回は扱わない案。
+
+## 2026-12-05 債務支払の API 取込の方式案を承認、全件削除のオプションを足して実装（1.0.8）
+
+- **ユーザーの承認（直接）**: 「推奨どおりでお願いします。ただし、オプションで全件削除やり直しができるようにしてください。今までの経験上、どうしても必要な局面があります。」
+  - 確認 1〜6 は推奨どおり: 案 B（消さずに契約ごとに更新）、MF に無い行は消して申請番号ありなら WARN、書き込みは 1 トランザクション、1.0.8・本番は 1.0.7 と一緒に、staging の 2026-09 は CSV 51・52 で戻す、2026-10 以降の申請番号は今回扱わない。
+  - **あわせて、全件削除してやり直すオプションを付ける**。
+- 実装した（ブランチ feature/payable-api-import-keep-app-no、Draft PR #310、版 1.0.8）:
+  - 案 B のとおり。ほかに、MF の支払明細が 0 件なら何も消さずに WARN にした（方式案に追記）。
+  - オプション: `POST /money-forward/jobs/import?targetMonth=…&replaceAll=true`、`POST /money-forward/jobs/PAYABLE_IMPORT/rerun?targetMonth=…&replaceAll=true`。今までどおり全部消して作り直す。債務支払のジョブは `upload_mode=NEW` で記録し、申請番号・書類 ID のあった請求を消した数を WARN で 1 件出す。債務支払以外の再実行に付けたら 400。
+  - 消した数を `deleted_count` に記録する（今まで API の取込は 0 のままだった）。
+  - **画面（alphasys）からオプションを選ぶ口は無い**。alphasys の変更が要るので、alphasystem に相談した（回答待ち）。それまでは API を直接呼ぶ。
+  - テスト: 全体 1018 件が通過（typecheck の後）。変えたファイルの eslint は、もとからある `(service as any)` の 1 件だけ。
+  - 設計書（2026-10-13）0.5 章の「MF API の取込は今のまま上書き」に、債務支払の新しい動きを書き足した。
+- 次の段取り: ユーザーが #310 をマージ → staging のビルド（ECR に 1.0.8）→ staging に出す → 2026-09 の債務支払 CSV（順 51 新規・52 追加）で申請番号を戻す（ユーザーが画面で）→ 2026-09 の API 取込（ユーザーが画面で）→ alphaexapi が DB・ジョブ・CloudWatch を件数で確かめる（読む前に alphasystem に知らせる）→ 本番は 1.0.7 と一緒に staging → main（マージを勧める前に alphasystem に知らせる）。
+
+## 2026-12-05 全件削除のオプションを、alphasys の画面から選べるようにすると決定
+
+- alphasystem-6d から（ユーザーが推奨どおりで決定、11:1x）: 全件削除のオプション（replaceAll=true）を、alphasys の MF 実行状況の画面から選べるようにする。alphasys-de に依頼済み（再実行の横、確認ダイアログ付き。方式案 → ユーザーの了承 → 実装。#310 が先に staging）。
+- alphaexapi は、API の仕様について alphasys-de から質問があれば答える。PENDING のこの行は消した。
+
+## 2026-12-05 1.0.8 を staging に出す段取り
+
+- ユーザーが #310 をマージした（11:1x）。staging-alphasys-backend-ecr-build が成功し、ECR の alphasys-backend に 1.0.8（50875b6、11:19）ができた。
+- alphasysdeploy の staging の version.json を alphaexapi 1.0.8 にする Draft PR を作った: alphasysdeploy #24（worktree で作成）。**マージ（＝ staging への反映）はユーザーが行う**。
+- 反映の後の段取り: ① 2026-09 の債務支払 CSV を画面から取り込む（順 51 `2026年11月2日　仕入支払_支払明細_2026-11-22.csv` を新規、順 52 `2026年11月13日　仕入支払_支払明細_2026-11-22.csv` を追加。ユーザーが行う）② alphaexapi が DB を件数で読む（申請番号あり・書類 ID あり・請求番号の範囲）③ 2026-09 の月次取込（API）を画面から 1 回（ユーザー）④ alphaexapi がジョブ（deleted_count・WARN）・DB（②と同じ数・同じ請求番号）・CloudWatch（ERROR なし）を確かめる。読む前に alphasystem に知らせる。
+
+## 2026-12-05 1.0.8 を staging に反映、2026-09 の債務支払を CSV で戻した結果（段取り ②）
+
+- alphasystem-6d から（ユーザーが alphasysdeploy #24 をマージし、反映を確かめた後、段取り ① の CSV 取込を行った）。段取り ② を alphasystem 起点の確認として alphaexapi に割り当て、その連絡を「読む前の知らせ」の了承とした。
+- staging の ECS: staging-alphasys-unified-service はタスク定義 :104、ロールアウト COMPLETED、alphasys-backend:1.0.8 で動いている。
+- staging の DB を READ ONLY で件数だけ読んだ（13:38 JST、スクリプトは scratchpad の read-payable-2026-09.js）。値は出していない。トンネルは閉じた。
+  - 2026-09 の債務支払（発注契約）: 80 行・80 契約（重複 0）、**申請番号あり 80・書類 ID あり 80**、備考 0。請求番号 16047〜16126。
+  - 取込のジョブ: #77 CSV 新規（13:34、30 件成功、deleted_count 80）、#78 CSV 追加（13:35、50 件成功）。
+  - ③の後に比べるため、請求番号と申請番号・書類 ID の組のハッシュ（382d7a2e6daa36ba）、請求番号だけのハッシュ（582c5229ca5fe972）、契約ごとの金額・日付のハッシュ（4b03b2b523f461d2）を取った。
+- 次: ユーザーが 2026-09 の月次取込（API、全件削除は選ばない）を画面から 1 回 → alphaexapi がジョブ・DB・CloudWatch を確かめる（④）。
+
+## 2026-12-05 1.0.8 の staging での確かめ（段取り ④）: 2026-09 の API 取込で申請番号が残った
+
+- alphasystem-6d から（ユーザーが 2026-09 の月次取込を、全件削除なしで行った）。段取り ④ を alphasystem 起点の確認として alphaexapi に割り当て、その連絡を「読む前の知らせ」の了承とした。
+- ジョブ #80（債務支払、API、14:06 JST）: SUCCEEDED。処理 86・成功 80・SKIP 0・WARN 0・失敗 0、**deleted_count 0**、upload_mode は無し（通常）。明細は OK 80 件だけ。
+- staging の DB（READ ONLY・件数とハッシュだけ、14:07 JST。トンネルは閉じた）: 80 行・80 契約・重複 0、**申請番号あり 80・書類 ID あり 80**、請求番号 16047〜16126。ハッシュは ② と 3 つとも一致した（請求番号と申請番号・書類 ID の組、請求番号だけ、契約ごとの金額・日付）。作成日時は CSV 取込のまま、更新日時だけが 14:06 になった。
+- CloudWatch（staging-alphasys-backend、13:30 JST 以降）: ERROR 0・WARN 0。リクエストは `POST /money-forward/jobs/import?targetMonth=2026-09`（replaceAll なし）。ログに「対象月(2026-09)の請求をMFの支払明細と突き合わせた(更新80件、削除0件)」。
+- **結論: 1.0.8 で、API 取込は申請番号・書類 ID・請求番号を消さずに更新する。staging の 2026-09 も戻った**。
+- 次: 本番への反映（1.0.7 と 1.0.8 を staging → main の 1 回のマージで）。PR を作る・勧める前に alphasystem に知らせる。
+
+## 2026-12-05 1.0.7・1.0.8 を本番に出す PR を作った（staging → main）
+
+- **ユーザーの承認（推奨どおり、14:1x、alphasystem-6d で受けた）**: alphaexapi の staging → main の PR（1.0.7＋1.0.8、base main）を Draft で作る。
+- Draft PR #312 を作った（本文に、含まれるコード ca45ec5 1.0.7・262e2f9 1.0.8、staging での確かめ、リリース後の確かめ、戻し方を書いた）。PENDING の行は消した。
+- 段取り: マージ（＝本番の最初の自動リリース）はユーザーが行う。**マージの前にユーザーが alphasystem に知らせ、alphasystem が alphasyscdk-76 に見張りを始めさせる**。
+- マージ後の本番の確かめ（取込・再実行はしない。alphasystem に知らせ、対象ごとにユーザーの承認を得てから）:
+  1. 本番の CodeBuild のログに `release:` の行が出てエラーで止まっていない。ECR に 1.0.8。
+  2. alphasysdeploy の main の version.json の alphaexapi が 1.0.8。
+  3. 本番の ECS のデプロイが COMPLETED、イメージが alphasys-backend:1.0.8、タスクが立ち上がり直していない。
+  4. 本番の CloudWatch（backend）で起動の後に ERROR が無い。
+  5. （ユーザーが承認した場合のみ）本番の DB を READ ONLY・件数だけで、MF のジョブがリリースの前後で増えていない。
+- 戻し方: alphasysdeploy の main の version.json の alphaexapi を 1.0.6 に手で戻す。
+- 「申請番号のある月（2024-08〜2026-09）の債務支払の API 月次取込は行わない」という制限は、本番のリリースを確かめた後に解く。 → **2026-12-05 解除**（プログラムの制限ではなく運用上の申し合わせ。1.0.8 の本番リリースで解いた。ユーザー決定）
+
+## 2026-12-05 本番リリース（＃312）の後の確かめの分担
+
+- alphasystem-6d から（alphasystem 起点の割り当て）。重複を避けるため、#312 の本文の「リリース後の確かめ」を次のように分ける。
+  - **alphasyscdk-76**: 1〜4 をまとめて見る（CodeBuild の release の行・ECR、alphasysdeploy の main、ECS の COMPLETED・イメージ・立ち上がり直し、CloudWatch の ERROR）。
+  - **alphaexapi**: 5（ユーザーが承認した場合だけ、本番の DB を READ ONLY・件数で、MF のジョブがリリースの前後で増えていないか）と、alphasyscdk の結果を受けたアプリの観点の判断（ERROR が出たときの切り分け）だけ。**1〜4 は alphaexapi では見ない**。
+- 「申請番号のある月の債務支払の API 月次取込は行わない」制限を解くかは、本番の確かめの後に、案としてユーザーに出し、ユーザーが決める。 → **2026-12-05 解除**（プログラムの制限ではなく運用上の申し合わせ。1.0.8 の本番リリースで解いた。ユーザー決定）
+
+## 2026-12-05 1.0.7・1.0.8 を本番にリリース、確かめを終えた
+
+- ユーザーが #312（staging → main）をマージした（14:24 JST）。本番の最初の自動リリース。リリース後の 1〜4（CodeBuild・ECR・alphasysdeploy main・ECS・CloudWatch）は alphasyscdk-76 が見た。
+- **ユーザーの決定（14:3x、alphasystem-6d で受けた）**:
+  1. **本番の DB での MF ジョブの数の確かめ（5）は、しない**。用意したスクリプトは使わずに終えた。
+  2. 「申請番号のある月（2024-08〜2026-09）の債務支払の API 月次取込は行わない」制限は、**プログラムの制限ではなく運用上の申し合わせだったので、1.0.8 の本番リリースで解いた**（ユーザーは「プログラムの制限ならそのまま」との条件付き。alphaexapi で、main のコードに月で取込を止める処理が無いことを確かめた）。記録・方式案のこの制限を書いた所に「解除」を書き足した。
+- #312 の後のリリースの確かめは、これで完了。
+
+## 2026-12-05 412 のメッセージにメールアドレスが入る件は直さない
+
+- **ユーザーの決定（14:4x、alphasystem-6d で受けた）**: 412（MF の認可が無い）のメッセージにログインユーザーのメールアドレスが入る件は、**直さない**。ユーザー:「問題ありません。むしろ原因究明などに良いのではないかと思います。」
+- 2026-12-04 の記録で「alphasystem の判断待ち」にしていた件。この決定で閉じた（2026-12-04.md に書き足した）。PENDING には行が無かった。
+
+## 2026-12-05 CSV 取込と月次取込（API）の結果をそろえる、調査と方式案を出した
+
+- alphasystem-6d から（15:4x）。ユーザーの意図は「CSV 取込でも月次取込（API）でも同じ結果になること」だった。1.0.7・1.0.8 は「API 取込が消さない」ところまでで、申請番号・書類 ID が API で入らない件を「別の論点」として範囲外にしていた。**ユーザーはここが違ったと受け止めている**。
+- **ユーザーの方針（直接の言葉、alphasystem 経由）**:「システムとして手段により結果が違うのは、技術者都合ととられます。これでお願いします。」
+  - 目標: 請求書・債務支払とも、CSV と API で DB に入る結果を同じにする。
+  - 差を残す案（「範囲外」「別の論点」）は原則として出さない。取れない項目は、同じ結果にする手段（別の MF API で補う、取れない間は WARN 等）を案にし、残る差と理由をはっきり書く。
+  - 承認前は実装しない。環境の操作もしない。
+- 調査: MF 債務支払の API 仕様（Swagger、`https://payable.moneyforward.com/api/index.json`）を取得して読んだ。
+  - 支払明細に `report_id`（申請 ID）があり、支払依頼（`GET /invoice_reports?query_object[report_ids][]=`）に `number`（申請番号）がある。仕様上は API だけで申請番号が取れる。実際の応答は未確認。
+- 方式案を出した: [docs/design/2026-12-05-CSV取込とAPI取込の結果をそろえる-方式案.md](../design/2026-12-05-CSV取込とAPI取込の結果をそろえる-方式案.md)、Draft PR #314。
+  - 案 1（推奨）: API 取込で、次を CSV と同じに入れる。取れないときは WARN。
+    - 債務支払: 申請番号・書類 ID・費用計上日
+    - 請求書: 売上計上日・数量を掛けた金額・1 トランザクション・MF に無い請求の削除
+  - 案 2: CSV の新規も、消さずに突き合わせる。画面で入れた項目が CSV の新規で消える差をなくす。11/26 の承認を変える話なので、ユーザーの判断。推奨は一緒に行う。
+  - 確かめ方: staging のログと DB で確かめる（MF の API を手で呼ばない）のを推奨。
+- 版は 1.0.9 の予定。
+
+## 2026-12-05 CSV と API の結果をそろえる方式案（＃314）の決定、1.0.9 の段取り
+
+- **ユーザーの決定（15:5x、alphasystem-6d で受けた）**:
+  1. **案 1 で進める**。API 取込で、CSV と同じ項目をすべて入れる。取れないときは契約ごとに WARN。
+     - 債務支払: 申請番号・書類 ID・費用計上日
+     - 請求書: 売上計上日・単価×数量・1 トランザクション・MF に無い請求の削除（全件削除のオプション付き）
+  2. **案 2 は行わない**。ユーザー:「CSV の新規は全件削除してください。前から言っています。」→ CSV の新規は今までどおり全件削除（11/26 の承認のまま）。CSV の新規は、API の replaceAll と同じ位置づけと整理する（方式案の「残る差」を直す）。
+  3. **確かめ方は推奨どおり**（staging のログと DB、MF の API を手で呼ばない）。
+- 段取り（1.0.9）:
+  1. 実装（Draft PR、base staging）
+  2. staging に出す
+  3. ユーザーが staging の 2026-09 の債務支払 CSV（順 51 新規・52 追加）で申請番号を戻す（15:34 の全件削除で消えている）
+  4. alphaexapi が件数・ハッシュを取る（読む前に alphasystem に知らせる）
+  5. ユーザーが 2026-09 の月次取込を 1 回
+  6. alphaexapi がハッシュが変わらないかを確かめる
+- PENDING の行は消した。
+
+## 2026-12-05 CSV と API の結果をそろえる実装（1.0.9、Draft PR ＃314）
+
+- 方式案（承認済み）のとおり実装した。ブランチは feature/api-import-same-as-csv、Draft PR #314（base staging）。版は 1.0.9。
+- 債務支払:
+  - 支払明細の report_id から支払依頼を引き、申請番号・費用計上日を入れる。
+  - 合算・突き合わせは契約＋費用計上日。引けなければ契約ごとに WARN。
+  - API 取込の後にも電帳法書類 ID を引く。
+- 請求書:
+  - 請求日は売上計上日、金額は単価×数量。
+  - 書き込みを 1 トランザクションにした。
+  - MF に無い請求は消して WARN。
+- 全件削除（replaceAll）:
+  - 請求書の API 取込にも効くようにした。月次取込に付けると両方が全件削除になる。
+  - **alphasys の画面の説明に影響するので、alphasystem に伝えた**。
+- テスト 1035 件が通過。eslint は、もとからある 1 件だけ。
+- 次: ユーザーが #314 をマージ → ECR に 1.0.9 → alphasysdeploy で staging に出す → 段取り ③（2026-09 の債務支払 CSV で申請番号を戻す → 件数・ハッシュ → 月次取込 → ハッシュの比較）。
+
+## 2026-12-05 1.0.9 の全件削除のときの備考・明細（alphasys-de の確認への回答）と ＃314 のマージ
+
+- alphasys-de から（alphasys 1.0.6 の方式案のため、alphasystem-6d 経由）。全件削除（replaceAll）で消えるものをコードで確かめて、alphasys-de と alphasystem に答えた。
+  1. 請求書: 手書きの備考は消える。[ドキュメントリンク] 節は MF の note から入り直す（note が空・行が無ければ備考は null）。発行日・確認日・書類も消え、請求番号は新しくなる。
+  2. 債務支払: 備考は全部消えて戻らない。申請番号は MF の支払依頼から入れ直し、書類 ID はジョブの後に引き直す。引けなければ空のまま契約ごとに WARN。
+  3. 明細（alp_bill_detail）: bill_no に外部キーが無いので孤立して残る。誰も消さない（alphasys が消すのは請求の編集で明細を保存するときだけ）。CSV の新規でも同じ。
+  4. 請求書の全件削除（API・CSV の新規とも）は、消えた発行日・確認日・書類・備考・明細の WARN を出していない。件数の WARN を 1 件出す案を出した（**ユーザーの判断待ち**）。
+- ユーザーが #314 をマージした（16:08 JST、1ab424d）。4 を入れることになれば、別の PR で行う。
+- 次: ECR に 1.0.9 → alphasysdeploy で staging に出す PR（worktree）→ 段取り ③。
+- alphasys-de から（16:1x）:
+  - alphasys の方式案（`docs/design/2026-12-05-全件削除を請求書にも効かせる-方式案.md`）の注意書きを、alphaexapi の回答のとおりに直した。
+  - 請求書の全件削除の WARN は alphaexapi の範囲として、ユーザーの判断に任せる。入っても alphasys の画面の手直しは要らない（明細の WARN として見える）。
+  - **本番のリリースの順番**: alphaexapi 1.0.9 を alphasys 1.0.6 より先に単独で出さない（同時か alphasys が先）を、推奨としてユーザーに出している（ユーザーの判断待ち）。alphaexapi の staging → main の PR を作る前に、この決定を確かめる。
+- staging のビルドが成功し、ECR に alphasys-backend:1.0.9 ができた（16:11）。alphasysdeploy の staging を alphaexapi 1.0.9 にする Draft PR を作った: **alphasysdeploy #26**（worktree で作成、worktree は外した）。**マージ（＝ staging への反映）はユーザー**。
+  - staging の alphasys は 1.0.5（全件削除の画面は債務支払だけの説明のまま）。staging で 1.0.9 を確かめる間は、月次取込で全件削除を選ばない（選ぶと請求書も消える）。
+
+## 2026-12-05 全件削除の WARN を入れる、本番は全部一緒に出すと決定
+
+- **ユーザーの決定（直接、16:1x）**:
+  1. 「推奨通り」→ 請求書の全件削除（API の replaceAll・CSV の新規）で、発行日・確認日・書類・備考（[ドキュメントリンク] 節の外）・明細のある請求を消したら、件数の WARN を 1 件出す。
+     - 手段で結果を変えない方針（12/5）に合わせ、債務支払の全件削除（API の replaceAll・CSV の新規）にも同じ WARN を出す。
+     - 債務支払の「申請番号・書類 ID のある請求 N 件」の WARN は今のまま。CSV の新規にも同じものを出す。
+  2. 「全部一緒にお願いします。」→ 本番には、alphaexapi（1.0.9 の内容＋この WARN）と alphasys 1.0.6 を一緒に出す。
+- 段取り:
+  1. WARN を別の PR で実装する（1.0.10。1.0.9 のイメージは ECR にあり上書きできない）
+  2. staging には 1.0.9 でなく 1.0.10 を出す（alphasysdeploy #26 を 1.0.10 に書き換える）
+  3. staging で確かめる（2026-09 の債務支払 CSV で申請番号を戻す → 件数・ハッシュ → 月次取込 → ハッシュの比較）
+  4. 本番は alphasys 1.0.6 と一緒に出す（staging → main の PR を作る前に alphasystem に知らせる）
+- PENDING の行は消した。
+- 実装した: **alphaexapi #315**（Draft、base staging、1.0.10）。
+  - 数える項目: 発行日・確認日・書類・備考（節の外）・明細。消す前に同じトランザクションで、削除と同じ条件で数える。
+  - 文言:「全件削除で、発行日・確認日・書類・備考・明細のある請求N件を消した(対象月YYYY-MM)」。債務支払の CSV の新規にも「申請番号・書類IDのある請求N件を消した」を出す。
+  - typecheck → jest（1050 件すべて通過）。eslint はもとからある 1 件だけ。方式案の 8 章に追記。
+  - 次: ユーザーが #315 をマージ → ECR に 1.0.10 → alphasysdeploy #26 を 1.0.10 に書き換える（worktree）→ 段取り 3。
+- alphasystem から確認が来た（16:4x）: 請求書の全件削除の WARN と「本番は一緒に」は、alphasystem ではまだユーザーの回答待ちになっていた。このセッションでユーザーから直接承認を得ている（上記）と返した。
+  - 「請求を消すとき明細も一緒に消すか」は alphasystem でユーザーの回答待ち。入れるなら、#315 が未マージなら #315 に足す（1.0.10 のまま）、マージ済みなら 1.0.11。
+  - alphasysdeploy #26 の書き換えは、#315 のマージと明細の件の答えを待ってから行う。
+
+## 2026-12-05 staging も本番も alphaexapi と alphasys を 1 回でそろえて出すと決定
+
+- **ユーザーの方針（16:2x、alphasystem 経由）**:「本日は社員は休みなので、多少の停止・バグは全く問題ない。できれば一気にリリースしたいので、何度もデプロイしたくない。」
+- 段取り:
+  1. alphaexapi は 1.0.10 にまとめる（#315。「明細も一緒に消すか」が決まれば #315 に入れる）。
+  2. staging でも alphaexapi だけ先に出さない。
+  3. alphasysdeploy #26 は、#315 のマージ（ECR に 1.0.10）と alphasys 1.0.6 の ECR ができた後に、alphaexapi 1.0.10・alphasys 1.0.6 の両方を 1 つの PR で上げる形に書き換える（worktree）。
+  4. 本番も同じく、両方を一緒に出す。
+- 回答待ち（alphasystem でユーザーに確認中）:「請求を消すとき明細も一緒に消すか」。
+- 分担（alphasystem から、16:5x）: staging の一括 PR（#26 の書き換え）は alphaexapi が作る。alphasys-de は作らない。alphasys 1.0.6 の ECR ができたら、alphasys-de から alphaexapi に直接知らせが来る。
+
+## 2026-12-05 請求を消すとき明細も一緒に消すと決定
+
+- **ユーザーの決定（16:5x、alphasystem 経由、「全て推奨どおり」）**:
+  1. 請求を消すとき（API の replaceAll・CSV の新規、請求書・債務支払とも）、その請求の明細（alp_bill_detail、bill_no で引く）も同じトランザクションで消す。#315（1.0.10）に入れる。WARN の数え方（明細のある請求）はそのまま。
+  2. 外部キー（ON DELETE CASCADE）は後で alphadb で張る。**今日はやらない**。
+  3. 本番に今残っている孤立した明細を片づける。段取り: 1.0.10 の本番リリースの後（新しい孤立が出なくなってから）→ 本番 DB を READ ONLY で件数を数える → 消す SQL と件数をユーザーに見せて承認 → 消す。staging も同じ手順。本番の読み取り・書き込みの前には、ユーザーに直接承認を取る。
+- 実装: #315 に足した（21bdf9f）。全件削除に加え、API 取込で MF に無い請求・重複を消すとき（`deleteBillRecipts`）も明細を消す。typecheck → jest 1056 件すべて通過。PR の説明と方式案 8 章を直した。
+- 次: alphasystem に知らせる → ユーザーが #315 をマージ → ECR に 1.0.10 → alphasys 1.0.6 の ECR を待って #26 を両方を上げる形に書き換え。
+- ユーザーが alphaexapi #315（1.0.10）と alphasys #379（1.0.6）を staging にマージした（17:04 JST）。
+  - 次: ECR に alphasys-backend:1.0.10 と alphasys-frontend:1.0.6 ができたら、alphasysdeploy #26 を両方の版を上げる形（alphasys 1.0.6・alphaexapi 1.0.10）に書き換え（worktree）、alphasystem に知らせる。マージ（＝ staging への反映）はユーザー。
+- ECR に alphasys-backend:1.0.10（17:07）と alphasys-frontend:1.0.6（17:08）ができた。alphasysdeploy #26 を、staging を alphasys 1.0.6・alphaexapi 1.0.10 にする形に書き換えた（2bce253、worktree で作業し外した。ブランチ名は feature/alphaexapi-1.0.9 のまま）。**マージ（＝ staging への反映）はユーザー**。
+  - マージ後の段取り: staging で確かめる（2026-09 の債務支払 CSV を新規 → 追加で入れ、件数・ハッシュを読む → 全件削除なしで月次取込 → ハッシュの比較、ログの件数・CloudWatch）。staging の DB を読む前に alphasystem に知らせる。
+- alphasys-de から（17:1x）: alphasys の staging → main（#378）が #379 より先にマージされ、本番には alphasys 1.0.5 が自動で出た。今の本番は alphasys 1.0.5・alphaexapi 1.0.8（組み合わせは合っている）。
+  - **alphaexapi 1.0.10 を本番に出すのは、alphasys 1.0.6（本番 PR alphasys #380）と同じ回か、その後**（1.0.5 と 1.0.10 では、月次取込の全件削除が請求書も消すのに画面が伝えないため）。alphaexapi の staging → main の PR を作る前に確かめる。
+- ユーザーが alphasysdeploy #26 をマージした（17:10）。StagingEcsDeployPipeline が動いている。staging の確認は alphaexapi に一本化（alphasystem から）。
+  - 段取り: 入れ替わり（alphasys-frontend:1.0.6・alphasys-backend:1.0.10、COMPLETED、起動ログ）を確かめて alphasystem に知らせる → ユーザーが 2026-09 の債務支払 CSV（順 51 新規・順 52 追加）を入れる → alphaexapi が件数・ハッシュを読む（alphasystem の依頼を「読む前の知らせ」の了承とする）→ 全件削除なしの月次取込 → 比較。
+- staging の入れ替わりを確かめた: StagingEcsDeployPipeline Succeeded、タスク定義 staging-alphasys-unified:106 COMPLETED（running 1/1、17:15）、alphasys-frontend:1.0.6・alphasys-backend:1.0.10。起動ログは backend「Nest application successfully started」（17:12）・frontend「Ready」、17:10 以降のエラー 0 件。alphasystem に知らせた。次: ユーザーが 2026-09 の債務支払 CSV（順 51 新規・52 追加）を入れる。
+- ユーザーが staging に 2026-09 の債務支払 CSV（順 51 新規・52 追加）を入れた（17:20）。書類 ID は 2 回とも引き終わった（30 件・50 件、見つからなかった 0）。
+- 読み取り（READ ONLY、件数・ハッシュだけ、17:21）: 80 件・80 契約・重複 0、申請番号 80・書類 ID 80・備考 0、請求番号 16287〜16366。idsHash d02665b1f87362fb、billNoHash bc8b46903feb26cb、amountsHash 4b03b2b523f461d2（1.0.8 確認時と同じ）。2026-09 の明細 0、staging 全体の孤立した明細 0。ジョブ #83（CSV 新規、OK 30、WARN 0、削除 80）、#84（CSV 追加、OK 50）。消した 80 件は 1.0.8 の API 全件削除で作り直した行で、申請番号・書類 ID・備考・明細が無いため WARN 0 は正しい。alphasystem に返した。
+- 次: ユーザーが 2026-09 の月次取込（全件削除なし）→ alphaexapi が同じものを読み、3 つのハッシュを比べ、ログ（申請 ID・費用計上日の件数）と CloudWatch を確かめる。
+- ユーザーが staging で 2026-09 の月次取込（全件削除なし）を走らせた（17:26）。確認（READ ONLY、件数・ハッシュだけ、17:38）:
+  - 債務支払: idsHash・billNoHash・amountsHash は CSV 取込の後と**すべて同じ**。80 件・申請番号 80・書類 ID 80・備考 0・明細 0。→ CSV と API で結果が同じ（手段で結果を変えない、の確認）。
+  - ジョブ #85（請求書 API、OK 59・WARN 0・削除 0）、#86（債務支払 API、OK 80・WARN 0・削除 0）。ログ: 請求書「24 件取得（備考あり 24、売上計上日が月末でない 0・無い 0、数量が 1 でない 0）、更新 59・削除 0」、債務支払「支払明細 88 件（申請 ID あり 88）、申請 55 件（申請番号あり 55・費用計上日あり 55）、更新 80・削除 0」。
+  - CloudWatch: 17:10 以降 backend・frontend とも ERROR 0・WARN 0。
+  - 請求書側: 前の値が無くハッシュの前後比較はできない。59 行・重複 0、請求番号 15199〜15257（11/4 作成のまま）、請求日 59 行とも 9/30、ドキュメントリンクの節 59 行。今後の比較用: billNoHash 70d3bd1102cd4cd7、amountsHash 45524e6184f15b0a、notesHash ca6567a4e7ae5f14。
+  - staging 全体の孤立した明細 0。alphasystem に返した。
+- 次: 本番は alphaexapi 1.0.10 と alphasys 1.0.6 を一緒に出す。alphaexapi の staging → main の PR を作る前に alphasystem に知らせる（alphasys #380 と同じ回か後）。
+- alphasystem から（17:4x）: staging の確認を合格として記録。本番は alphasys #380（1.0.6）と同じ回に出す。
+- 本番 PR **alphaexapi #317**（staging → main、Draft、1.0.8 → 1.0.10）を作った。本文: #380 と同じ回にマージ（1.0.5＋1.0.10 を作らない）、staging の結果、リリース後の確かめ（CodeBuild・version.json・ECS・CloudWatch、本番は対象ごとにユーザー承認）、戻し方（version.json を alphasys 1.0.5・alphaexapi 1.0.8 の両方に戻す）。**マージはユーザー**。
+- リリースの後: 本番の確かめ → 孤立した明細の片づけ（本番 DB を READ ONLY で件数 → 消す SQL と件数をユーザーに見せて承認 → 消す。本番の読み取り・書き込みの前にユーザーの直接承認）。
+- 本番リリース成功（alphasystem から、alphasyscdk-76 の確認）: prod-alphasys-unified:15（alphasys-frontend:1.0.6・alphasys-backend:1.0.10）、18:07 COMPLETED・running 2、backend ERROR 0。
+- 孤立した明細の片づけ: **ユーザーの直接承認**を得て、本番の DB を READ ONLY で 1 回読んだ（18:20、件数だけ）。本番の alp_bill_detail は 0 行（孤立 0・請求につながる明細も 0）。**消すものが無いので、片づけ（SQL を見せて承認 → 消す）は行わない**。staging も 0 件。残りは外部キー（ON DELETE CASCADE）を後で alphadb で張ることだけ。
+
+## 2026-12-06 本番の deploy:prod の間は main へのマージを勧めない
+
+- alphasystem-cd から（10:1x 頃）: ユーザーが本番の deploy:prod（ALB アクセスログ、タスク定義 :17）を流す。終わるまで（約 10〜15 分、alphasystem から知らせるまで）alphaexapi の main へのマージを勧めない。
+- 了解と返した。いま main 向けに開いている alphaexapi の PR は無い（本番 PR #317 は 12/5 に出し終わり）。
+- 記録の PR #318 はマージ済みだったので、12/6 の記録はこのファイル（新しいブランチ）に書く。
+- alphasystem-cd から（10:3x）: 本番の deploy:prod が終わった（10:34:36 COMPLETED、prod-alphasys-unified:17、frontend 1.0.7・backend 1.0.10）。alphaexapi の main へのマージを勧めるのを再開してよい。
+
+## 2026-12-06 sales-mail コントローラの守り（方式案の了承）
+
+- alphasystem-cd から: alphasys の申し送り 2（/api/get-role）を調べるなかで、sales-mail コントローラにガードが無いと分かった。守りの方式案を作るよう頼まれた（ユーザー承認済み、実装は了承の後）。
+- 方式案: docs/design/2026-12-06-sales-mailコントローラの守り-方式案.md（#323）。
+- ユーザーの了承（このセッションで直接、「推奨どおり」）。alphaexapi 1.0.11 に次を入れる。
+  - sales-mail: クラス全体を GoogleAuthGuard と EmployeeGuard で守り、AdminOnly で ADMIN に限る。
+  - zipcode・bankcode: GoogleAuthGuard と EmployeeGuard（ADMIN に限らない）。
+  - google-drive（読み取り）・create-sheet: EmployeeGuard を足す。
+- alphasys の deleteMailAction には Authorization を足す（alphasys の担当）。alphaexapi 1.0.11 だけを先に出すと、メールの削除が 401 になる。だから、alphasys と同じ回に出す。
+- やらないこと（今回）: member/aws-instance の作り直しは別の方式案にする。使われていない除外ルールの一覧と削除の API は、守るだけにして消さない。
+
+## 2026-12-06 member/aws-instance の持ち主の確認（方式案の了承）
+
+- alphasystem-cd から: member/aws-instance の穴を直す方式案を作るよう頼まれた（ユーザー承認済み、実装は了承の後）。今は、ログインした人なら他人の研修用インスタンスを見たり止めたりできる。
+- ユーザーの要件:
+  - ADMIN は、他人のインスタンスも見る・操作することができる。
+  - USER は、自分のインスタンスだけ。
+  - 本人と権限は、トークンと DB の role で決める。
+  - instanceId がその人のものかを、サーバー側で確かめる。
+- 方式案: docs/design/2026-12-06-member-aws-instanceの持ち主の確認-方式案.md（#324、#323 の上に重ねた）。
+- 調べて分かったこと: alphaexapi のタスクロールの ec2:StartInstances・StopInstances は resources * になっている。研修用でない EC2（踏み台など）も、instanceId さえ分かれば止められた。
+- ユーザーの了承（このセッションで直接、「推奨どおり」）。
+  - member 側: GoogleAuthGuard と EmployeeGuard を通し、本人はトークンのメールアドレスで決める。instanceId は、研修用 VPC の server-* / client-* のものかを確かめる。USER は自分の名前タグのものだけ、ADMIN はだれのものでも扱える。body の email・instanceName は無視する。
+  - admin 側: status・start・stop も研修用 VPC のものに限る。
+  - タスクロールの権限を絞ること: alphasystem からインフラ担当に別に頼む（alphaexapi ではやらない）。
+- 出す時期: alphaexapi 1.0.11（#323）と alphasys 1.0.8 の後の版（alphaexapi 1.0.12）で、alphasys の次の版（/member/skills）と同じ回に出す。alphasys の変更は必須ではない（どの組み合わせでも動かなくならない）。
+- 研修環境のインスタンスを実際に起動・停止して試すことは、ユーザーの承認なしにはやらない。
+
+## 2026-12-06 11/1 以降の研修用インスタンスに自動停止が無いと分かった
+
+- alphasyscdk-5a からタスクロールの権限の洗い出しを確かめるよう頼まれた（alphasystem-cd 経由、ユーザー承認済み）。漏れは無いと返した。補足として、次の 3 点を伝えた。
+  - SES の SendEmail を使っている。
+  - CreateStack のとき、テンプレートの BootstrapVersion のために ssm:GetParameters が要る。
+  - タグの条件で絞るなら、ec2:CreateTags に CreateAction=RunInstances の条件を付ける。
+- 調べるなかで分かったこと:
+  - 11/1 のテンプレート差し替え（6777685）で、AutoShutdownEc2Rule と AutoShutdownEc2 の Lambda を作る部分が消えた。
+  - 落とすという決定は、どの記録にも見当たらない。
+  - 代わりの 5_4_3（alphaexapi の定時起動・停止のスケジューラ）は、まだ実装されていない。
+  - このため、11/1 以降のインスタンスは自動で止まらない。延長申請の承認（extendShutdown）もエラーになる。
+- alphasystem-cd に知らせ、ユーザーに決めてもらうよう頼んだ（docs/PENDING.md）。staging・本番のインスタンスの実際の状態は、まだ読んでいない（読む前にユーザーの承認を取る）。
+- alphasystem-cd から（後で）: 自動停止の件は、ユーザーに選択肢を出して回答待ち。
+  - 選択肢: A 5_4_3 を実装する／B 古いテンプレートの自動停止を戻す／C 両方。
+  - 推奨: まず、動いているインスタンスを読むだけで確かめ、要らないものは止める。直すのは A。
+- 環境を読む確認は、alphasyscdk-5a が一つにまとめて行う（11/1 より前のスタックと、11/1 以降のインスタンスの数・状態）。alphaexapi は環境を読まずに待つ。
+- 5_4_3 のスケジューラが AWS で使う操作は DescribeInstances・StartInstances・StopInstances だけ（新しいルール・Lambda は作らない）と、alphasystem-cd に返した。
+
+## 2026-12-06 自動停止の件は A（5_4_3 のスケジューラを実装する）に決定
+
+- alphasystem-cd から（ユーザーの決定、推奨どおり）:
+  - 直すのは 5_4_3 のスケジューラの実装（10/30 の設計どおり、alphaexapi 1.0.12 の次の版）。設計から変わる点は方式案に書き、実装の前に alphaexapi のセッションでユーザーの了承を取る。延長申請の承認がエラーになる件も、この版で直る形にする。
+  - **B（古いテンプレートの自動停止を戻す）は入れない**。動いているインスタンスを確かめた結果、止め忘れが多くて手で追えないときだけ、改めてユーザーに聞く。
+  - 動いているインスタンスの確かめは alphasyscdk-5a が読む（読む前にユーザーの承認）。要らないものは管理画面から止める。alphaexapi は環境を読まずに待つ。
+  - 出す時期の見込みが決まったら、alphasystem-cd に知らせる。
+- 方式案のブランチは feature/instance-scheduler（#324 の上に重ねる）。
+
+## 2026-12-06 定時起動・停止のスケジューラ（5_4_3）の方式案を了承
+
+- 方式案: docs/design/2026-12-06-定時起動・停止のスケジューラ-方式案.md（#325、#324 の上に重ねた）。
+- ユーザーの了承（このセッションで直接）:
+  - 延長申請の承認は **残す**（推奨どおり）。
+    - `alp_extension_request` に `approved_at` を足す。スケジューラは、承認済みの申請だけで延長する。
+    - 未承認の申請は、定時停止で止まる。
+    - 承認しても申請は消さない。社員が出し直したら、承認し直しにする。
+    - 今日の停止予定時刻より後に承認したものは、翌日に止める。
+    - 11/1 より前のスタックは、承認したときに古いルールの時刻も変える（ルールが無ければ何もしない）。
+  - 初めの設定は推奨どおり。alphaexapi が起動したとき、設定が空なら次の 2 件を入れる。
+    - STOP: 20:00・毎日・server-*/client-* の全部
+    - START: 08:45・月〜金（祝日を除く）・対象は空
+- 出す順番:
+  1. alphadb（approved_at）。alphadb-9a に頼む。
+  2. alphaexapi 1.0.13。
+  3. alphasys（承認のアクションを新しい API に切り替え、申請を消さない。「承認済み」の表示。設定の画面）。
+  - 自動停止は、alphaexapi 1.0.13 だけで効く。延長が効くのは、alphasys が切り替えてから。
+- 実装は alphadb の版が出てから始める。
+
+## 2026-12-06 staging・本番の研修用インスタンスとスタックは 0 件だった
+
+- alphasystem-cd から: alphasyscdk-5a が、ユーザーの承認の後、staging と本番を読むだけで確かめた。両環境とも次のとおり。
+  - 11/1 以降の研修用インスタンスは 0。
+  - 11/1 より前のスタックも 0。
+  - AutoShutdownEc2Rule-* などのルールと Lambda も 0。
+- 止まらずに動いているインスタンスは無く、手で止めるものも無い。
+- このため、5_4_3（#325）の「承認したときに古いルールの時刻も変える」は、今は対象が無い（ルールが無ければ何もしない、の動きになる）。
+- alphasyscdk #204 では、AutoShutdownEc2Rule-* の DescribeRule・PutRule を残す（ルールが無いことを、AccessDenied と区別するため）。
+
+## 2026-12-06 定時起動・停止のスケジューラ（5_4_3）を 1.0.13 で実装した
+
+- alphadb-48 から: 0.5.4（approved_at）を公開した。staging・本番の DB にも適用済み（マイグレーション 20261206150000_extension_request_approved_at）。DB に列が入ってから 1.0.13、の条件は満たしている。
+- ユーザーの承認を得て、CodeArtifact のトークンを取り直した。alphadb を ^0.5.4 に上げ、@holiday-jp/holiday_jp を入れた。
+- 実装（#325、1.0.13）:
+  - スケジューラ: 毎分、アドバイザリロックを取ったタスクだけが動く。
+  - 設定の API: /admin/instance-schedules（ADMIN）。
+  - 延長申請の承認の API: POST /admin/aws-instance/extension-requests/:instanceId/approve（ADMIN）。
+  - 出し直した申請は、承認を外す。
+  - 今の shutdown/:userId/extend は、ルールが無いとき成功を返す。
+- 実装で決めた細部は、方式案の 4-1 に書いた。
+  - 有効・無効は INSTANCE_SCHEDULER_ENABLED で切り替える。無ければ、NODE_ENV が production のときだけ有効。
+  - 承認済みの延長申請は、5 分の枠に限らず止める。
+  - 延長の時刻は HH:mm に限る。
+- typecheck を通し、全テスト 1132 件が通った。研修環境のインスタンスを実際に起動・停止して試すことはしていない。
+- alphadb-48 から（alphasys-7f の確認の依頼）: 却下は、alphasys が行を消すだけ。スケジューラは「却下」と「申請なし」を区別しなくてよい（どちらも延長しない）、と返す。
+
+## 2026-12-06 出す回が決まった（1.0.12・1.0.13 はまとめて、1.0.11 の次の回）
+
+- alphasystem-b5 から（ユーザーの決定）:
+  - 1 回目: alphasys 1.0.8 と alphaexapi 1.0.11（#323）。
+  - 2 回目（1 回目の次）: 次をまとめて出す。
+    - alphaexapi 1.0.12（#324）と 1.0.13（#325）
+    - alphasys の次の版（業務経歴、管理用アクション、/member/aws-instance の 3-5、延長申請の承認の切り替え）
+    - alphasyscdk #204（タスクロールの権限を絞る）
+  - 定時起動・停止の設定の画面（alphasys）は、後の回。
+- **1.0.13 は、alphasys の延長申請の承認の切り替えと同じ回に出す。別々に出さない。**
+- alphaexapi の PR のマージの順番は、#322 → #323 → #324 → #325。
+- alphasys-7f からの質問に答えた: 延長申請の一覧（GET /admin/aws-instance/extensionRequest）は、1.0.13 で各行に approvedAt を返す。alphaexapi の変更は要らない。
+
+## 2026-12-06 本番の PR を作った（alphaexapi 1.0.11、＃326）
+
+- alphasystem-b5 から: ユーザーが staging の画面を確かめ終えた（alphasys 1.0.8・alphaexapi 1.0.11）。staging → main の PR を作る。
+- 確かめたこと: origin/main..origin/staging は #323（1.0.11）と #322（記録）だけ。#324・#325 は入っていない。
+- Draft の PR #326（staging → main）を作った。本文に次を書いた。
+  - alphasys 1.0.8 の staging → main と同じ回に出す（alphaexapi だけ先だと、メールの削除が 401 になる）。
+  - マージの前に、alphasystem から alphasyscdk に知らせる。
+  - マージはユーザー。
+
+## 2026-12-06 Windows の AMI を最新から取る方式案を出した（1.0.14 見込み）
+
+- alphasystem-b5 から: staging で client-yohira-stack が「Not authorized for images: [ami-03615e54111d296c0]」で CREATE_FAILED になった。ユーザーは案 A（AWS が公開している最新の AMI の SSM パラメータから取る）を選んだ。今回の本番の回（alphasys 1.0.10・alphaexapi 1.0.13・alphasyscdk #204）に入れる。
+- 方式案: docs/design/2026-12-06-WindowsのAMIを最新から取る-方式案.md（了承待ち）。
+  - 推奨: Ec2NativeTemplateStack に SSM パラメータ型の AmiWindowsLatestParam を足す。ImageId は「ImageIdParam → Windows なら最新 → Linux は起動テンプレート」の順で決める。テンプレートの元は alphacdk で、alphaexapi はそれを写す。
+  - #204 に、ssm:GetParameters（/aws/service/ami-windows-latest/Windows_Server-2022-Japanese-Full-Base）を足すことが要る。足さないと、Linux の作成も失敗する。
+  - 本番は別アカウントで、11/14 に作った別の起動テンプレート。この修正は両方に効く（本番は読んでいない）。
+- progress の 500: getStackStatus は 2026-03-05 から変わっていない。1.0.6 の例外フィルターの変更は、ログの重さだけ。今回見えたのは、作成に失敗したスタックが OnFailure DELETE で消えたため（見込み）。404 にするかは、別に判断してもらう。
+- マージ済みのローカルブランチ（feature/sales-mail-guard・member-aws-instance-owner・instance-scheduler）を消した。
+
+## 2026-12-06 削除後に画面がエラーになる件を調べた（1.0.12 で入った）
+
+- alphasystem-b5 から: staging（1.0.13）で研修インスタンスを削除すると、インスタンスは消えるのに画面がエラーになる。POST /admin/aws-instance/status が 404「研修用のインスタンスが見つかりません」を返している。
+- 調べた結果:
+  - 1.0.12（#324、9ba37af）で入った。getInstanceStatus の前に assertTrainingInstances を通すようにした。それより前は、DescribeInstances（InstanceIds）の結果をそのまま返し、terminated も返していた。
+  - assertTrainingInstances は vpc-id で絞っている。終了した（terminated）インスタンスには VPC が付かないので、見つからない扱いになる（見込み。staging で確かめる）。
+  - alphasys の削除のポーリング（ControlInstanceContainer.tsx）は、status が terminated になるまで読み続け、success でなければ「ステータス取得失敗」にする。前は terminated を受け取って終わっていた。
+- 直し方の案（了承待ち）: describeTrainingInstances を、instance-id と名前タグで引く形にする。研修用かどうかは、VpcId が CDK_VPC_ID であるか、VpcId が無く terminated（または shutting-down）であるかで決める。status は terminated を返すので、alphasys の変更は要らない。1.0.12 と同じ回の本番に入るので、今回の回で直すのを推奨。
+
+## 2026-12-06 Windows の AMI と削除後の 404 を 1.0.14 で直した（＃327）
+
+- alphasystem-b5 から（ユーザーの了承、21 時台、どちらも推奨どおり）:
+  - ① Windows の AMI: AmiWindowsLatestParam を足し、ImageIdParam が無い Windows はそれを使う。テンプレートの JSON は alphaexapi で直す。alphacdk には alphasystem が申し送り、後から合わせてもらう。
+  - ② 削除の後の 404: describeTrainingInstances で、VpcId が無く terminated・shutting-down のものも研修用とする。
+  - どちらも今回の回の 1.0.14 に入れる。版の上げは最後の PR に入れる（1.0.9 の取り違えを繰り返さない）。
+  - #204 に ssm:GetParameters を足す件は、alphasystem から alphasyscdk に頼む。
+  - staging での確かめは、1.0.14 と #204 の追加が staging に入った後、ユーザーの承認をもらってから行う。Windows を、AMI の指定なし・指定ありで 1 台ずつ作る。作ったものを削除し、画面がエラーにならないかも見る。
+- 実装（#327 の 1 本にまとめ、版も 1.0.14 に上げた）:
+  - cdk.template/Ec2NativeTemplateStack.template.json: AmiWindowsLatestParam を足した。ImageId は HasImageId → IsWindows → NoValue の順。
+  - src/common/training-instance.ts: vpc-id のフィルタをやめ、取れた VpcId で判定する。VpcId が無いときは、terminated・shutting-down に限り研修用とする。
+  - テストを足した（テンプレートの AMI の決め方、VPC の判定 6 通り、admin の status が terminated を返すこと）。typecheck を通し、全テスト 1141 件が通った。
+- #204 に足す ARN は arn:aws:ssm:${region}::parameter/aws/service/ami-windows-latest/Windows_Server-2022-Japanese-Full-Base で合っている（公開パラメータの ARN はアカウント ID が空、AWS の文書で確かめた）。
+
+## 2026-12-06 本番は 12/7 の日中に出すと決まった（alphaexapi 1.0.14、＃328）
+
+- alphasystem-b5 から: staging で今回の回を全部確かめ終わった（21:38〜22 時台、ユーザーが操作）。
+  - Linux の作成・削除が通り、status の 404 は出なかった。
+  - Windows は、AMI の指定なし（最新に解決）・指定ありの両方で作れた。
+  - CloudTrail に AccessDenied は無かった。
+  - 延長申請と承認を確かめた。
+  - 初期パスワードのメールの MessageRejected は、SES の sandbox のためで、設計どおり。
+- **本番は 2026-12-07 の日中に出す（ユーザーの決定）。マージはユーザー。**
+- staging → main の Draft PR #328 を作った。差分は #324・#325・#327 だけ（版は 1.0.11 → 1.0.14）。本文には次を書いた。
+  - alphasys 1.0.10 と、alphasyscdk #204（公開パラメータの ssm:GetParameters を足したもの）と同じ回に出すこと。
+  - マージの前に、alphasystem から alphasyscdk に知らせること。
+
+## 2026-12-06 本番の順番は「アプリが先、ロールが後」に直した（＃328）
+
+- alphasystem-b5 から、#328 の本文の直しを受けた。
+  - 同じ回に出すのは、alphasys 1.0.11（#396 が入った版。1.0.10 ではない）と、alphasyscdk #204・#206。公開パラメータの ssm:GetParameters は #206 に分かれた。
+  - **順番はアプリが先、ロールが後**:
+    1. #328 と、alphasys の staging → main をマージする。
+    2. 本番に反映されたことを確かめる。
+    3. その後に、#204・#206 を diff:prod・deploy:prod で入れる。#204 と #206 は同じ deploy:prod で入れる。
+  - 今の本番のタスクロールは広いので、1.0.14 はそのまま動く。
+  - 「マージの前に alphasyscdk に知らせる」は取り消し。alphasyscdk には、アプリが本番に出た後に alphasystem から知らせる。
+  - 記録の #329 は、いつマージしてもよい。
+- #328 のタイトルと本文を、そのとおりに直した。

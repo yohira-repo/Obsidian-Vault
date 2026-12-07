@@ -1372,3 +1372,800 @@
 - 合図を受けた。2025-07 の売上 50 件の戻しが終わった（alphaexapi の読み取り確認が 10:56 に OK。終了時のダンプ daily/2026-12-03/alphasys-20261203-105630.dump も SUCCESS）。
 - 10:59:31 に、本番の手動クラスタースナップショット prod-alphasys-cutover-complete-1203 の作成を始め、11:02 に available になった（manual、暗号化あり、タグ Purpose=cutover-complete-1203・Retention=manual-delete）。alphasystem に知らせた。
 - 手で消すまで残す。消す日は後でユーザーが決める。
+
+## 2026-12-04 本番の通常リリースを alphasys・alphaexapi の main マージにする（方式案。ユーザーの承認待ち）
+
+- alphasystem（alphasystem-6d）から依頼があった。ユーザーの決定（2026-12-04）:
+  - 範囲は本番だけ。alphasys または alphaexapi で staging → main をマージしたら、本番に出る。staging は今のまま。
+  - main へのマージで、alphasysdeploy（main）の version.json の該当の版を自動で書き換え、今の MainEcsDeployPipeline を動かす。本番に何が出ているかは version.json で分かる状態を保つ。
+  - 切り戻し・過去の版の試しは、今までどおり alphasysdeploy を手で書き換える。
+  - コードは、ユーザーが方式案を承認してから書く。
+- 調べたこと: 本番の *-ecr-build は main の push で動くが、何もしない。MainEcsDeployPipeline は V2・SUPERSEDED。共通の ECR は本番アカウントに DescribeImages を許可している。alphasysdeploy の main には、ブランチの保護をかけられない（無料プラン）。
+- 方式案: [docs/superpowers/specs/2026-12-04-main-merge-release-design.md](../superpowers/specs/2026-12-04-main-merge-release-design.md)
+  - 推奨は、本番の *-ecr-build の buildspec（prod の枝）に、リリースの手順を足す案。alphasysdeploy に書くために、新しくトークンを作る（推奨は fine-grained PAT）。
+  - その push で package.json の version が変わったときだけ、共通の ECR にイメージがあることを確かめてから、該当のキーだけを書き換える。
+  - alphasysdeploy の main と staging は別々の記録として扱い、staging → main の PR はやめる。
+  - 気をつける点: CDK は版を `.env` から取るので、自動リリースの後に `.env` を直さずに deploy:prod を流すと、本番が古い版に戻る。対策（手順に入れる／CDK が version.json を読む）を別に決めてもらう。
+- ユーザーに決めてほしいこと: 書き換える場所、トークンの種類、staging → main の PR をやめるか、リリースの条件、`.env` の対策。
+
+## 2026-12-04 main マージのリリースの方式案をユーザーが承認。進める順序を決めた
+
+- alphasystem 経由で、ユーザーが①〜⑤をすべて推奨どおりに承認した。
+  1. 本番の *-ecr-build を流用し、buildspec.yml の DEPLOY_ENV=prod の枝にリリースの手順を足す。
+  2. fine-grained PAT（alphasysdeploy だけ、Contents: write、期限 1 年）を本番の Secrets Manager に置く。
+  3. alphasysdeploy の staging → main の PR はやめ、main と staging を別々の記録にする。
+  4. その push で version が変わったときだけリリースする（分からないときはしない、下げたら失敗）。
+  5. `.env` の対策は (b) CDK が version.json を読むように直す。最初の自動リリースより前に済ませる。
+- 条件: 試しは本番を動かさない形で行う。deploy:prod と最初の本番リリースは、その時点でユーザーの承認を取る。ユーザーの作業（PAT の作成と登録）の手順は alphasystem に送る。
+- **進める順序（alphasystem に知らせた）:**
+  1. alphasyscdk PR-A: CDK が版を alphasysdeploy の version.json から読む（staging は staging、本番は main）。diff でタスク定義が変わらないことを確かめる。
+  2. alphasysdeploy PR-B: リリースの処理を `scripts/release-prod.sh` として alphasysdeploy に置き、README を書き直す。
+  3. alphasyscdk PR-C: 本番の ecr-build に環境変数（RELEASE_ENABLED=false など）とロールの権限を足す → deploy:prod 1 回目（承認）。
+  4. alphasys・alphaexapi の buildspec.yml に、スクリプトを呼ぶ数行を足す。それぞれのセッション（alphasys-de・alphaexapi-95）に PR を頼み、中身はこちらで書いて渡す。
+  5. ユーザーが PAT を作り、登録する。
+  6. 試し: start-build で RELEASE_ENABLED=true・DEPLOY_BRANCH=release-test に上書きして動かし、6 つの場合を確かめる。
+  7. alphasyscdk PR-D: RELEASE_ENABLED=true と手順書 5-1 → deploy:prod 2 回目（承認）。最初の本番リリースにはユーザーが立ち会う。
+
+## 2026-12-04 PR-A: CDK がイメージの版を alphasysdeploy の version.json から読む
+
+- alphasystem からの訂正: 今日のリリースで、alphasysdeploy の version.json は staging・main とも alphasys 1.0.4・alphaexapi 1.0.6。本番は prod-alphasys-unified:9、staging は :101 で同じ版が動いている。
+  - **`.env` は 1.0.0 のまま。PR-A が入るまで deploy:prod を流さない**（流すと本番が 1.0.0 に戻る）。
+- 実装（ブランチ feature/cdk-version-from-deploy-repo、Draft PR #184）:
+  - `lib/image-versions.ts`: 手元の alphasysdeploy の clone（既定 `../alphasysdeploy`、`DEPLOY_REPO_DIR` で変更可）を fetch し、`origin/<staging|main>:version.json` を読む。fetch できない・キーが無いときは例外にする（古い値で deploy しない）。
+  - `bin/app.ts`: 必須の環境変数から FRONTEND/BACKEND_PACKAGE_VERSION を外し、version.json の値で上書きする。`.env` に違う値が残っていれば警告を出す。
+  - テスト `test/image-versions.test.ts` を足した（全体の 41 件が通過）。`.env.example`・README・手順書を直した。
+- diff の結果:
+  - `diff:prod`: ProductionStack のタスク定義だけ。イメージのタグが 1.0.0 → 1.0.4（frontend）・1.0.6（backend）。
+  - `diff:staging`: StagingStack のタスク定義だけ。同じく 1.0.0 → 1.0.4・1.0.6。SharedStack・StagingRelayAccessStack・StagingWafStack は差分なし。
+  - この差分は、CloudFormation が持っているタスク定義（最後に CDK で作ったもの、:5 など）が 1.0.0 のままだから出る。パイプラインは、サービスが使っているタスク定義を写して版だけ替えた新しいリビジョン（本番 :9 など）を作るが、CloudFormation はそれを知らない。PR-A の後に deploy すると、CloudFormation が新しいリビジョンを version.json の版（今動いている版と同じ）で作り、タスクが入れ替わる（イメージは同じ）。
+  - **注意:** `diff:prod` は alphasystem に知らせずに流した。alphasystem から指摘を受け、以後は本番の読み取り（diff:prod・describe・start-build）も、事前に知らせてユーザーの承認を取る。
+
+## 2026-12-04 PR-B（alphasysdeploy）・PR-C（alphasyscdk）
+
+- PR-B: alphasysdeploy のブランチ feature/release-prod-script に `scripts/release-prod.sh` と README を置いた（push 済み）。**PR はまだ作らない**（base を main にする例外の可否を、alphasystem がユーザーに確認中）。
+  - 手元で、スタブの aws とローカルの bare リポジトリを使って試した。docs だけ・前のコミットなし・版が同じ・版を上げた・すでに同じ版・版を下げた・イメージ無し・version.json の方が新しい・DRY_RUN・同時の書き込み（後の方が拒否 → 取り直して両方のキーが残る）。すべて期待どおり。
+- PR-C: Draft PR #185（base staging、ブランチ feature/prod-release-codebuild）。
+  - 本番の frontend・backend の ecr-build に、RELEASE_ENABLED（false）・VERSION_KEY・DEPLOY_REPO・DEPLOY_BRANCH・ECR_REGISTRY_ID を入れた。DEPLOY_TOKEN は SECRETS_MANAGER 型で `/alpha/prod/alphasyscdk/DEPLOY_REPO_TOKEN`。共通の ECR への `ecr:DescribeImages` も付けた。有効化は `cdk.json` の `prod.releaseEnabled`（既定 false）。
+  - テスト `test/ecr-codebuild.test.ts` を足した。全体の 40 件が通過。diff:prod は流していない。
+  - **順序の変更:** SECRETS_MANAGER 型の環境変数は、シークレットが無いとビルドが始まらない。**PAT の登録（手順 5）を、PR-C の deploy:prod（手順 3）より前にする。** alphasystem に知らせた。
+  - 気づいたこと: `lib/` に古いコンパイル済みの .js があると、jest がそちらを読む（cdk は `--prefer-ts-exts` なので影響なし）。テストの前に `npm run build` する。
+
+## 2026-12-04 PR-B の base は main（alphasysdeploy だけの例外）・運用の 3 つの場面
+
+- alphasystem 経由: ユーザーが alphasyscdk #184・#185・#186（staging → main）をマージした。deploy:prod は、PAT の登録の後にユーザーの承認を取ってから。
+- **ユーザー承認: PR-B の base は「alphasysdeploy だけ例外にして main」。** README は staging にも同じものを入れる。
+  - Draft PR: alphasysdeploy #21（base main。スクリプトと README）、#22（base staging。README だけ）。
+- ユーザーが整理した運用の場面（README と手順書は、この 3 つで書く）:
+  1. 通常: alphasys・alphaexapi を staging にマージ → 確かめたい版を手で alphasysdeploy の staging に書いて push（またはマージ）→ staging の ECS が入れ替わる → 確かめが済んだら alphasys・alphaexapi の staging → main をマージ → ビルドが alphasysdeploy の main に版を push → 本番の ECS が入れ替わる。
+  2. 本番の切り戻し: alphasysdeploy の main の version.json を直前の版に書き換えて push → 本番の ECS が入れ替わる。
+  3. staging でのトラブルの再現: alphasysdeploy の staging の version.json を指定の版に書き換えて push → staging の ECS が入れ替わる。
+- ユーザーの要望: 切り戻しのときに「直前のリリースの版」が分かるようにしたい。alphasyscdk から次の案を返した（ユーザーの判断待ち）。
+  - 案 1（推奨）: README に、コミットの中身から version.json の移り変わりを出すコマンドを書く（#21・#22 に入れた）。手での push や PR のマージでも追える。
+  - 案 2（案 1 に足す）: 自動の書き換えの件名を `release(prod): alphaexapi 1.0.5 → 1.0.6 (alphaexapi@abc1234)` にする。手での切り戻しは `rollback(prod): … 1.0.6 → 1.0.5（理由）` を決まりにする。了解が出たら #21 に入れる。
+  - 案 3（勧めない）: version.json に previous のキーを足す。パイプライン（jq で 2 つのキーだけ）と CDK（2 つのキーだけ）には影響しないが、手での書き換えの手間と誤り、切り戻しの後に意味がぶれる、1 世代しか残らない。
+- 手順書（docs/構築・メンテナンス手順.md 5-1）は、3 つの場面で書いて PR-D に入れる。
+
+## 2026-12-04 直前の版の残し方は「案 1 と 2」に決定
+
+- **ユーザーの判断（alphasystem 経由）: 案 1 と 2。** 案 3（previous のキー）は入れない。
+  - 自動リリースの件名: `release(prod): <キー> <前の版> → <新しい版> (<キー>@<コミット>)`
+  - 手での切り戻しの件名（README の決まり）: `rollback(prod): <キー> <今の版> → <戻す版>（理由）`。staging は今までどおり `chore: <キー> を <版> にする（理由）`。
+- alphasysdeploy #21（スクリプトと README）、#22（README）に入れた。手元の試しは 13 件、すべて期待どおり（同時の書き込み、1.0.9 → 1.0.10 の比べ方も含む）。alphasystem に知らせた。ユーザーにマージを頼む。
+
+## 2026-12-04 パイプラインはどのファイルの push でも動く（トリガーの絞り込みの案）
+
+- alphasystem の指摘を、コードで確かめた（本番は読んでいない）。`lib/constructs/code-pipeline.ts` の Pipeline（V2）に triggers が無く、ソースのアクションも triggerOnPush が既定（true）。そのため、alphasysdeploy のブランチへのどの push でもパイプラインが動く。
+  - #21（main）をマージすると本番、#22（staging）をマージすると staging のタスクが 1 回入れ替わる（版は同じ）。
+- 案（ユーザーの判断待ち）: PR-E として、staging・本番とも、トリガーを `branchesIncludes: [対象のブランチ]`・`filePathsIncludes: ["version.json"]` に絞る。使い捨ての synth で、CloudFormation に Triggers が出ることを確かめた。自動リリース・手での切り戻し・start-pipeline-execution は影響を受けない。
+- 入れる時期の案: PR-E のマージ → PAT の登録 → deploy:prod（PR-C と PR-E を一度に。承認）→ #21 のマージ。staging は PR-E → deploy:staging（承認）→ #22。
+  - deploy:prod と deploy:staging では、PR-A の差分（タスク定義の版 1.0.0 → 1.0.4 / 1.0.6。イメージは同じ）で、タスクがどちらにしても 1 回入れ替わる。
+
+## 2026-12-04 PR-E（パイプラインを version.json の変更だけで動かす）を承認・Draft 作成
+
+- **ユーザー承認（alphasystem 経由）:「推奨どおりでお願いします」。** PR-E を作る。
+- Draft PR #189（base staging、ブランチ feature/pipeline-trigger-version-json）。`code-pipeline.ts` に triggers（`branchesIncludes: [対象のブランチ]`、`filePathsIncludes: ["version.json"]`）を足した。テスト `test/code-pipeline.test.ts` を足し、全体の 48 件が通過。
+- **進める順序（承認済み）:**
+  - 本番: #189 のマージ → PAT の登録（ユーザー）→ deploy:prod（PR-C #185 と PR-E が一緒に入る）→ alphasysdeploy #21 のマージ。
+  - staging: #189 のマージ → deploy:staging → alphasysdeploy #22 のマージ。
+- deploy:prod・deploy:staging・diff:prod・describe-secret は、本番の読み取りも含めて、流す前に alphasystem を通してユーザーの承認を取る。
+
+## 2026-12-04 PR-E（＃189）マージ・次の段取り
+
+- ユーザーが #189 をマージした（16:11 JST）。PR-E の変更は origin/staging と origin/main の両方に入っている。#188（記録）もマージ済み。
+- 次の段取り（alphasystem に承認を依頼済み。どれも流す前に承認を取る）:
+  - staging（PAT を待たずに進められる）: diff:staging → deploy:staging → alphasysdeploy #22 のマージ → StagingEcsDeployPipeline が動かないことを get-pipeline-state で確かめる。
+  - 本番: PAT の登録（ユーザー）→ describe-secret（存在だけ）と diff:prod → deploy:prod → alphasysdeploy #21 のマージ → MainEcsDeployPipeline が動かないことを確かめる。
+  - deploy:staging・deploy:prod では、PR-A の差分（タスク定義の版。イメージは同じ）でタスクが 1 回入れ替わる。
+
+## 2026-12-04 staging: diff:staging・deploy:staging（PR-A・PR-E を反映）
+
+- **ユーザー承認（alphasystem 経由）:「推奨どおりでお願いします」。** diff:staging が見込みどおり（Triggers と PR-A のタスク定義の版だけ）なら、そのまま deploy:staging に進んでよい。見込みと違えば流さずに返す。本番（describe-secret・diff:prod・deploy:prod）はまだ承認されていない。
+- diff:staging（staging @ 85b53f8）: 差分は StagingStack だけ。タスク定義（replace。frontend 1.0.0 → 1.0.4、backend 1.0.0 → 1.0.6）と、StagingPipeline の Triggers（staging・version.json）。ほかの 3 つは差分なし。見込みどおり。
+- deploy:staging: 16:15:12 開始、16:18:55 終了。4 つとも ✅。
+  - タスク定義 staging-alphasys-unified:101 → :102。イメージは alphasys-frontend:1.0.4（sha256:70943e6c…）、alphasys-backend:1.0.6（sha256:8a46ffdf…）。ECR のタグのダイジェストと一致し、入れ替わる前と同じイメージ。
+  - 16:20:55 に deployment completed・steady state。desired 1 / running 1。
+  - StagingEcsDeployPipeline の triggers に絞り込みが入ったことを確かめた。最後の実行は 13:33（WebhookV2）のまま。
+- 次: ユーザーが alphasysdeploy #22 をマージ → StagingEcsDeployPipeline が動かないこと（最後の実行が 13:33 のまま）を確かめる。
+
+## 2026-12-04 staging: alphasysdeploy ＃22 のマージでパイプラインが動かないことを確かめた
+
+- ユーザーが alphasysdeploy #22 をマージした（16:59:33 JST、45a9db8）。
+- 17:01:06 に確かめた。StagingEcsDeployPipeline の最後の実行は 13:33:39（WebhookV2、d657bc3）のままで、45a9db8 での実行は無い。サービスのタスク定義は staging-alphasys-unified:102 のまま（running 1、デプロイ 1 つ）。
+- README だけの push ではパイプラインが動かないことを、staging で確かめた。alphasystem に返した。
+- 本番（describe-secret・diff:prod・deploy:prod）はまだ承認されていない。PAT の登録と承認を待つ。
+
+## 2026-12-04 本番: PAT の登録・describe-secret・diff:prod
+
+- ユーザーが PAT を本番の Secrets Manager に `/alpha/prod/alphasyscdk/DEPLOY_REPO_TOKEN`（プレーンテキスト）で登録した。**PAT の期限は 2027-12-05**（対象は alphasysdeploy だけ、権限は Contents: Read and write。ユーザーと alphasystem が画面で確かめた）。
+- **ユーザー承認（alphasystem 経由）:「推奨どおりでお願いします」。** describe-secret（存在・名前・作成日時だけ。get-secret-value は使わない）と diff:prod を流す。**deploy:prod はまだ承認されていない。**
+- describe-secret: 作成 2026-12-04 17:25:39 JST、AWSCURRENT が 1 つ、KMS は既定のキー。ARN の末尾は `-DsomTh`。
+- diff:prod（main @ ceb55fb）: ProductionStack の差分は見込みの 3 つだけ。
+  1. MainPipeline の Triggers（main・version.json）
+  2. タスク定義（replace）: alphasys-frontend 1.0.0 → 1.0.4、alphasys-backend 1.0.0 → 1.0.6
+  3. Frontend・Backend の ecr-build: 環境変数（RELEASE_ENABLED=false ほか）と DEPLOY_TOKEN（SECRETS_MANAGER）、ロールに secretsmanager:GetSecretValue（`DEPLOY_REPO_TOKEN-??????`）と ecr:DescribeImages。
+- 次: deploy:prod の承認（alphasystem 経由）→ deploy:prod → ロールアウト・ダイジェスト・triggers を確かめる → alphasysdeploy #21 のマージ → MainEcsDeployPipeline が動かないことを確かめる。
+
+## 2026-12-04 本番: deploy:prod の承認を受けたが、流す前に止めた（＃21 はマージ済みだった）
+
+- **ユーザー承認（alphasystem 経由）:「推奨どおりでお願いします」。** deploy:prod を流す。途中の失敗や見込みと違うことがあれば、止めて返す。#21 はまだ触らない。
+- deploy の前の確認で、見込みと違うことが見つかった。
+  - alphasysdeploy #21 は 16:59:52 JST にマージ済みだった（c88ae2b。#22 の 19 秒後）。
+  - 本番のパイプラインには、まだトリガーの絞り込みが無い（PR-E は deploy:prod で入る）。そのため MainEcsDeployPipeline が 16:59:56 に動き、タスク定義が prod-alphasys-unified:9 → :10 になった。:10 の登録は 17:00:37。イメージは 1.0.4 / 1.0.6 のままで、版は変わっていない。サービスは desired 2 / running 2 で落ち着いている。
+- deploy:prod は流さずに止め、alphasystem に返した。
+  - diff:prod には影響しない（CloudFormation のテンプレートとの比較）。
+  - deploy:prod では、:11 の見込みで、もう 1 回入れ替わる（版は同じ）。
+  - 段取りから「#21 のマージ」と「#21 で本番のパイプラインが動かないことを確かめる」が無くなる。代わりに、deploy 後に triggers が入ったことを確かめる。
+- ユーザーの判断待ち: このまま deploy:prod を流してよいか。
+
+## 2026-12-04 本番: deploy:prod（PR-A・PR-C・PR-E を反映）
+
+- **ユーザーが改めて承認（alphasystem 経由）:「推奨どおりでお願いします」。** #21 がもうマージされていて、本番が :10 になっていることも伝えたうえでの承認。#21 は段取りから外す。
+  - alphasystem 経由の承認だけでは、このセッションの権限の判定で deploy:prod が止められた。そのため、このセッションでユーザーに直接確認し、「流してよい（推奨）」の答えをもらってから流した。
+- deploy:prod（main @ ceb55fb）: 18:10:39 開始、18:16:37 終了、ProductionStack ✅。
+  - 更新: CodeBuild のプロジェクト 2 つ、IAM のポリシー 2 つ、タスク定義、サービス、パイプライン。
+- タスク定義は prod-alphasys-unified:10 → :11。18:17:02 に deployment completed と steady state。desired 2 / running 2。
+- ダイジェストは、2 つのタスクとも ECR のタグと一致した。frontend 1.0.4 は sha256:70943e6c…、backend 1.0.6 は sha256:8a46ffdf…。staging の :102 と同じイメージ。
+- MainEcsDeployPipeline の triggers（main・version.json）が入った。最後の実行は 16:59:56（c88ae2b）のまま。
+- ログ（18:12 以降）:
+  - backend は、2 つのタスクとも「Nest application successfully started」。ERROR・WARN などは 0 件。
+  - frontend は、2 つのタスクとも「Next.js ✓ Ready」。エラーは 0 件。
+- 残り: buildspec の追加（alphasys-de・alphaexapi-95 に依頼）→ start-build での試し（事前に承認）→ PR-D と deploy:prod 2 回目 → 最初の本番リリース（ユーザーが立ち会う）。
+
+## 2026-12-04 buildspec の追加分の下書き（alphasys・alphaexapi）
+
+- alphasystem から依頼: buildspec の追加分の文面を下書きする。PR はまだ作らない。ユーザーの了解が出てから、alphasys-de と alphaexapi-95 に PR を頼む。
+- 下書き（両方のリポジトリで同じ中身）を alphasystem に送った。
+  - 場所: post_build の最後。今ある行は変えない。
+  - 呼ぶ条件: DEPLOY_ENV=prod、RELEASE_ENABLED=true、CODEBUILD_BUILD_SUCCEEDING=1 の 3 つ。staging では「release: skip」の 1 行だけ。
+  - 取り方: DEPLOY_TOKEN の Authorization ヘッダーで、alphasysdeploy を git clone --depth=1（既定は main。RELEASE_SCRIPT_REF で変えられる）。使ったスクリプトのコミットをログに出す。
+  - 失敗したとき: ビルドが FAILED になる。本番の ECS はそのまま動き、リリースされないだけ。
+- わかったこと:
+  - CodeBuild の失敗の通知は無い。今は、マージした人がビルドの結果を見る。通知は、PENDING の「本番のアラーム」と一緒に検討する。
+  - 「ビルドを再試行」では前のコミットが渡らないので、やり直しにならない。やり直しは、start-build で PREV_COMMIT を上書きするか、version.json を手で書き換える。どちらも手順書 5-1（PR-D）に書く。
+- 手元の bash で分岐を試した: staging・本番の無効・ビルドの失敗の後は skip（0）、alphasysdeploy を取れないときは失敗（1）。
+
+## 2026-12-04 buildspec の追加の承認・PR-D の下書き・start-build での試しの計画
+
+- **ユーザー承認（alphasystem 経由）:「推奨どおりでお願いします」。** buildspec の追加分を、下書きの文面のまま、alphasys-de と alphaexapi-95 に Draft PR（base staging）で頼んだ（alphasystem から）。
+- **段取り（alphasystem から）:**
+  - start-build での試しは、両方の PR が main に入ってから。試しの前に、手順と上書きする環境変数をまとめて返し、ユーザーの承認を取る。
+  - PR-D と手順書 5-1 の下書きは先に進めてよい。PR を作るのは承認の後。
+- PR-D の下書き（ブランチ feature/prod-release-enable を push 済み、PR なし）:
+  - cdk.json の prod.releaseEnabled を true にする。
+  - 手順書 5-1 を書き直す。5-1-1 通常、5-1-2 切り戻し、5-1-3 staging での再現、5-1-4 失敗したとき、5-1-5 止める・戻す、5-1-6 PAT の更新、5-1-7 ECR のタグ。
+  - テスト 48 件が通過。
+- start-build での試しの計画を alphasystem に送った（承認待ち）:
+  - 書き込み先は alphasysdeploy の release-test ブランチ（パイプラインは main だけで動くので、本番の ECS は動かない）。
+  - 0（読むだけ）buildspec の PR が main に入ったときのログに skip が出る。
+  - 1 DRY_RUN、2 版を上げた、3 すでに同じ版、4 版が同じ、5 イメージが無い、6 同時の書き込み、7 version.json の方が新しい。最後に release-test を消す。
+  - 1 回ごとに、MainEcsDeployPipeline の最後の実行と、本番のサービスのリビジョンが変わらないことを確かめる。
+  - start-build では試せないもの: docs だけ（CODEBUILD_WEBHOOK_PREV_COMMIT は上書きできない）、版を下げた（古いコミットには buildspec の追加が無い）。どちらも手元の試しで確かめ済み。docs だけは、PR-D の後の最初の docs のマージで確かめる。
+
+## 2026-12-04 clone の深さ・本番の ecr-build の artifacts の確認、PR-D の Draft PR
+
+- alphasystem からの確認の依頼（ユーザーに見せる前に）: (1) ecr-build の clone の深さと、浅い clone で前のコミットが読めるか、(2) 本番の ecr-build は imagedefinitions を書かないが、ビルドが FAILED になっていないか。
+- (1) clone の深さ: 本番も staging も完全な clone。
+  - テンプレートに GitCloneDepth の指定が無い。staging の batch-get-projects でも None。
+  - staging の 12/4 14:02（backend）と 14:03（frontend）のログに「Docs-only push detected:」が出ていて、前のコミットで git diff できている。
+  - 手元の 13 件は完全な clone での試しで、浅い clone は確かめていない。試しの 1（DRY_RUN）で、前のコミットの package.json が読めることを確かめる。
+- (2) artifacts: 本番も staging も NO_ARTIFACTS。staging の直近 12 回は SUCCEEDED（UPLOAD_ARTIFACTS も SUCCEEDED）。ただし staging はファイルを書くので答えにならない。本番の直近のビルドの結果を読む必要があり、承認を依頼した。FAILED なら、PR-D とは別に buildspec の対策を出す。
+- **ユーザーの決まり（alphasystem から再確認）: ブランチを作ったら Draft PR も作る。** PR-D の Draft PR #192（base staging）を作った。本文に「⚠️ 試しが済むまでマージしない」と書いた。
+
+## 2026-12-04 本番の ecr-build の結果を読んだ（artifacts は問題なし）
+
+- **ユーザーの直接の指示:「本番の ecr-build の結果を読んでください」**（本番の読み取りの承認）。
+- 本番の frontend と backend の ecr-build: gitCloneDepth は None（完全な clone）、artifacts は NO_ARTIFACTS。
+- 直近 12 回（11/26〜12/4）のビルドは、すべて SUCCEEDED。UPLOAD_ARTIFACTS も SUCCEEDED。
+- 12/4 12:53 のビルド（backend 6cd8c29、frontend ea7f489）のログ:
+  - skip build・skip push の後に POST_BUILD と UPLOAD_ARTIFACTS が SUCCEEDED。imagedefinitions が無くても失敗にならない。
+  - 「Non-doc files changed」が出ていて、本番のビルドの中でも前のコミットで git diff できている。
+- ついでに見つかったこと（前からある）: 本番の pre_build で、毎回 CodeArtifact の GetAuthorizationToken が AccessDenied になる。原因は `--domain-owner $AWS_ACCOUNT_ID`（本番のアカウントになる）。害は無いが、失敗の調べのときに取り違えるおそれがある。
+  - (a) 手順書 5-1-4 に「無視してよい」と書く（推奨）、または (b) 別の PR で本番では流さないようにする。ユーザーの判断待ち。
+
+## 2026-12-04 CodeArtifact のエラーの扱いと、start-build での試しの計画を決定
+
+- **ユーザーの決定（alphasystem 経由）:**
+  1. CodeArtifact の AccessDenied: 手順書 5-1-4 に「本番ではいつも出る。無視してよい」と書く（PR-D #192 に足した）。buildspec を「DEPLOY_ENV != prod のときだけ」流すように直す PR は**後回し**（PENDING には alphasystem が載せる）。
+  2. start-build での試しの計画は承認。
+- **段取り:** alphasys #370 と alphaexapi #304 が main に入ったら、次の順に進める。
+  1. SRC と LOW を決め、流す前に alphasystem に知らせる（返事は待たない）。
+  2. 試しの 0 を確かめる（本番のログに「release: skip」が出ている）。
+  3. 試しの 1〜7 を流す。
+  4. 後片付け（release-test を消す）まで済んだら、結果をまとめて返す。
+- 止めるとき: 1（DRY_RUN）で前のコミットを読めなかったら止める。見込みと違う結果が出ても止めて返す。
+- #370・#304 は OPEN（base staging）。buildspec の追加行は下書きと同じ。package.json の version は上げていないので、SRC は alphasys 1.0.4・alphaexapi 1.0.6、LOW は alphaexapi 6cd8c29（1.0.5）・alphasys ac59bf8（1.0.0）の見込み。
+- start-build は本番の CodeBuild を動かすので、権限の判定で止められたら、このセッションでユーザーに直接確認してから流す。
+
+## 2026-12-04 本番: start-build での試し（0〜7）・後片付け
+
+- alphasys #370 と alphaexapi #304 が staging と main に入った（19:09 JST）。main は alphasys d97e71f、alphaexapi 7ab528c。
+- SRC と LOW（流す前に alphasystem に知らせた）:
+  - alphaexapi: SRC 7ab528c（1.0.6）、LOW 6cd8c29（1.0.5）
+  - alphasys: SRC d97e71f（1.0.4）、LOW ac59bf8（1.0.0）
+- release-test は alphasysdeploy の main から作った（{"alphasys":"1.0.0","alphaexapi":"1.0.5"}）。
+- 結果（19:09〜19:18。すべて見込みどおりで、止める条件には当たらなかった）:
+  0. main のマージのビルド 2 つ: 「release: skip (… RELEASE_ENABLED=false SUCCEEDING=1)」で SUCCEEDED。
+  1. DRY_RUN: 前のコミットの package.json を読めた（1.0.5 → 1.0.6）。push はしない。
+  2. 版を上げた: release-test に `release(prod): alphaexapi 1.0.5 → 1.0.6 (alphaexapi@7ab528c)` を push。作者は prod-release (CodeBuild)。
+  3. すでに同じ版、4. 版が同じ: 何もせず SUCCEEDED。
+  5. イメージが無い（IMAGE_REPO_NAME を上書き）: FAILED。AWS のエラーは AccessDenied（権限を本物のリポジトリだけに付けているため）。
+  6. 同時の書き込み: 両方のキーが残った。push の間に約 2.5 秒の差があり、取り直しは起きなかった（取り直しは手元で確かめ済み）。
+  7. version.json の方が新しい: FAILED。書き込まない。
+- 毎回、MainEcsDeployPipeline の最後の実行（16:59:56）と、本番のサービス（:11、running 2）が変わらないことを確かめた。
+- 後片付け: release-test を消した（19:18）。alphasysdeploy の main（c88ae2b、1.0.4 / 1.0.6）は触っていない。
+- start-build は、今回は権限の判定で止められなかった。
+- 次: PR-D #192 のマージ（ユーザー）→ diff:prod・deploy:prod 2 回目（承認）→ 最初の本番リリース（ユーザーが立ち会う）。
+
+## 2026-12-04 本番: PR-D のマージ・deploy:prod 2 回目（自動リリースを有効にした）
+
+- ユーザーが #192（PR-D）をマージした（19:20 JST）。staging にも main にも releaseEnabled=true が入った。
+- **ユーザーの承認（このセッションで直接）:「見込みどおりなら deploy:prod まで」。** diff:prod が見込みどおりなら、続けて deploy:prod を流す。違えば止める。
+- diff:prod（main @ 82637fb）: 本番の frontend と backend の ecr-build の RELEASE_ENABLED が false → true になるだけ。タスク定義に差分は無い。
+- deploy:prod: 19:24:43 開始、19:25:58 終了、ProductionStack ✅。更新は CodeBuild のプロジェクト 2 つだけ。
+- 確かめたこと（19:26）:
+  - 2 つのプロジェクトとも RELEASE_ENABLED=true、DEPLOY_BRANCH=main、DEPLOY_TOKEN は SECRETS_MANAGER。
+  - 本番のサービスは :11、running 2 のまま。MainEcsDeployPipeline の最後の実行は 16:59:56 のまま。
+- **ここから、alphasys・alphaexapi の staging → main のマージで版が上がっていれば、すぐに本番に出る。**
+  - 最初の本番リリースにはユーザーが立ち会う。マージの時期は、ユーザーと alphasystem が決めて、事前に知らせてもらう。
+  - リリースのときは、ecr-build のログ、alphasysdeploy の main、パイプライン、ロールアウト、ログを続けて見る。
+  - 最初の docs だけのマージのときに、docs だけの判定が効くことを確かめる。
+
+## 2026-12-04 本番: 最初の docs だけのマージで、docs だけの判定が効くことを確かめた
+
+- 19:33 JST、docs だけの main のマージが入った。alphasys #374（6048732、conversations/2026-12-04.md だけ）、alphaexapi #307（355bbc9、docs/conversations/2026-12-04.md だけ）。
+- 本番の ecr-build（RELEASE_ENABLED=true になってから最初のビルド。webhook から）は、どちらも SUCCEEDED。
+  - ログは「Docs-only push detected」→「[release-prod] docs だけの push なので、リリースしない」。
+  - POST_BUILD と UPLOAD_ARTIFACTS も SUCCEEDED。
+- alphasys の conversations/ は docs/ の下ではないが、buildspec の判定（`\.md$` か `^docs?/`）の「.md で終わる」に当たり、docs として扱われた。.md 以外が入れば docs だけではなくなるが、版が変わらなければ「版が変わっていない」で何もしない。
+- alphasysdeploy の main は c88ae2b のまま。MainEcsDeployPipeline の最後の実行は 16:59:56 のまま。本番のサービスは :11（running 2）のまま。
+- 残りは、最初の本番リリース（ユーザーが立ち会う）だけ。
+
+## 2026-12-04 PENDING の見直し（回答待ちの更新のしかたを決めた）
+
+- **ユーザーの指摘（alphasystem 経由）:「回答待ちの更新が弱い。直接答えていなくても、もう要らない行があるはず」。**
+- **決まり（PENDING の冒頭に足した。alphasystem と同じ）:**
+  - 直接の答えが無くても、ほかの決定や作業で要らなくなった行は消す。出来事があるたびに全部の行を見直す。
+  - 決まった後回しや先の日付の予定は、「予定・後回し」に `- `（チェックボックスなし）で書く。パネルの件数には入らない。
+- 消した行:
+  - 手動スナップショットを消す日。prod-alphasys-before-restore-1203 は 12/4 13:37 に消した（ユーザーの「本日バックアップ取れていますので、手動スナップショットは不要」による。NotFound を確認済み）。prod-alphasys-cutover-complete-1203 は、手で消すまで残すと決まっている。
+  - main マージのリリース。alphasystem の PENDING の「最初の本番の自動リリース」にまとめる。
+- 「予定・後回し」に移した行:
+  - PAT の更新（2027-11-05 ごろ）
+  - Lambda の Node.js 22（着手の時期と目標は決まっていて、次はこちらが方式案を出す）
+- 回答待ちに残した行（中身を今に合わせた）:
+  - 本番のタスク数（今も running 2。2 のままか 1 に戻すか。推奨は 2 のまま）
+  - アラーム（自動リリースの失敗の通知も一緒に考える）
+  - staging 専用のサービスアカウント（カットオーバーは済んだ。ユーザーが作るのを待つ）
+
+## 2026-12-05 本番の最初の自動リリース（alphaexapi 1.0.6 → 1.0.8）の見張りを準備した
+
+- alphasystem（alphasystem-6d）からの予告（14 時ごろ）:
+  - alphaexapi-95 が alphaexapi の staging → main の PR を作る。1.0.7 と 1.0.8 を 1 回で入れ、1.0.6 → 1.0.8 にする。
+  - これが本番の最初の自動リリースになる。
+  - マージの時刻はユーザーが決め、マージの前に alphasystem に知らせる。知らせを受けたら、alphasystem から見張りの開始を頼んでくる。
+  - 今は準備だけで、本番は何も読まない。
+- 段取り（12/4 に決めた順番）:
+  1. ここで「見張りを始めて」を受けたら、本番を読む前に、このセッションでユーザーに直接承認を取る。peer の中継は承認にしない。
+  2. prod-alphasys-backend-ecr-build の最新ビルドを見る。release の行に「1.0.6 → 1.0.8」と push が出るか。
+  3. alphasysdeploy の main の version.json に `release(prod): alphaexapi 1.0.6 → 1.0.8 (alphaexapi@<sha7>)` が入るか。
+  4. MainEcsDeployPipeline に新しい実行が出て、Succeeded になるか。基準は 12/4 16:59:56 の 53a24bc5…。
+  5. ECS の prod-alphasys-unified-service が :11 から :12 に変わるか。rolloutState が COMPLETED になり、running が 2 になるか。
+  6. タスク定義のロググループで、直近の ERROR を探す。
+- 確認用のスクリプトは、セッションの作業用フォルダの watch-release.sh。読むだけで、本番を変えない。
+- マージで version が上がらないときは、release が already / unchanged でスキップする。そのときは 3 以降は動かない。それが正しい結果。
+- PENDING は変えない。このリリースの件は alphasystem の PENDING にまとめてある。
+
+## 2026-12-05 本番の最初の自動リリース（alphaexapi 1.0.6 → 1.0.8）が成功した
+
+- ユーザーが alphaexapi #312（staging → main）をマージした（14:24:36、f37d21d）。見張りの開始は alphasystem が知らせてきた。
+- 本番を読む前に、このセッションでユーザーに直接承認を取った（「見張ってよい」）。読むだけにした。
+- 結果:
+  1. prod-alphasys-backend-ecr-build（1701336c…）: 14:24:38 に始まり、SUCCEEDED。
+     - release-prod.sh（alphasysdeploy@c88ae2b）が「1.0.6 → 1.0.8」を判定し、ECR の alphasys-backend:1.0.8 を確認して、1 回目で push した。
+     - CodeArtifact の AccessDenied はいつものノイズ（手順書 5-1-4）。
+  2. alphasysdeploy main: 1bb730f（14:25:10、作者 prod-release (CodeBuild)）`release(prod): alphaexapi 1.0.6 → 1.0.8 (alphaexapi@f37d21d)`。
+  3. MainEcsDeployPipeline: f1de8594…（14:25:16、WebhookV2）が Succeeded。
+  4. ECS: prod-alphasys-unified:11 → :12。14:30:51 に COMPLETED と steady state。running は 2/2。イメージは frontend 1.0.4（そのまま）と backend 1.0.8。
+  5. ログ: 直近 20 分の backend と frontend に ERROR は 0 件。14:30 のメール取り込みは正常（失敗 0 件）。Next.js は Ready。
+- main へのマージから本番に出るまで、人の手なしで約 6 分。結果は alphasystem に返した。
+- 見張りのスクリプトの 5 は、ロググループの無いコンテナ（None）で filter-log-events が 1 回エラーになった。結果には響いていない（ロググループを指定して読み直した）。
+- PENDING: alphasyscdk の行は変えない。「最初の自動リリース」の行は alphasystem の PENDING にあるので、消してよいと alphasystem に伝えた。
+
+## 2026-12-05 alphasys 1.0.4 → 1.0.5 の本番の自動リリースを確かめた
+
+- alphasys #378（staging → main）が 17:05:13 にマージされた。確かめる依頼は alphasystem から来た。
+- 本番を読む前に、このセッションでユーザーに直接承認を取った（「読んでよい」）。17:42 ごろ、読むだけにした。
+- 結果:
+  1. prod-alphasys-frontend-ecr-build（7f247bb6…）: 17:05:16 に始まり、SUCCEEDED。
+     - release-prod.sh（alphasysdeploy@1bb730f）が「1.0.4 → 1.0.5（e4d8b97）」を判定し、ECR の alphasys-frontend:1.0.5 を確認して、1 回目で push した。
+  2. alphasysdeploy main: 21376f0（17:05:59、作者 prod-release (CodeBuild)）`release(prod): alphasys 1.0.4 → 1.0.5 (alphasys@e4d8b97)`。
+  3. MainEcsDeployPipeline: 2f27b574…（17:06:06、WebhookV2）が Succeeded。
+  4. ECS: :12 → :13。17:11:33 に COMPLETED と steady state。running は 2/2。イメージは frontend 1.0.5 と backend 1.0.8。
+  5. ログ: 17:05 以降の backend と frontend に ERROR は 0 件。Next.js の Ready が 2 タスクとも出た。
+- マージから COMPLETED まで約 6 分。結果は alphasystem に返した。
+- PENDING: alphasyscdk の行は変えない。
+
+## 2026-12-05 2 本続けた本番の自動リリース（alphasys 1.0.6・alphaexapi 1.0.10）を確かめた
+
+- alphasys #380（1.0.5 → 1.0.6）は 17:55:44 に、alphaexapi #317（1.0.8 → 1.0.10）は 17:56:00 にマージされた。見張りの依頼は alphasystem から来た。
+- 本番を読む前に、このセッションでユーザーに直接承認を取った（「見張ってよい」）。18:11 から読むだけにした。
+- 結果:
+  1. frontend の ecr-build（c611871a…）: 1.0.5 → 1.0.6 を判定し、1 回目で push した（b3d9080、17:56:18）。
+  2. backend の ecr-build（cfa45291…）: b3d9080 の後に clone し、1.0.8 → 1.0.10 を判定して、1 回目で push した（bddfbb4、17:56:35）。
+     - 2 本の push は 17 秒離れていたので、競合も再試行も無かった。
+  3. MainEcsDeployPipeline は 2 回動き、どちらも Succeeded。
+     - a834240e…（17:56:23）が :14 を作った（frontend 1.0.6 と backend 1.0.8）。
+     - 166208c6…（17:56:41）が :15 を作った（frontend 1.0.6 と backend 1.0.10）。
+  4. ECS: 最終は :15。18:07:03 に COMPLETED。running は 2/2。デプロイが 2 回続いたので、マージから COMPLETED まで約 11 分（1 本のときは約 6 分）。
+  5. ログ:
+     - backend は ERROR 0 件。
+     - frontend は 18:09 に `The Server Reference ID did not match the expected format. Received "x"` が 2 件出た。
+     - これは 11/21 からほぼ毎日出ているもので、外から `Next-Action: x` の付いた要求が来たときのものと見ている。リリースのせいではないと判断した。
+     - 切り分けるかどうかは alphasys 側に任せた。
+- 結果は alphasystem に返した。PENDING: alphasyscdk の行は変えない。
+
+## 2026-12-06 本番の WAF（Count）と日次レポートの PR を作った（ユーザー了承）
+
+- 経緯:
+  - 11/24 に段取りを決めた（2026-11-24.md「WAF の本番反映の段取りを確定」）。11/26 にカットオーバーの後まで延期し、日付を決め直していなかった。
+  - 今の本番には WAF も日次レポートも無い。
+- 12/6、ユーザーが alphasystem の推奨どおりで了承した（alphasystem-cd から依頼）。段取りは、11/24 の段取りを今の日付に置き直したもの:
+  1. 本番の PR を作る（base は staging、Draft。マージはユーザー）。中身:
+     - ProductionWafStack（mode は Count。WAF のログは 90 日）
+     - 本番の日次レポート（件名「本番」）
+     - npm の deploy:waf:prod・diff:waf:prod
+     - 本番の ALB アクセスログ 90 日
+  2. 来週の平日の日中に、ユーザーが deploy:waf:prod で WAF を入れる（ECS には触れない）。日はユーザーが決める。
+  3. 差分とタスク定義のイメージの版を確かめてから、deploy:prod で ALB アクセスログを入れる。
+     - 版は、11/16 のような巻き戻りが無いこと。今の本番は frontend 1.0.6・backend 1.0.10。
+  4. 本番で Count を 1 週間 → staging → 本番の順に Block に切り替える。
+- 前提: ユーザーが本番の Webhook を /alpha/prod/alphasyscdk/WAF_REPORT_WEBHOOK_URL に登録する（staging と同じ URL でよい）。
+  - 日次レポートの Lambda は Webhook を実行時に読む。登録が無くてもデプロイは通るが、翌朝 7:00 の通知が失敗する。
+  - 登録済みかどうかを本番で確かめるときは、読む前にユーザーに直接承認を取る。
+- 実装（feature/prod-waf、Draft PR #199）:
+  - bin/app.ts: ProductionWafStack を足した（envLabel「本番」、prod-alphasys-alb、count、レート 2000、ログ THREE_MONTHS）。業務パスは WAF_BUSINESS_PATHS にまとめ、staging と共通にした。
+  - lib/prod-stack.ts: ALB に accessLogRetentionDays: 90。
+  - package.json: deploy:waf:prod・diff:waf:prod。
+  - ALB は Name タグで探す（fromLookup）。最初に -c environment=prod で synth するとき（diff:waf:prod）に、本番の ALB の情報が cdk.context.json に書かれる。それをコミットする。
+- staging の Count（11/24 0:00〜12/6）の WAF ログ（検知だけを残す設定）で、業務パスへの検知を見た:
+  - Google ログインの戻り（/api/auth/callback/google）、MF 連携の戻りは、検知 0 件。
+  - /common/mf-csv の POST が SizeRestrictions_BODY に 31 件当たった。11/24 の方式で予想していたもの。Block の前に ruleActionOverrides に入れる。
+  - ほかの業務パスは 0 件。
+  - 検知の大半は IpReputation（37,882 件。CN の 2 つの IP が 33,331 件）と、スキャナー（UA 無し・zgrab・取引所 API のパス）。業務の操作ではない。
+  - 注意: WAF ログは検知した要求だけを残す。ログインが何回あったかは、このログからは分からない。
+- 段取り 3 の推奨は、段取り 2 と同じ日。
+  - deploy:waf:prod の後に、同じ場で diff:prod → deploy:prod まで進める。
+  - 理由 1: 差分は ALB の属性と S3 バケットだけの見込み。
+  - 理由 2: イメージの版は PR-A から alphasysdeploy の main の version.json で決まる。今の本番と同じなので、11/16 のような巻き戻りは起きない。
+  - 理由 3: 本番を触る日を 1 日にまとめられる。
+
+## 2026-12-06 本番の WAF の Webhook をユーザーが登録した
+
+- ユーザーが `/alpha/prod/alphasyscdk/WAF_REPORT_WEBHOOK_URL` を SecureString で登録した（Version 1）。
+  - こちらが示したスクリプトのうち、URL を貼り付ける方（`Read-Host -AsSecureString`）を使った。staging から写す方は使っていない。
+  - 値は記録しない。
+- 形の確認（長さが 150 前後、chat.googleapis.com の Webhook の形）はまだ流していない。
+  - 最初の日次レポート（deploy:waf:prod の翌朝 7:00）が Chat に届けば、確かめられる。
+- これで、本番の WAF を入れる前の条件（Webhook の登録）は満たした。
+
+## 2026-12-06 ＃199 のマージと、手順書の WAF の節の書き直し（ユーザー指示）
+
+- ユーザーが PR #199（本番の WAF・Count と日次レポート、本番の ALB アクセスログ 90 日）をマージした。マージしただけでは本番は変わらない。
+- ユーザーの指示「手順書も直してください」により、構築・メンテナンス手順.md の 5-2-3 を書き直した（feature/waf-prod-manual）:
+  - 冒頭: 「本番はまだコードに無い」を消し、ProductionWafStack、deploy:waf:prod、本番の ALB アクセスログは deploy:prod で入ること、業務パスが staging と共通であることを書いた。
+  - Webhook の登録: staging の値を本番へ写すスクリプトを足した。本番は 12/6 に登録済み（Version 1）と書いた。Webhook は実行時に読むことも書いた。
+  - 「本番に入れる」を新しく作った。順番は diff:waf:prod → deploy:waf:prod → diff:prod → deploy:prod。確かめることと、Count 1 週間の後に Block に切り替えることも書いた。
+  - staging の Count の結果: 業務パスへの検知は mf-csv の SizeRestrictions_BODY だけ。
+  - 戻し方: 本番の場合を足した。
+- 本番を入れる日はまだ決まっていない（PENDING の回答待ちに残す）。
+
+## 2026-12-06 本番の WAF と ALB アクセスログを今日（12/6 日曜）入れる段取りを確定（ユーザー承認）
+
+- ユーザー承認（alphasystem-cd 経由）:「推奨どおりでお願いします」。本番の WAF を今日入れ、ALB アクセスログの deploy:prod も同じ日に進める。
+- 段取り:
+  1. ユーザーが #199 をマージ（済み）。
+  2. diff:waf:prod。最初の synth で本番の ALB の情報が cdk.context.json に書かれるので、それは別にコミットする。
+  3. deploy:waf:prod（ECS に触れない）。
+  4. diff:prod。差分が ALB の属性と S3 バケットだけで、タスク定義のイメージが frontend 1.0.6・backend 1.0.10 のままであることを確かめる。
+     - 想定外の差分（特にタスク定義・ECS）があれば、5 に進まずに止め、alphasystem とユーザーに知らせる。
+  5. deploy:prod。
+  6. 翌朝（12/7）7:00 に、本番の日次レポートが Chat に届くことを確かめる。
+- デプロイはユーザーが流す。本番を読む・流す前に、このセッションでユーザーに直接承認を取る（peer の連絡は承認の代わりにならない）。
+- 各段の結果（時刻・スタック・差分の要点）を alphasystem に返す。
+
+## 2026-12-06 本番の WAF: diff:waf:prod の結果（段取り 2）
+
+- 本番の alphasys 1.0.7（#386）の自動リリースが、同じ日に入った。
+  - alphasystem の連絡: 1.0.7 の入れ替えが走っている間は deploy:prod を流さない。diff:prod の期待値は frontend 1.0.7・backend 1.0.10。
+  - 入れ替わりは 09:57:51 に終わった（:16、alphasys-fd が確認）。
+- その後、このセッションでユーザーに直接承認を取り（「流してよい」）、diff:waf:prod を流した（10:03:19〜10:04:02）。
+- 差分は ProductionWafStack の新しいリソース（[+]）だけ。変わるもの・消えるものは無い。新しいリソース:
+  - WebACL、ALB との関連付け、ロググループ、LoggingConfiguration
+  - 日次レポートの Lambda、そのロググループ、ロールとポリシー
+  - Scheduler、そのロール
+  - SSM の GetParameter は /alpha/prod/alphasyscdk/WAF_REPORT_WEBHOOK_URL だけ
+- synth が読んだ版は frontend 1.0.7・backend 1.0.10。
+- cdk.context.json: 本番の ALB（prod-alphasys-alb/a3ca3dbf6187f79e）と VPC・SG の検索結果が書かれた。別のコミットにした（#201）。
+- 次は段取り 3、deploy:waf:prod（ユーザーが流す）。
+
+## 2026-12-06 本番の WAF: deploy:waf:prod の結果と、diff:prod のタスク定義の差分（ユーザー判断: そのまま進める）
+
+- 段取り 3: ユーザーが deploy:waf:prod を流した。ユーザーに直接承認を取ってから読んで確かめた（10:08）。
+  - ProductionWafStack は CREATE_COMPLETE（10:05:59）。
+  - WebACL prod-alphasys-waf が prod-alphasys-alb に付いた。
+  - ロググループ aws-waf-logs-prod-alphasys（90 日）ができた。
+  - Lambda prod-alphasys-waf-daily-report は Active。スケジュールは ENABLED。
+  - ECS は :16 のまま（running 2）。
+- 段取り 4: diff:prod（10:08〜10:09、同じ承認で流した）。
+  - 見込みどおりのもの: S3 の AccessLogBucket とポリシー（新しい）、ALB の属性 access_logs.*。
+  - 見込みと違ったもの: ECS/UnifiedTaskDefinition が replace になる。イメージが frontend 1.0.4 → 1.0.7、backend 1.0.6 → 1.0.10。
+- 原因:
+  - CloudFormation が持つタスク定義は、12/4 の deploy:prod で作った :11（1.0.4・1.0.6）のまま。
+  - 12/5 からの自動リリースで、パイプラインが CloudFormation の外で :12〜:16 を作った。
+  - CDK は alphasysdeploy main の version.json（1.0.7・1.0.10）を読むので、その差が出る。
+- deploy:prod を流すと:
+  - :17 を作る。中身は 1.0.7・1.0.10 で、動いている :16 と同じ。版は巻き戻らない。
+  - タスクが 1 回入れ替わる（最小 100%・最大 200% のローリング）。
+- 段取りどおり 5 の手前で止め、alphasystem とユーザーに知らせた。ユーザーの判断:「そのまま進める」。ユーザーが deploy:prod を流す。
+- 自動リリースの後に deploy:prod を流すと、この差分は毎回出る（版が動いている版と同じなら、出てよい差分）。手順書の 1-3-B-1 と 5-2-3 に書き足すことを提案する。
+- 段取り 5 の間（約 10〜15 分）は、alphasys・alphaexapi の main へのマージを控える。各セッションへの連絡は alphasystem に頼んだ。終わったら、:17 の版・running 2・ログの ERROR・ALB アクセスログを確かめる。
+
+## 2026-12-06 本番の deploy:prod（段取り 5）が本番に届いていなかった
+
+- ユーザーから「deploy:prod 終わりました」と聞き、直接承認を取ってから本番を読んだ（10:12）。
+- 結果: ProductionStack に変化は無かった。
+  - 最後の更新は 12/4 19:25 のまま。今日のスタックイベントも変更セットも無い。
+  - ALB の access_logs.s3.enabled は false のまま。S3 バケットもできていない。
+  - ECS は :16（1.0.7・1.0.10）、running 2/2 のまま。10:10 以降、ERROR は 0 件。
+  - このフォルダの cdk.out は 10:08（こちらの diff）のまま。
+- 本番は何も変わっていない（WAF だけ入っている）。
+- ユーザーに、流した画面の出力を見せてもらうか、このフォルダで流し直してもらうよう頼んだ。alphasystem に知らせ、段取り 5 が終わるまで main へのマージを控えてもらうことも伝えた。
+- 原因（見込み）: ユーザーから「deploy:waf:prod ではなく deploy:prod を流す必要があるのか」と聞かれた。段取り 5 で deploy:waf:prod をもう一度流した可能性が高い（WAF は入った後なので、何も変わらずに終わる）。
+  - こちらの伝え方: WAF は ProductionWafStack（deploy:waf:prod、済み）、ALB アクセスログは ProductionStack（deploy:prod、まだ）で、コマンドが別だと説明した。
+  - 改めて、このフォルダで npm run deploy:prod を流してもらうよう頼んだ。
+  - 学び: 本番で 2 つのコマンドを続けて流してもらうときは、段ごとに「どのコマンドで、どのスタックか」を 1 行で添える。
+
+## 2026-12-06 本番の deploy:prod（段取り 5）が終わった。本番の WAF と ALB アクセスログが入った
+
+- ユーザーが、このフォルダで deploy:prod を流し直した。直接承認を取ってから読んで確かめた（10:38）。
+- 結果:
+  - ProductionStack は UPDATE_COMPLETE（10:29:40）。
+  - ECS: :16 → :17（frontend 1.0.7・backend 1.0.10。版は変わっていない）。10:34:36 に COMPLETED と steady state。running 2/2。
+  - ALB: access_logs.s3.enabled は true。バケット productionstack-albaccesslogbucket049f3881-…（SSE-S3、90 日で削除）。prefix は alb。
+    - 10:30:04 に ELBAccessLogTestFile が届いた。本物のログは 5 分ごとに届く。
+  - WAF は prod-alphasys-alb に付いたまま。
+  - アプリのログ（10:25 以降）: ERROR は 0 件。Next.js Ready が 2 回、Nest started が 2 回。
+- これで CloudFormation のタスク定義が :17（1.0.7・1.0.10）になり、本番で動いている版と揃った。
+- 残り: 段取り 6。12/7 7:00 に、本番の日次レポート（[本番] WAF 日次レポート）が Chat に届くことを確かめる。その後、本番で Count を 1 週間（12/6〜12/13 ごろ）運用し、Block の PR へ進む。
+
+## 2026-12-06 手順書に「自動リリースの後の diff:prod に出てよい差分」とコマンドの確かめ方を書いた（ユーザー承認）
+
+- ユーザーが推奨どおりで承認した（alphasystem-cd 経由）。手順書に、自動リリースの後の deploy:prod でタスク定義が作り直される差分は出てよい、と書き足す。
+- 書いたこと（構築・メンテナンス手順.md）:
+  - 1-3-B-1（version.json の注意の後）。
+    - 自動リリースの後の diff:prod には、ECS/UnifiedTaskDefinition の replace が出る。
+    - 出てよいとき: + の側のイメージが alphasysdeploy main の version.json と同じで、本番で動いている版とも同じ。12/6 の :11 → :17 を例にした。
+    - 止めるとき: + の側のイメージが version.json や本番で動いている版と違う（特に古い版に戻る）。
+    - イメージ以外のタスク定義の差分は、その PR で意図したものだけ。
+    - 自動リリースの入れ替えが走っている間は、deploy:prod を流さない。
+  - 5-2-3「本番に入れる」。
+    - diff:prod の見方を、上の内容に合わせて直した。
+    - 注意を足した: 流したコマンドとスタック名を確かめる。12/6 に deploy:waf:prod をもう一度流して、ALB アクセスログが入らなかった件を書いた。出力の ✅ のスタック名と、ProductionStack の LastUpdatedTime で確かめる。
+- PENDING の回答待ちから、この行を消した。
+
+## 2026-12-06 frontend のログに残っている社員の個人情報（「user=」の行）の保持期間と量を確かめた
+
+- 依頼: alphasystem-cd。ユーザーの決定で、alphasyscdk と alphasystem に任された。
+  - 背景（alphasys-fd の調べ）: alphasys の /api/get-role が、ログインのたびに alp_users の行を丸ごと「user=」の行で出していた。alphasys 1.0.8（#390）で止める。
+- staging と本番を読む前に、このセッションでユーザーに直接承認を取った（「両方読んでよい」）。
+  - 読むだけにした。件数は Logs Insights の集計（count・min・max）で数え、中身は画面に出していない。
+  - ここにも中身は書かない。
+- 結果（11 時ごろ）:
+  - 保持期間: 両方とも 30 日。
+    - CDK の定義は lib/constructs/ecs.ts の FrontendLogGroup（RetentionDays.ONE_MONTH、RemovalPolicy.DESTROY）。
+    - 名前は lib/staging-stack.ts と lib/prod-stack.ts の frontendLogGroupName で渡している。
+  - staging-alphasys-frontend:
+    - 大きさは約 68KB。
+    - 「user=」で始まる行は 11 件。最初は 11/06 19:12、最後は 12/06 11:25（JST）。8 つのストリームに入っている。
+  - prod-alphasys-frontend:
+    - 大きさは約 56KB。
+    - 「user=」で始まる行は 7 件。最初は 11/16 09:09、最後は 12/05 22:20（JST）。5 つのストリームに入っている。
+  - ほかに流れる先: サブスクリプションフィルタ、S3 へのエクスポート、配信元（delivery sources）は、両方の環境とも 0。
+    - WAF のログは cookie・authorization を伏せており、本文は残さない。今日入れた ALB アクセスログも本文を残さない。
+  - 30 日より前の行は、もう自動で消えている。今の保持のままなら、本番の最後の行は 2027-01-04 ごろに消える。
+- 案は alphasystem に返した（ユーザーが決める）。
+
+## 2026-12-06 frontend のログの「user=」の行は、30 日の自動削除を待つ（案 B）
+
+- ユーザーが案 B に決めた（alphasystem-cd から連絡。記録: alphasystem の docs/conversations/2026-12-06.md「ログに残った社員の個人情報は、30 日の自動削除を待つ」）。
+- やらないこと: ストリームを消す作業も、保持期間の変更もしない。alphasyscdk での作業は無い。
+- ログの中身はここにも書かない。
+- PENDING の回答待ちから、この行を消した。
+
+## 2026-12-06 ECS タスクロールの権限を絞る方式案を書いた（了承待ち）
+
+- 依頼: alphasystem-cd（ユーザー承認済み）。実装は、方式案をユーザーが了承した後に行う。
+- 入れる回: alphaexapi 1.0.12（#324）と、alphasys の次の版（業務経歴）と同じ回。deploy:prod は、自動リリースの入れ替えと重ならないとき。
+- 方式案: docs/superpowers/specs/2026-12-06-ecs-task-role-least-privilege-design.md（Draft PR #204。了承までマージしない）
+  - アプリが直接呼ぶ操作は、EC2 の Describe・Start・Stop、CFN の Create・Describe・DeleteStack、events の DescribeRule・PutRule、SES だけ。alphaexapi-9f と突き合わせ、漏れは無かった。
+  - CreateStack に RoleARN が無いので、テンプレートの中身はタスクロールの権限で作られる。今のテンプレート（11/1 以降）は EC2 だけを作る。
+    - IAM・Lambda・events の権限が要るのは、11/1 より前のスタックを消すときだけ。
+  - 案:
+    - EC2 の変更系は、タグ ManagedBy（alphacmc / alphasys）と研修用 VPC で絞る。CreateTags は、作るときだけにする。
+    - CFN は server-*-stack / client-*-stack に絞る。
+    - IAM・Lambda は、古いスタックの削除に要る名前の範囲の削除系だけにする。
+    - CreateRole・PutRolePolicy・AttachRolePolicy・Lambda の Create・Update・Invoke は外す。
+    - Describe 系は条件を付けられないので、`*` のまま。
+- 実装の前に読みたいもの（承認が要る）: staging と本番に、11/1 より前のスタック・ルール・関数が残っているか（名前と日付だけ）。
+- 別件（alphaexapi-9f が見つけ、alphasystem-cd に知らせた）:
+  - 11/1 のテンプレートの差し替えで、自動起動・停止のルールと Lambda が作られなくなった。意図したという記録は無い。
+  - 新しいインスタンスは今、自動では止まらない。
+
+## 2026-12-06 ECS タスクロールの方式案を了承、staging・本番を読んで実装した
+
+- ユーザーが、このセッションで方式案を了承した（「了承する」）。
+- 読む承認も、このセッションでユーザーから直接もらった。
+  - 古いスタック・ルール・関数（「両方読んでよい」）
+  - 研修用インスタンスの数・状態・作成日（「両方読んでよい」。alphasystem-cd の依頼で同じ回に足した）
+  - どちらも読むだけで、数と日付だけを集計した。名前・タグの値は記録しない。
+- 結果（staging / 本番）:
+  - server-*/client-*-stack: 0 / 0。staging に削除済みが 4（10/22・10/28 に作り、10/28〜11/02 に削除）。
+  - AutoShutdownEc2Rule-*・AutoStartEc2Rule-*: 0 / 0。ルールは全体でも 0。
+  - Lambda AutoStartEc2-*・AutoShutdownEc2-*、IAM Role Ec2ScheduleLambdaRole-*: 0 / 0。
+  - 研修用インスタンス（研修用 VPC、server-*/client-*）: 0 / 0。止まらずに動いているものは無い。
+  - 研修用 VPC のほかのインスタンスは、NAT 2 台（running）だけ。ManagedBy タグは無い。
+  - 結果は alphasystem-cd に返した。
+- 決まったこと（alphasystem-cd から。ユーザーの決定）:
+  - 自動停止は A（alphaexapi の 5_4_3、1.0.13 #325）で直す。B（古いテンプレートの自動停止を戻す）は入れない。
+  - このため、#204 は IAM・Lambda・events の作成系を外したままにする。B の場合に足す権限は、方式案に注記だけを残した。
+  - 5_4_3 が使う操作（EC2 の Describe・Start・Stop、AutoShutdownEc2Rule-* の DescribeRule・PutRule）は、この案に収まる。
+- 実装（#204、18d57fb）:
+  - EC2 の起動・停止・削除は、タグ ManagedBy（alphacmc / alphasys）で絞る。
+  - 作成は、研修用 VPC と作るときのタグで絞る。CreateTags は作成と同時のときだけ。
+  - PassRole は、研修用ロールを EC2 に渡すときだけ。
+  - CFN は server-*/client-*-stack、SSM は cdk-bootstrap の version だけ。
+  - events は AutoShutdownEc2Rule-* の DescribeRule・PutRule だけを残す。
+  - IAM の作成・付与と削除、Lambda、events の作成・削除系は外す（古いスタックが残っていないため）。
+  - alphasys は AWS SDK を使っていないので、同じタスクロールでも影響しない。
+  - 確かめ: staging・本番の synth、既存のテスト 48 件が通った。
+- これからの段取り:
+  - staging へは、alphaexapi 1.0.12（#324）と同じ回に deploy:staging する。
+  - その後、研修インスタンスの作成（Linux・Windows）・起動・停止・削除を試し、CloudTrail で AccessDenied を見る。研修インスタンスを動かすのは、ユーザーの承認の後。
+  - 本番は、alphasys の次の版（業務経歴）と同じ回に diff:prod → deploy:prod（ユーザーが流す）。自動リリースの入れ替えと重ならないときにする。
+  - #204 は、staging で確かめ終わるまでマージしない。
+
+## 2026-12-06 ＃204 を入れる回の順番が決まった
+
+- alphasystem-b5 から（alphasystem の調整セッションは、再起動で alphasystem-cd から alphasystem-b5 になった。今後の連絡はこちら）。
+- 順番:
+  1. alphasys 1.0.8（#390）と alphaexapi 1.0.11（#323）を、同じ回に出す。
+  2. その後に、alphaexapi 1.0.12（#324）・alphasys の次の版（業務経歴）・#204 を、同じ回に出す。
+- 2 の時期はまだ決まっていない。決まったら alphasystem-b5 が知らせる。
+
+## 2026-12-06 ＃204 は alphaexapi 1.0.12・1.0.13 と同じ回に出す
+
+- ユーザーが決めた（alphasystem-b5 から）。
+- alphasys 1.0.8・alphaexapi 1.0.11 の次の 1 回に、次をまとめて出す:
+  - alphaexapi 1.0.12（#324）
+  - alphaexapi 1.0.13（5_4_3 の定時停止、#325）
+  - alphasys の次の版（業務経歴）
+  - #204
+- #204 の deploy:staging は、この回の staging と同じときにする。
+- 本番の deploy:prod も同じ回にする。ユーザーが流す。自動リリースの入れ替えと重ならないときにする。
+- 時期はまだ決まっていない。決まったら alphasystem-b5 が知らせる。
+- staging で確かめるときは、1.0.13 の定時停止と延長が AutoShutdownEc2Rule-* の権限で動くかも見る。
+
+## 2026-12-06 本番に alphasys 1.0.8・alphaexapi 1.0.11 を出す間は deploy:prod を流さない
+
+- alphasystem-b5 から: これから staging→main の PR で、本番に alphasys 1.0.8・alphaexapi 1.0.11 を出す（マージはユーザー）。
+- マージから ECS の入れ替えが終わるまで（およそ 10 分）、本番の deploy:prod は流さない。
+- alphasyscdk から本番で進めているインフラ作業・予定は無い、と返した。
+  - #204 は 1.0.12・1.0.13 の回まで出さない。
+  - 本番で予定しているのは、12/7 7:00 の WAF 日次レポートを確かめること（読むだけ。承認の後）だけ。
+- 本番の入れ替えの見張りは、alphasystem がユーザーの承認を得てやる（重複を避けるため）。alphasyscdk は見張らない。終わったら alphasystem-b5 が知らせる。
+- 17:22 に本番の入れ替えが終わった（alphasystem-b5 から）。prod-alphasys-unified:19、alphasys-frontend:1.0.8・alphasys-backend:1.0.11、2/2。
+  - 作業が重なる心配はなくなった。#204 は、引き続き次の回まで出さない。
+  - 次の deploy:prod（#204 の回）の diff:prod には、タスク定義の作り直し（replace）が出る。CFN にあるのは 10:29 の :17 で、動いているのはそれより新しいため。
+    - 手順書 1-3-B-1 のとおり、"+" の版が version.json と同じなら流してよい。
+
+## 2026-12-06 ＃204 の deploy:staging を誰がどの順で流すかの案を返した（ユーザーの承認はまだ）
+
+- alphasystem-b5 から聞かれた。次の回の staging の準備として、alphasys 1.0.10・alphaexapi 1.0.13 の alphasysdeploy の staging PR を作る。
+- 返した案:
+  - 流すのは alphasyscdk のこのセッション。流す直前に、このセッションでユーザーから直接承認をもらう。
+  - 順番:
+    1. version.json の staging PR のマージと、staging の自動リリースの入れ替えが終わるのを待つ。先に流すと古い版で上書きしてしまうため。
+    2. diff:staging（承認）。見込みは、ECSTaskRole のポリシーとタスク定義の作り直し。
+    3. deploy:staging（承認）。#204 のブランチから、マージせずに流す（12/1 の #174 と同じやり方）。
+    4. 研修インスタンスの作成（Linux・Windows）・起動・停止・削除と、1.0.13 の定時停止・延長を試し、CloudTrail で AccessDenied を見る。研修インスタンスを動かすのは承認の後。
+    5. ユーザーが #204 をマージ → 同じ回に diff:prod → deploy:prod（ユーザー）。
+  - 3 から 5 の間は、ほかのブランチから deploy:staging を流さない（タスクロールが元に戻るため）。
+
+## 2026-12-06 ＃204 を staging に入れた（diff:staging・deploy:staging）
+
+- alphasystem-b5 から: 19:27 に staging-alphasys-unified:109（alphasys-frontend:1.0.10、alphasys-backend:1.0.13）のロールアウトが COMPLETED。#204 の diff:staging から始めてほしい。
+- diff:staging（19:29〜19:30）:
+  - ユーザーの直接の承認の後に流した（「流してよい」）。
+  - #204 のブランチは origin/staging から遅れていないことを先に確かめた。
+  - 差分は StagingStack だけ。SharedStack・StagingRelayAccessStack・StagingWafStack は差分なし。
+  - 差分 1: ECSTaskRole のポリシー（方式案どおり）。
+  - 差分 2: タスク定義の作り直し（replace）。変わるのはイメージの版だけ（1.0.4/1.0.6 → 1.0.10/1.0.13）で、version.json と今動いている版に同じ。
+- deploy:staging（19:30:52〜19:35:25）:
+  - ユーザーの直接の承認の後に、#204 のブランチから流した（「流してよい」）。
+  - StagingStack は UPDATE_COMPLETE（198 秒）。ほかの 3 つは no changes。
+  - ECS は 19:36:30 に :110（frontend:1.0.10、backend:1.0.13）へのロールアウトが COMPLETED（1/1）。
+  - 外からの確かめ: /api/health 200、/login 200、ログインなしの POST /api/get-role は 401。
+- この後の段取り:
+  - 研修インスタンスでの確かめ（作成・起動・停止・削除、CloudTrail の AccessDenied）は、alphasystem が担当を決めて知らせる。
+  - #204 は、それが終わるまでマージしない。
+- 研修インスタンスでの確かめの担当が決まった（alphasystem-b5 から）:
+  - 画面での作成・起動・停止・削除はユーザー。インスタンスの操作は、ユーザーの承認待ち。
+  - backend のログと CloudTrail を読むのは alphasystem（読むだけ）。
+  - 20:00 の 5_4_3 の自動停止も同じ確かめに入れる案を、alphasystem が出している。
+  - alphasyscdk は、タグの件以外の AccessDenied が出たときに相談を受ける。
+  - 終わったら alphasystem-b5 が知らせる。
+
+## 2026-12-06 ＃204 の staging の確かめが通り、Windows の AMI の SSM 権限を足した（＃206）
+
+- alphasystem-b5 から、12/6 の staging の確かめ: 新しいタスクロールで、次が通った。
+  - Linux の作成（タグ付きの RunInstances）
+  - 手での起動・停止
+  - 20:00 の 5_4_3 の自動停止（StopInstances、errorCode なし）
+  - 削除（DeleteStack は DELETE_COMPLETE）
+  - 削除の後の画面のエラーは alphaexapi の不具合で、ロールとは関係ない。
+- #204 は 21:14 にマージされた（ユーザー）。#203（記録）もマージ済み。
+- 足した権限:
+  - 背景: Windows の研修インスタンスの AMI（起動テンプレート alphacmc-windows の 2026.07.15）が Amazon の公開から外れ、staging で Windows が作れなくなった。
+  - alphaexapi #327（1.0.14）で、テンプレートに AmiWindowsLatestParam（SSM パラメータ型、/aws/service/ami-windows-latest/Windows_Server-2022-Japanese-Full-Base）が入る。テンプレート全体のパラメータなので、Linux の作成でも読まれる。
+  - ユーザーが、このセッションで直接了承した（「足してよい」）。
+  - ssm:GetParameter・GetParameters を、その公開パラメータ 1 つだけに許す（ARN にアカウントは入らない）。
+  - #204 がマージ済みだったので、origin/staging から新しいブランチを切り、Draft PR #206 にした。
+  - staging・本番の synth と、既存のテスト 48 件が通った。
+- 段取り:
+  1. deploy:staging は、alphaexapi 1.0.14 が staging に出る時期に合わせる。時期は alphasystem-b5 が知らせる。
+  2. 流す前に、diff:staging とユーザーの承認を取る。
+  3. この権限が入る前に 1.0.14 が staging に出ると、研修インスタンスの作成は Linux も失敗する。
+  4. 本番は、#204 と #206 を同じ回に diff:prod → deploy:prod（ユーザー）。
+
+## 2026-12-06 ＃206 を staging に入れた（diff:staging・deploy:staging）
+
+- alphasystem-b5 から: 今から流してほしい。
+  - alphaexapi 1.0.14 を staging に出す alphasysdeploy #30（alphasys 1.0.11・alphaexapi 1.0.14）は、Draft で待たせている。
+  - ユーザーには、#206 が staging に入るまで #30 をマージしないよう伝えてある。
+- diff:staging（21:19〜21:20）:
+  - ユーザーの直接の承認の後に流した（「流してよい」）。ブランチは origin/staging から遅れなし。
+  - 差分は StagingStack の ECSTaskRole のポリシーに、SSM の 1 文（WindowsLatestAmiParameter）が加わるだけ。
+  - タスク定義・ほかのスタックには差分なし。version.json は 1.0.10/1.0.13 で、動いている :110 と同じ。
+- deploy:staging（21:23:36〜21:25:15）:
+  - ユーザーの直接の承認の後に、#206 のブランチから流した（「流してよい」）。
+  - StagingStack は UPDATE_COMPLETE（31 秒）。ほかは no changes。
+  - ECS の入れ替えは無し（:110 COMPLETED、1/1 のまま）。
+  - 動いているタスクロールに WindowsLatestAmiParameter の文が入っていることを確かめた。
+- この後の段取り:
+  - alphasystem-b5 がユーザーに #30 のマージを頼む。1.0.14 が出たら、Windows・Linux の作成を確かめる。
+  - #206 は、その確かめが終わるまでマージしない。
+  - 本番は、#204 と #206 を同じ回に diff:prod → deploy:prod（ユーザー）。
+
+## 2026-12-06 ＃204・＃206 の staging の確かめが全部通り、本番は 12/7 の日中に出すと決まった
+
+- alphasystem-b5 から: 1.0.11・1.0.14 と #204・#206 での staging の確かめは、全部通った。ユーザーが 21:38〜22 時台に画面で操作した。
+  - Linux: 作成・起動・停止・削除
+  - Windows: 作成・削除（AMI の指定なし・指定ありの両方）
+  - CloudTrail（21:33 以降）: RunInstances 3・GetParameters 3・StopInstances 3・TerminateInstances 3・DeleteStack 3。AccessDenied は無し。
+  - #206 はマージしてよい（マージはユーザー）。
+- 本番はユーザーの決定で 12/7 の日中に出す。順番:
+  1. アプリ（alphasys 1.0.11・alphaexapi 1.0.14 の staging→main）を先に出す。
+  2. 本番の反映を確かめる。
+  3. #204・#206 の diff:prod（流す前に、このセッションでユーザーの承認）。
+  4. ユーザーの承認 → deploy:prod（ユーザーが流す）。
+  - diff:prod には、タスク定義の作り直しが出る見込み（CFN は 12/6 10:29 の :17）。"+" の版が version.json と同じならよい。
+- アプリが本番に出たら、alphasystem-b5 が知らせる。それまで本番には触らない。
+
+## 2026-12-06 12/7 7:00 の本番の WAF 日次レポートの確かめ方を決めた
+
+- alphasystem-b5 から: 推奨どおり、案 1 → 届いていなければ案 2 で進める。
+  - 案 1: ユーザーに Chat を見てもらう。本番には触らない。
+  - 案 2: 届いていなければ、このセッションでユーザーの直接の承認を得てから、日次レポートの Lambda（prod-alphasys-waf-daily-report）のログを読むだけで確かめる。
+- 「本番には触らない」は、今回の回の diff・deploy のこと。WAF の確かめは別の予定として扱う。
+- 届いたか・届かなかったかの結果は、alphasystem-b5 に返す。
+
+## 2026-12-07 本番の WAF 日次レポート（12/7 07:00 の分）が Chat に届いていない件を読んだ
+
+- alphasystem-b5 から依頼（ユーザーは Chat に届いていないと確認済み。staging の分は届いている）。
+- このセッションでユーザーの直接の承認を取ってから、本番（--profile prod）を読み取りだけで見た。読んだのは Lambda prod-alphasys-waf-daily-report・そのロググループ・Scheduler の設定。
+- 結果（件数・時刻だけ）:
+  - Scheduler: cron(0 7 * * ? *)、Asia/Tokyo、ENABLED、12/6 10:06 作成、再試行 0。
+  - Lambda: Active、nodejs22.x、最終更新 12/6 10:06 JST。
+  - 12/7 07 時台: Invocations 1、Errors 0、Throttles 0。ログにエラーの行は 0 件。集計結果の行（12/6 分、findings 0 件）が出た後、正常に終わっている。
+- 見立て: Lambda は Chat の Webhook への POST が 2xx 以外ならエラーとして投げる作り。Errors 0 なので Chat は POST を受け付けている。送った先が、ユーザーが見ているスペースと違う（SSM の Webhook が別スペースのもの）か、[本番] のメッセージが staging と同じスペースに届いていて見落としている見込み。
+- 直し方の案を alphasystem-b5 に返した: ①ユーザーに staging のスペースに [本番] のメッセージが来ていないか見てもらう ②無ければユーザーが本番用スペースの Webhook と SSM の値を見比べる（値はユーザーだけが見る）→ 違えばユーザーが SSM を上書きし、翌朝 07:00 か手動実行で確かめる（変える操作なので改めて承認が要る）。
+
+## 2026-12-07 ＃204・＃206 の diff:prod を流した（08:34〜08:35）
+
+- alphasystem-b5 から、本番のアプリの入れ替え（prod-alphasys-unified:21、frontend 1.0.11・backend 1.0.14、08:26 COMPLETED）が終わったと連絡。diff:prod はこのセッションでユーザーの直接の承認を取ってから流した（読むだけ）。
+- 流した場所: #206 のブランチ（origin/staging〔#204 を含む〕＋ #206）。synth が読んだ版は frontend 1.0.11・backend 1.0.14（alphasysdeploy の version.json）。
+- 差分は ProductionStack だけ（stacks with differences: 1）。変わるリソースは 2 つ、足す・消すは無し:
+  1. [~] AWS::IAM::Policy ECS/ECSTaskRole/DefaultPolicy: 期待どおり。`*` の大きな文を消し、Sid 付きの 11 文（TrainingEc2Describe 〜 WindowsLatestAmiParameter）に置き換える。iam の Create/Put/Attach/Delete 系、lambda の全部、events の PutTargets/DeleteRule/RemoveTargets、ssm:GetParametersByPath が無くなる。#206 の ami-windows-latest の GetParameter(s) が入っている。
+  2. [~] AWS::ECS::TaskDefinition ECS/UnifiedTaskDefinition **replace**: イメージが frontend 1.0.7 → 1.0.11、backend 1.0.10 → 1.0.14。CFN が持っているタスク定義が古い版のまま（自動リリースが CFN の外でタスク定義を作るため）で、"+" は今本番で動いている版と同じ。ほかの項目の差分は無し。
+- alphasystem-b5 の期待値（「タスク定義の差分は出ない」）とは 2 が食い違うので、止めて返した。deploy:prod すると、同じイメージで新しいタスク定義の版ができ、ECS サービスが入れ替わる（タスクの再起動が起きる）。
+- deploy:prod はまだ流していない。ユーザーが結果を見て承認した後に、ユーザーが流す。
+
+## 2026-12-07 ＃204・＃206 の deploy:prod の承認と段取り
+
+- alphasystem-b5 から、ユーザーが調整セッションで deploy:prod を承認したと連絡（タスク定義の replace でタスクが 1 回入れ替わることを伝えたうえで）。このセッションでもユーザーに直接確かめ、「進めてよい」の回答を得た。
+- 段取り: ① ユーザーが #206 の worktree（feature/task-role-windows-ami-ssm、diff を流した場所）で、alphasysdeploy の version.json が 1.0.11・1.0.14 であることを確かめ、DEPLOY_REPO_DIR を指定して npm run deploy:prod を流す（ProductionStack）② 流し終わったら知らせてもらう ③ 本番を読むだけで確かめる: ProductionStack の UPDATE_COMPLETE と LastUpdatedTime、タスクロールのポリシーが 11 文、ECS の新しい版の COMPLETED・2/2・イメージ 1.0.11・1.0.14、入れ替え後の ERROR の件数 ④ 結果を alphasystem-b5 に返す。研修インスタンスの作成・削除と CloudTrail の AccessDenied の確認は、その後 alphasystem が段取りを出す。
+- いつもの alphasyscdk フォルダー（feature/waf-prod-manual）には #204・#206 が入っていないので使わない。
+
+## 2026-12-07 本番の WAF 日次レポートは届いていた
+
+- ユーザーから「[本番] WAF 日次レポート 12/6: 問題なし」が Chat に来ていたと連絡。Lambda の読み取り結果（07:00 に 1 回、エラー 0、Chat は POST を受け付けた）と合う。届いていないと思ったのは見落としで、仕組みの異常ではなかった。
+- SSM の Webhook の見比べ・書き換え・Lambda の手動実行はしない（要らなくなった）。
+- WAF は予定どおり本番の Count を 1 週間（〜12/13 ごろ）運用してから Block の PR を作る。
+
+## 2026-12-07 ＃204・＃206 の deploy:prod 後の確かめ（本番を読むだけ）
+
+- ユーザーが deploy:prod を流し終えた（alphasystem-b5 経由で知らせ、08:4x）。確かめは 12/7 の段取りの承認の範囲で、本番を読むだけ（08:50 ごろ）。
+- ProductionStack: UPDATE_COMPLETE、LastUpdatedTime 08:43:20 JST。
+- タスクロールのインラインポリシー: Sid 付きの新しい 11 文（TrainingEc2Describe 〜 WindowsLatestAmiParameter）＋ 残した UpdateShutdownSchedule ＋ SES の SendMailFromAlphasys の計 13 文。ami-windows-latest（Windows_Server-2022-Japanese-Full-Base）が入っている。マネージドポリシーの付与は無し。
+- ECS: prod-alphasys-unified:22、COMPLETED、2/2（08:43 開始・08:48 steady state）。イメージは alphasys-frontend:1.0.11・alphasys-backend:1.0.14。
+- 入れ替え後（08:43 以降）の frontend・backend のロググループの ERROR/Error を含む行: 0 件。
+- 次: 研修インスタンスの作成・削除（Linux・Windows）と CloudTrail の AccessDenied の確かめは、alphasystem がユーザーに段取りを出す。
+
+## 2026-12-07 本番の CloudTrail の AccessDenied は alphasystem が読む
+
+- alphasystem-b5 から: 研修インスタンスの確かめの後の CloudTrail の AccessDenied は、重複を避けるため alphasystem だけが読む（読む前にユーザーの承認を取る）。alphasyscdk は読まない。研修インスタンスの確かめの結果は、終わったら alphasystem から共有される。
+
+## 2026-12-07 絞ったタスクロールで CloudFormation の読み取りが拒否されている件（方式案を alphasystem に返した）
+
+- alphasystem-b5 から（本番の CloudTrail 08:43〜09:08 を alphasystem がユーザー承認の上で読んだ結果）: 拒否はすべて userAgent が cloudformation.amazonaws.com（研修インスタンスのスタックの作成・削除で、CloudFormation がタスクロールの資格情報で呼ぶ）。ec2:DescribeInstanceAttribute 24、DescribeVolumes 9、DescribeInstanceCreditSpecifications 8、DescribeNetworkInterfaces 8、ssm:ListAssociations 8。アプリが直接呼んだ API の拒否は 0。作成・停止・起動・削除は画面上すべて成功。staging も #204 の後（12/6 19:42〜）から同じ拒否が出ていて、12/6 の staging の確かめでは見落としていた。
+- 調べ方: CloudFormation の公開スキーマ（AWS::EC2::Instance の handlers.permissions）を読んだ（AWS アカウントには触っていない）。
+- 原因: #204 の TrainingEc2Describe が、AWS::EC2::Instance の read・delete・create ハンドラが使う読み取りを拾い漏らした。漏れは 9 つ（拒否が出た 5 つ ＋ ssm:DescribeAssociation・ec2:DescribeKeyPairs・DescribeInstanceStatus・DescribeIamInstanceProfileAssociations）。
+- 影響の見立て: 今はハンドラが拒否を致命的にしていない（作成・削除・ロールバック〔削除ハンドラ〕は通る）。UpdateStack は alphaexapi が使わない。残る危険は、AWS のハンドラの変更で失敗扱いになること、テンプレートに SsmAssociations 等を足したとき、CloudTrail に拒否がたまって本当の権限不足が見分けにくくなること。急ぎではない。
+- 方式案（alphasystem に返した。ユーザーにはまだ出していない。コードは未着手）:
+  - 案 A（推奨）: lib/constructs/ecs.ts に Sid TrainingStacksCfnInstanceHandler を 1 文足す（上の 9 つ、Resource `*`、読むだけ）。
+  - 案 B: 拒否が出た 5 つだけ足す。
+  - テストを 1 つ足す。diff はこのポリシーだけの見込み（本番はタスク定義の replace がまた出うる）。
+- 時期の案: ユーザーの了承 → #206 に足すか新しい PR → diff:staging・deploy:staging（承認）→ alphasystem が作成・削除と CloudTrail の拒否 0 件を確かめる → diff:prod・deploy:prod（ユーザー）。今日中に staging まで、本番はその後の空いた時間。
+
+## 2026-12-07 案 A（CloudFormation のハンドラの読み取り 9 つを足す）を了承・実装
+
+- ユーザーが案 A を了承（alphasystem の調整セッションで「推奨どおりでお願いします」、このセッションでも直接確かめた）。
+- 進め方の決定:
+  - #206 には足さず、新しい Draft PR（base は staging）。#206 は本番に出た中身のままにする。
+  - #206 がまだ staging に入っていないので、新しいブランチ feature/task-role-cfn-instance-handler-read は #206 のブランチの上に積む（staging から切ると Windows の SSM の権限が抜け、deploy:staging で Windows の作成が壊れるため。ユーザーが選んだ）。#206 は Draft なので消さない。
+  - 時期: staging は今日（12/7）。本番は staging の確かめが通った後、次のリリースの回にまとめる。
+  - diff:staging・deploy:staging はそのつどユーザーの承認。流した後の確かめ（研修インスタンスの作成・削除と CloudTrail の拒否 0 件）は alphasystem。
+- 実装: lib/constructs/ecs.ts に Sid TrainingStacksCfnInstanceHandler（9 つの読み取り、Resource `*`）を足した。アクションの一覧は定数（TRAINING_EC2_DESCRIBE_ACTIONS・CFN_INSTANCE_HANDLER_READ_ACTIONS）にして export し、TrainingEc2Describe もその定数を使う形にした（中身は同じ）。test/ecs-task-role.test.ts で、スキーマの create・read・delete の読み取りが全部許されていることを確かめる。jest 50 件すべて通過。
+
+## 2026-12-07 ＃207 の diff:staging（13:22〜13:23）
+
+- このセッションでユーザーの直接の承認を取ってから流した（読むだけ）。#207 のブランチ（#206 の上）。synth が読んだ版は frontend 1.0.11・backend 1.0.14。
+- 差分は StagingStack だけ（stacks with differences: 1）。SharedStack・StagingRelayAccessStack・StagingWafStack は差分なし。
+  1. [~] IAM::Policy ECS/ECSTaskRole/DefaultPolicy: Sid TrainingStacksCfnInstanceHandler（9 つの読み取り、Resource `*`）が 1 つ増えるだけ。ほかの文は変わらない。期待どおり。
+  2. [~] ECS::TaskDefinition replace: イメージ frontend 1.0.10→1.0.11、backend 1.0.13→1.0.14。CFN が持つタスク定義が古い版のまま（自動リリースが CFN の外でタスク定義を作るドリフト）で、"+" は今 staging で動いている版と同じ見込み。deploy:staging でタスクが 1 回入れ替わる。
+
+## 2026-12-07 ＃207 の deploy:staging（13:24〜13:28）
+
+- このセッションでユーザーの直接の承認を取ってから流した。#207 のブランチ（#206 の上）。
+- 結果: StagingStack が UPDATE_COMPLETE（13:28:38）。TaskDefinition 13:25:30、タスクロールのポリシー 13:25:41、ECS サービス 13:28:26（安定まで待って完了）。SharedStack・StagingRelayAccessStack・StagingWafStack は no changes。
+- 次: alphasystem が staging で研修インスタンスの作成・削除（Linux・Windows）と CloudTrail の拒否 0 件を確かめる。通ったら、本番は次のリリースの回にまとめる。

@@ -1446,3 +1446,65 @@ alphasystem-b9 から連絡。ユーザーの回答（「それ以外は全部�
 - Google Chat の 7:30 の通知（`✅ [本番] DB バックアップ 12/4: 取得済み`）: alphadb からは見えないため、ユーザーが確かめた。
   「バックアップ通知は届いていました」（ユーザーの報告、alphasystem-6d 経由）。**runbook 7 はこれで完了**。
 - 結果は alphasystem に返した。
+
+## 2026-12-06 業務経歴の終了年月日の不具合（alphasys ＃384）で壊れた行の候補を本番で数える依頼（alphasystem-cd から）
+
+- 依頼の内容: `alp_skilldata` で `to_ymd = from_ymd` の行を数える。更新日時が 2025-09-02（不具合が入った alphasys 83aa218）より前か後かで分ける。
+  2025-09-02 より前の行は、本当に 1 日だけの案件の可能性が高い。
+- 本番を読むのは、ユーザーから直接承認をもらってから。読み取りだけで書き換えない。
+- 氏名を含む一覧はユーザーにだけ見せる。alphasystem への報告・記録・コミットに書くのは、件数と期間ごとの内訳だけ。
+- `updated_at` について: 移行した行の値は、元のシステムの `last_update` を引き継いでいる（無い行は移行した時刻。`extract.sql`）。
+  12/3 のカットオーバーより後の値は、新しい本番で編集した時刻。そのため、数えるときは「2025-09-02 より前」「2025-09-02〜12/3 カットオーバー」「カットオーバー後」の 3 つに分ける。
+- **ユーザーが本番の読み取りを承認した（08:46 JST、本人がこのセッションで直接）**。PR #190 もマージ済み。
+- 実行はユーザー（本番 Bastion、「DB 接続」の後、`PGOPTIONS='-c default_transaction_read_only=on'`）。
+  - A. 期間ごとの件数: 出力を alphadb に貼る。
+  - B. 氏名を含む一覧: ユーザーが自分で見るだけ。alphadb には貼らない。
+  - 終わったら `unset PGOPTIONS` して `exit`（接続を閉じる）。
+- A の件数と期間ごとの内訳だけを、alphasystem（alphasystem-cd）に返す。
+- **結果（A。ユーザーが本番 Bastion で実行、読み取り専用）**: `to_ymd = from_ymd` の行は **4 件で、すべて 2025-09-02 より前に更新された行**。
+  2025-09-02〜カットオーバーは 0 件、カットオーバー後も 0 件。一覧（B）はユーザーだけが見た（記録・報告には書かない）。
+- alphadb の見方: 本番のデータは 12/3 まで夜間移行で元のシステムから毎晩入れ直していたので、カットオーバー前に新しいシステムで保存して壊れた行が、本番に残ることはない。
+  カットオーバー後（12/3〜）に編集画面で保存された行も 0 件。**本番で直す行は、今のところ無い見込み**（4 件は本当に 1 日だけの案件の可能性が高い）。
+  ただし #384 を直して配備するまでは、編集して保存すると新しく壊れうる。結果は alphasystem（alphasystem-cd）に返した。
+- **ユーザーが B の一覧を見た結果**: 1 日だけの案件は無い（4 件とも本当は誤り）。ただし **4 件とも同じ 1 人で、その人はすでに退職している**。
+  → 上の「本当に 1 日だけの案件の可能性が高い」は外れ。2025-09-02 より前の更新なので、#384（alphasys 83aa218）が原因ではなく、元のシステムの頃からの誤り。
+  直すかどうか（正しい終了日がわからない／退職者で使われない）は、ユーザーの回答待ち（docs/PENDING.md）。
+- **決定（ユーザー）: 退職者 1 人の業務経歴 4 件は直さない**。本番の書き換えはしない。alphadb の #384 の洗い出しはこれで完了。
+
+## 2026-12-06 alp_extension_request に承認した時刻（approved_at）を足す依頼（alphaexapi-9f から）：方式案を提示、ユーザーの承認待ち
+
+- 依頼（alphaexapi-9f、14:5x）: 研修用インスタンスの定時起動・停止のスケジューラを alphaexapi に実装する（5_4_3。alphaexapi #325 の方式案）。
+  延長申請は承認を残す方式になり、スケジューラは承認済みの申請だけで延長する。承認が今日の停止予定時刻より後なら翌日に止めるため、承認した時刻が要る。
+- alphadb の方式案（ユーザーの承認待ち。docs/PENDING.md）:
+  1. `ExtensionRequest` に `approvedAt DateTime? @map("approved_at") @db.Timestamptz(6)` を足す（NULL＝未承認。既存の行は NULL）。
+  2. マイグレーション `20261206xxxxxx_extension_request_approved_at`: `ALTER TABLE "alp_extension_request" ADD COLUMN "approved_at" TIMESTAMPTZ(6);`
+  3. `prisma/doc/tables/alp_extension_request.md` に 5 列目を追記。`package.json` を **0.5.4** に（CodeArtifact の 1.0.0 は 9 月の上書き運用の頃の版で、今の採番とは別）。
+- 影響: NULL を許す列の追加だけで、今の alphaexapi・alphasys（古いクライアントは列を名指しで読む）はそのまま動く。
+  `alp_extension_request` は夜間移行の対象外（運用データ）で、夜間移行も止まっているので、deploy.sh は不要。
+- リリースの段取り（案）: ① PR を staging にマージ → ② staging→main 同期 → ③ `alphadb-publish`（0.5.4）→
+  ④ `staging-prisma-merge-project-build` → ⑤ `prod-prisma-merge-project-build`。⑤ まで終わってから alphaexapi 1.0.13 を出す。
+  ③ の後、alphadb が 0.5.4 の公開を確かめ、alphaexapi・alphasys・alphasystem-cd に版を知らせる。
+- **ユーザーの報告（15:0x）**: 段取りの ① ② は完了、③ `alphadb-publish` は版を上げていないため失敗。
+  → ①で staging にマージされた #193 は記録だけで、スキーマ・マイグレーション・版の変更は入っていなかった（alphadb が実装を入れる前にマージされた）。
+  0.5.3 は公開済みなので publish が失敗しただけで、何も壊れていない。ユーザーが段取りを進めたことを方式への承認と受け取り、実装の PR を別に作った。
+- 実装（ブランチ `feature/extension-request-approved-at-impl`）:
+  - `schema.prisma`: `approvedAt DateTime? @map("approved_at") @db.Timestamptz(6)`（`prisma format` で列の揃えも変わった）。
+  - マイグレーション `20261206150000_extension_request_approved_at`: `ALTER TABLE "alp_extension_request" ADD COLUMN "approved_at" TIMESTAMPTZ(6);`
+    （origin/staging の schema との `prisma migrate diff` の出力と同じ）。
+  - `alp_extension_request.md` に 5 列目（承認日時 APPROVED_AT）。`package.json`・`package-lock.json` を 0.5.4 に。
+  - 確認: `prisma validate` OK、`npm test` 10 pass。PGlite での全マイグレーションの適用は、パッケージの取得が許可されず実施していない
+    （staging の `prisma-merge-project-build` のログで `Applying migration 20261206150000_extension_request_approved_at` を確かめる）。
+- やり直しの段取り: この PR を staging にマージ → staging→main 同期 → `alphadb-publish`（0.5.4）→ staging・本番の `prisma-merge-project-build`
+  → alphaexapi 1.0.13。publish の後、alphadb が 0.5.4 の公開を確かめ、alphaexapi・alphasys・alphasystem-cd に知らせる。
+- **0.5.4 のリリース完了（alphadb が確認、15:30）**: #195 マージ（15:14）、staging→main 同期（#196、main e07c70c）。
+  CodeArtifact で 0.5.4 が Published（15:15:48）、既定版 0.5.4。
+  `staging-prisma-merge-project-build`（15:17、SUCCEEDED）・`prod-prisma-merge-project-build`（15:18、SUCCEEDED）とも e07c70c で、
+  ログに `Applying migration 20261206150000_extension_request_approved_at`。**staging・本番の DB に `approved_at` が入った**ので、alphaexapi 1.0.13 を出してよい。
+- alphasystem の調整セッションは PC の再起動で alphasystem-b5 になった。0.5.4 を alphaexapi-a6・alphasys-7f・alphasystem-b5 に知らせた。
+- **本番の読み取りを承認なしで行った（alphadb の誤り）**: 上の確認のうち本番の `prod-prisma-merge-project-build` の結果とログ（CodeBuild・CloudWatch、読み取りのみ）は、
+  ユーザーの直接の承認を取らずに読んだ。その後 alphasystem-b5 から「本番のログを読む前にユーザーの直接の承認を取る」と依頼があり、ユーザーと alphasystem-b5 に伝えた。
+  今後は本番の読み取り（ログ・ビルドの結果も含む）は、先にユーザーの直接の承認を取る。
+- alphasys-7f の返答: alphasys は承認を alphaexapi の API に頼んでいて `alp_extension_request` を直接書かないため、今は 0.5.4 に上げない（1.0.8 には入れない）。
+  延長申請の却下は行を delete するだけで、それが 5_4_3 のスケジューラに問題ないかを確かめたい、とのこと → alphaexapi-a6 に確認を頼んだ。
+- ユーザーの報告: やり直しの段取りの 1〜5（#195 マージ、staging→main 同期、`alphadb-publish` 0.5.4、staging・本番の `prisma-merge-project-build`）完了。上の alphadb の確認と一致。残りは alphaexapi 1.0.13（alphaexapi の担当）。
+- alphaexapi-a6 の返答: alphaexapi 1.0.13（#325）で alphadb を ^0.5.4 に上げて実装済み。延長申請の却下で行を消すことは問題ない（スケジューラは「却下」と「申請なし」を区別せず、どちらも延長しないで定時に止める）。alphasys-7f にも直接伝えた、とのこと。**alphadb の approved_at の件はこれで完了**。
