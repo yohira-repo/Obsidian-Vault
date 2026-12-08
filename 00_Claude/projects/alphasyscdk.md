@@ -2180,3 +2180,38 @@
 - ユーザーが #206（14:50:12 JST）→ #207（14:50:32 JST）の順に staging へマージした。
 - 片付け: #206・#207 の worktree と手元のブランチを消した（staging に入っていることを確かめた上で）。feature/waf-prod-manual（最後のコミットの中身は staging に入っていた）と feature/record-start-build-test（マージ済み）も消した。
 - 残り: 本番の diff:prod・deploy:prod は次のリリースの回（PENDING のとおり）。
+
+## 2026-12-08 研修スタックで IAM ユーザーを作る件の予告（着手しない）
+
+- alphasystem-b5 から予告。研修インスタンスへ外から入る人の IAM ユーザーを研修スタックの中で作る件で、12/8 にユーザーが案 A を承認した。
+- alphasyscdk への影響: タスクロールに IAM ユーザーの作成・削除の権限を足す見込み（パスを /training/ に限り、permissions boundary を付けて絞る）。
+- まとめ役は alphacdk。足す権限の正確な範囲は alphacdk の方式案で決まるので、それまで着手しない。
+- リリースは、#207 の本番と同じ回にまとめられるかを、方式案が出たら alphasystem と相談する。
+
+## 2026-12-08 研修用 IAM ユーザーの権限と TRAINING_EIC_ENDPOINT_ID を実装（着手の承認）
+
+- alphasystem-b5 から: alphacdk #39 の方式案（§10 の Linux の扱いを含む）をユーザーが 12/8 に了承。このセッションでもユーザーに直接確かめ、「この形で着手」の回答を得た。
+- 決めた形:
+  - タスクロールに方式案 §6 の 5 文（Resource はすべて user/training/*）: TrainingUserCreateWithBoundary（CreateUser・PutUserPolicy、iam:PermissionsBoundary = policy/training/alphacmc-training-user-boundary の条件付き）、TrainingUserManage（読み取り 8 つ）、TrainingUserDelete（削除系 6 つ）、TrainingUserAccessKey（CreateAccessKey、alphaexapi が呼ぶ案 2-b）、DenyTrainingUserBoundaryRemoval（DeleteUserPermissionsBoundary を Deny）。CreateLoginProfile・AddUserToGroup・AttachUserPolicy・PutUserPermissionsBoundary・UpdateUser・CreatePolicy* は付けない。
+  - boundary のポリシーは alphacdk の NetworkStack が作る。alphasyscdk は固定の ARN を文字列で参照するだけ。
+  - バックエンドのコンテナに環境変数 TRAINING_EIC_ENDPOINT_ID。値は .env に書かず、NetworkStack の出力 NetworkStack-EicEndpointIds（カンマ区切り、EIC は 1 つ）の先頭を Fn::ImportValue で読む（VPC ID と同じやり方）。
+- 確かめ: CloudFormation のスキーマ aws-iam-user.json の create・read・delete の操作（ログインプロファイル・グループ・管理ポリシーの分を除く）が全部許されていることを test/ecs-task-role.test.ts で確かめる。jest 53 件すべて通過。
+- 段取り: Draft PR（base は staging）。リリースの順番は alphacdk（NetworkStack の boundary）→ alphasyscdk → alphaexapi。deploy:staging・deploy:prod はその都度ユーザーの承認。本番は #207 の本番と同じ回にまとめたい（alphasystem の希望）。NetworkStack の出力を ImportValue するので、alphacdk の NetworkStack が staging に出る前でも EicEndpointIds の出力は既にあり、deploy の順番の制約は boundary の方（テンプレートが参照）だけ。
+- PR の順番: #209 と #210 は、どちらも docs/conversations/2026-12-08.md を新しく作っているので、#209 を先にマージしてもらう。#210 で衝突が出たら、alphasyscdk のセッションで staging を取り込んで直す。#210 は Draft で開き、diff:staging は alphasystem からの知らせ（alphacdk の NetworkStack の staging への deploy）を待ってから、ユーザーの承認の上で流す。
+- 12/8: #209 が先にマージされ、#210 で docs/conversations/2026-12-08.md が add/add で衝突した（alphasystem-b5 経由でユーザーから連絡）。staging を取り込み、両方の記録を残して解いた（staging 側は予告の節だけで、#210 側はそれに続く節）。lib・test は staging 側で変わっていない。
+
+## 2026-12-08 ＃210 の diff:staging（15:04〜15:05）
+
+- alphasystem-b5 から: alphacdk の NetworkStack が staging に入った（14:56 UPDATE_COMPLETE、ユーザーが実行。boundary と EIC の ID の出力入り）。このセッションでユーザーの直接の承認を取ってから diff:staging を流した（読むだけ）。
+- 先に staging を読んで確かめた: エクスポート NetworkStack-EicEndpointIds は NetworkStack が出していて、値は 1 件（eice- で始まる）。boundary のポリシー policy/training/alphacmc-training-user-boundary も在る（14:55 作成）。
+- diff の結果: 差分は StagingStack だけ（Shared・RelayAccess・WAF は差分なし）。
+  1. [~] IAM::Policy ECS/ECSTaskRole/DefaultPolicy: TrainingUserCreateWithBoundary（boundary の条件付き）・TrainingUserManage・TrainingUserDelete・TrainingUserAccessKey・DenyTrainingUserBoundaryRemoval（Deny）の 5 文が増えるだけ。期待どおり。
+  2. [~] ECS::TaskDefinition replace: backend のコンテナの環境変数に TRAINING_EIC_ENDPOINT_ID（Fn::Select 0 / Fn::Split / Fn::ImportValue NetworkStack-EicEndpointIds）が増えるだけ。イメージの差分は無い（#207 の deploy で CFN のタスク定義が 1.0.11・1.0.14 にそろったため）。
+- ImportValue は解決できる（読み取り専用の変更セットの作成が通り、エクスポートも在る）。
+- deploy:staging でタスクが 1 回入れ替わる。
+
+## 2026-12-08 ＃210 の deploy:staging（15:06〜15:10）
+
+- このセッションでユーザーの直接の承認を取ってから流した（#210 は 14:44 にマージ済み。staging と同じ中身のブランチから）。
+- 結果: StagingStack が UPDATE_COMPLETE（15:10:33）。TaskDefinition 15:07:24、タスクロールのポリシー 15:07:35、ECS サービス 15:10:21（安定まで待って完了）。SharedStack・StagingRelayAccessStack・StagingWafStack は no changes。
+- 次: alphaexapi の staging へのリリース → alphasystem が staging で確かめる（方式案 §8 の 4・§9）。本番は alphacdk → alphasyscdk（#207 と #210 をまとめて）→ alphaexapi の順で、diff:prod・deploy:prod はその都度ユーザーの承認。

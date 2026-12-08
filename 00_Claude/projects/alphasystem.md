@@ -8332,3 +8332,249 @@ Parameter Store のシークレットは `scripts/register-secret-parameters.py`
 - **alphacdk-cc の報告**: 本番の diff は VPN 関連の 7 リソースの追加だけ（ユーザーが確かめた）→ deploy UPDATE_COMPLETE（19:34 JST）。VGW（ASN 64512）・CGW・VPN 接続ができた。ルートの伝播は 4 つのルートテーブルで有効。Windows の SG に 3389（192.168.128.0/24・192.168.64.0/24）が入った。alphacdk #35 はマージ済み、記録は alphacdk #37（Draft）。
 - トンネルの値（PSK を除く）は alphacdk から alpha-network-docs-8a に送った。PSK はユーザーがコンソールの「設定をダウンロード」で取り、RTX に手入力する。
 - 残り: 業務時間外に RTX の設定（alpha-network-docs #8 の手順書）→ 社内の端末から RDP の確かめ（ユーザー）→ 今の研修端末の移行 → 今の VPN の削除。
+
+## 2026-12-08 Duet はまだ使えないので、Duet の試行は保留する
+
+- **ユーザー**: 「まだ duet は使えませんでした。waitlist に入ったばかりです。しばらく保留したいです。」
+- Duet の試行（作業案の作業 0・作業 5）は、Duet が使えるようになるまで保留する。
+- ② の他プロジェクト表示（全リポジトリの PR・回答待ち・マージのトースト）は今のまま残す。
+- 作業 1〜4（セッション分離・パネル・フック）も保留にする（ユーザー「作業1〜4も保留でお願いします」）。作業案全体を Duet と一緒に再開する。それまで alphasystem のセッションの分け方は今のまま（2026-11-30 決定の 3 役割）。
+- 作業案: [docs/design/2026-12-07-alphasystem-セッション分離-作業案.md](../design/2026-12-07-alphasystem-セッション分離-作業案.md)
+
+## 2026-12-08 研修 VPC の VPN の付け替え順序が変わった（ユーザー決定、alpha-network-docs から）
+
+- alpha-network-docs-8a からの連絡（ユーザーが alpha-network-docs のセッションで決めた）:
+  1. 研修インスタンスを本番の研修 VPC（10.100.0.0/16）へ先に移す。つなぎの期間は、社内・自宅とも `aws ec2-instance-connect open-tunnel`（RDP、--remote-port 3389）で入る。社内端末には一時的に AWS CLI を入れ、同じアクセスキーを共用する。
+  2. 旧研修機を廃止し、RTX の今の VPN（tunnel 2/3）を先に削除する。
+  3. その後、RTX に新しい VPN（tunnel 4/5、12/7 に AWS 側を作った分）を入れる。新しい VPN は必ず作る。open-tunnel はそれまでのつなぎ。
+  - 変えた理由: 新旧の VPN を並べた状態で入れると、RTX の今の設定を上書きする危険があるため。
+- ユーザーから確認済み（同じ連絡）: 研修機との通信は RDP だけ（研修機から社内への通信は無い）。同時接続は 5〜10 人（EIC エンドポイントの上限 20 の内）。1 回の接続が最長 1 時間で切れるのは、つなぎとして許容する。Session Manager は使わない。
+- alpha-network-docs からの依頼 3 つと、alphasystem が alphacdk のコードで確かめたこと:
+  1. 研修 VPC に EC2 Instance Connect エンドポイントを作る → **コードには既にある**（alphacdk `lib/constructs/eic-construct.ts`。VPC に 1 つ、エンドポイントの SG は外向き 3389、Windows の SG はエンドポイントの SG から 3389 を受ける。`lib/constructs/security-group-construct.ts`）。新しい VPN 用の 192.168.128.0/24・192.168.64.0/24 からの 3389 も別にある（`corporate-vpn-construct.ts`）。新しく作るものは無い見込み。本番に入っているかは、本番を読むことになるので、ユーザーの承認を得てから確かめる。
+  2. 社内で共用するキー用の専用 IAM ユーザー → **ユーザーの了承はまだ**（alpha-network-docs の提案）。なお、コードには EIC 用のロール（`<prefix>-<env>-eic-operator`、OpenTunnel 3389・22 と SendSSHPublicKey）が既にある。
+  3. 旧アカウント側の VGW・VPN 接続・CGW を、誰がいつ削除するか → **未決**。
+- 次: 2 と 3 をユーザーに聞く。旧研修機の移行の中身（台数・OS、移した後に alphasys の画面で管理するか）も、まだ答えをもらっていない。
+
+## 2026-12-08 VPN の付け替えの 3 点にユーザーが回答した・本番の EIC を読んだ
+
+- **ユーザー回答**:
+  1. 本番に EIC が入っているかを読む → 「OK」（読むだけの承認）。
+  2. 「社内PCに設定するのは共通ユーザをひとつ作成します。」→ 社内端末の共用キー用に、共通の IAM ユーザーを 1 つ作る（権限は 3389 の OpenTunnel だけに絞る。alphasystem の推奨どおり）。
+     加えて、「外部からのインスタンス接続用の IAM ユーザー登録の仕組みは、社内システムでインスタンス生成時にパスワードのメール送信と同様に発行したい」→ 方式案を出す（下の節）。
+  3. 旧アカウントの VGW・VPN・CGW → 「OK」。RTX から tunnel 2/3 を削除し、1 週間ほど問題が無いのを見てから、ユーザーがコンソールで消す。
+- **本番を読んだ結果**（読むだけ）: 研修 VPC（10.100.0.0/16）に EIC エンドポイント `alphacmc-prod-eic` があり、create-complete。SG も揃っている。EIC の SG は外向き 22・3389 を SG 宛てに出す。Windows の SG は 3389 を EIC の SG と社内の 2 範囲から受ける。Linux の SG は 22 を SG 2 つから受ける。→ つなぎの open-tunnel のために AWS 側で新しく作るものは無い（IAM ユーザーを除く）。
+
+## 2026-12-08 別の PC のセッション同士のやり取りを試す
+
+- **経緯**: メモリ不足で PC を再起動することが多く、PC が複数台あるので、alphasystem を起点とするセッション間の連携を別の PC にも広げたい（今は同じ PC の中が前提）。
+- **調べた結果（公式ドキュメント「Message your other Claude Code sessions」）**: 送る側・受ける側の両方が Remote Control に接続していれば、`ListAgents`/`SendMessage` が別の PC のセッションにも届く（Anthropic のサーバー経由）。相手が `offline` でも、再接続したときに届く。返事を受けるには送る側も接続が要る。Windows ネイティブは v2.1.234 以上（PATH の `claude` は 2.1.218。VS Code 拡張の版は別に確かめる）。
+- **ユーザーの了承（「1・2の試しをやってみましょう」）**: 次の 2 つを試す。
+  1. このセッション（alphasystem）と、別の PC のセッションを 1 つ、`/remote-control` でオンにする。
+  2. 両方で `/list-agents` を実行し、お互いが見えるか・メッセージが届くか・返事が返るかを確かめる。
+- 結果を見てから、CLAUDE.md の「セッション間の連携ルール」を別の PC 前提に直す方式案を出す（直すのは了承の後）。
+- **試した結果（12/8）**: このセッションで `/remote-control` を打つと「Remote Control is disabled by your organization's policy. Contact your organization admin for access.」と出て、オンにできなかった。
+  - 手元の設定（`~/.claude/settings*.json`、alphasystem の `.claude/`）に `disableRemoteControl` は無い。メッセージが admin への連絡を促しているので HIPAA 構成でもない。
+  - 公式ドキュメントでは、Team・Enterprise では Remote Control が既定でオフで、組織の Owner が [claude.ai/admin-settings/claude-code](https://claude.ai/admin-settings/claude-code) の **Remote Control** のトグルをオンにする必要がある。Zero Data Retention の組織はオンにできない。Enterprise のカスタムロールで管理している場合は、ロールに「cloud sessions」と「Claude Code remote control」の権限が要る。
+  - → 組織の Owner にトグルをオンにしてもらうかをユーザーが決める。オンになるまで、別の PC のセッション同士のやり取りは試せない。
+
+## 2026-12-08 外部からインスタンスへ入るための IAM ユーザーを、インスタンス生成時に発行する方式案（未承認）
+
+- 今の仕組み（alphaexapi `src/admin/aws-instance/instance-create/instance-create.service.ts`）: インスタンスは CloudFormation のスタックで作る（CAPABILITY_NAMED_IAM 付き）。Windows の初期パスワードを作り、`<ユーザー名>@<社のドメイン>` にメールで送る。
+- 案 A（推奨）: スタックに、インスタンスごとの IAM ユーザーを 1 つ入れる。
+  - 権限は OpenTunnel だけで、本番の EIC エンドポイント・3389・**そのインスタンスのプライベート IP**（条件キー ec2-instance-connect:privateIpAddress）に絞る。参照用に DescribeInstances を付ける。
+  - アクセスキーは生成時に作り、パスワードと同じくメールで送る。スタックを消すと、ユーザーもキーも消える。
+  - 理由: キーが漏れても入れるのはそのインスタンスの RDP の入口だけで、パスワードも要る。消し忘れが起きない。
+  - 要るもの: 研修スタックのテンプレート（alphacdk）、メール送信（alphaexapi）、タスクロールに IAM ユーザーを作る・消す権限（alphasyscdk。パス `/training/` と permissions boundary で絞る）。
+- 案 B: 一時的な認証情報を、使うたびに alphasys の画面で発行する。キーが残らない。ただし研修生が alphasys に入れることが前提になる。また、タスクロールからの AssumeRole は最長 1 時間しか持たない。
+- 案 C: 社内用の共通ユーザーのキーを、外部の人にも配る。手間は無いが、漏れたときに研修 VPC の全インスタンスへのトンネルが開く。推奨しない。
+- 確かめること: 研修生が alphasys に入れるか（案 B が採れるか）。メールのアドレスは研修生本人か。
+
+## 2026-12-08 alpha-network-docs が手順書に 3 点を反映した
+
+- alpha-network-docs-8a の報告: Draft PR alpha-network-docs #8 のコミット 3b0e35a で反映した。
+  - 追加手順 §1-1: 本番の EIC とその SG は作成済みで、AWS 側に新しく作るものは無い。
+  - 削除手順 §4・§5: 旧アカウントの VGW・VPN 接続・CGW はユーザーが消す。RTX から tunnel 2/3 を削除し、1 週間ほど問題が無いのを見てから。
+  - 残タスク B2: 社内 PC 用の共通 IAM ユーザーは、3389 の OpenTunnel だけ。外部の人の分は検討中。
+- 外部の人の分の方式が決まったら、alpha-network-docs に知らせる。
+
+## 2026-12-08 外部の人の IAM ユーザーは案 A にする（ユーザー承認）
+
+- **ユーザー承認**: 「推奨どおり、案 A でお願いします」。インスタンスごとに IAM ユーザーを 1 つ、研修スタックの中に作る。
+  - 権限は OpenTunnel だけで、本番の EIC・3389・そのインスタンスのプライベート IP に絞る。
+  - アクセスキーは、生成時にパスワードと同じメールで送る。スタックを消すと、ユーザーとキーも消える。
+- 承認されたのは方式の大枠だけ。コードの修正は、各リポジトリの詳しい方式案をユーザーが了承してから始める。
+- 頼む先: alphacdk（研修スタックのテンプレート。まとめ役）、alphaexapi（キーの受け取りとメール）、alphasyscdk（タスクロールの IAM 権限）。3 つの関連 PR は無いことを確かめた（12/8）。
+- まだ答えをもらっていないこと: パスワードのメールは研修生本人に届くか。研修生は alphasys にログインできるか（案 A だけなら判断には要らない。メールの宛先の確認に使う）。
+- alphasyscdk-17 が予告を受け取った（#209 に記録）。方式案で確かめたい点は 3 つあり、alphacdk へ渡した。
+  - タスクロールに足す IAM 権限の正確な一覧（アクセスキー、ログインプロファイルの有無を含む）。
+  - PermissionsBoundary の条件で、作成と付け替えの両方を縛れるか。
+  - boundary のポリシーを誰が作るか。
+  - alphasystem からは、CFN のサービスロールを使ってタスクロールに IAM 権限を持たせない案も、比べる価値があれば書くよう頼んだ。
+- alphaexapi-a6 の回答（コードから分かる範囲。研修生が実際にどうかはユーザーに確かめる）:
+  - メールの宛先は `<ユーザー名>@<社のドメイン>` に決まっている。ユーザー名は、作成の画面で指定したもの。指定が無ければ、インスタンス名から `client-` を除いた userId。研修生本人に届くのは、研修生が社のメールボックスを持ち、そのローカル部がユーザー名と同じときだけ。社外の研修生には届かない。本番の SES は送れる。
+  - alphasys のログインは Google で、ドメインは絞っていない。ただし社員向けの API（研修インスタンスを含む）は EmployeeGuard で守られている。そのため、研修生が自分のインスタンスを扱うには、alp_users への登録と、退職日を過ぎていないことが要る。
+  - 案 A で一番効くのは、研修生が社のアドレスを持っているかどうか。社外の研修生がいるなら、キーを送る先を決め直す必要がある。→ ユーザーに聞く。
+
+## 2026-12-08 alphacdk の方式案（外部の人の IAM ユーザー）が出た（了承待ち）
+
+- 方式案: alphacdk の docs/design/2026-12-08-外部から入る人のIAMユーザーをインスタンス生成時に発行する-方式案.md（Draft PR alphacdk #39、base staging）。コードはユーザーの了承の後に始める。
+- 要点:
+  - テンプレートは、Windows で RemoteAccessUserParam=true のときだけ、/training/ のパスに IAM ユーザーを作る。boundary は固定の名前のポリシーにする。インラインポリシーは OpenTunnel だけで、3389 とそのインスタンスの IP/32 に絞る。
+  - **大枠からの変更の提案**: DescribeInstances は付けない。付けるとアカウントの全インスタンスが見えるため。open-tunnel はエンドポイント ID と IP を指定すれば使える。
+  - キーの渡し方: スタックが完成した後、alphaexapi が CreateAccessKey を呼ぶ。キーは AWS のどこにも残さない。スタックを消すと、CloudFormation がキーも消す（describe-type で確かめた）。メールは完成後の 1 通にし、パスワード・キー・接続コマンドを入れる。届くのは数分遅くなる。再送の機能は無い。
+  - 発行の対象: 推奨は Windows に常に発行（画面は変えない）。別案は、作成画面にチェックを足す（alphasys の変更が要る）。
+  - Linux は対象外。社内用の共通ユーザー（alphacmc-<env>-eic-rdp-shared、3389・研修 VPC の CIDR）を、同じ PR で NetworkStack に作る。キーはデプロイの後、ユーザーがコンソールで作る。
+  - タスクロールの権限（alphasyscdk）: 対象は user/training/* に限る。CreateUser と PutUserPolicy は boundary の条件付き。DeleteUserPermissionsBoundary は Deny。環境変数 TRAINING_EIC_ENDPOINT_ID を足す。サービスロール方式も比べたが、今回は boundary 方式を推奨。
+  - リリース: staging で alphacdk → alphasyscdk → alphaexapi の順に出して確かめ、本番も同じ順に出す。
+- ユーザーに決めてもらうこと: 方式案の了承（DescribeInstances を付けない変更を含む）、パスワードとキーを 1 通のメールに入れてよいか、発行の対象（常にか、チェックか）。外から入る研修生が社のアドレスを持っているかも、前に聞いたまま答えをもらっていない。
+
+## 2026-12-08 方式案（alphacdk ＃39）にユーザーが回答した・Linux は Windows から入る
+
+- **ユーザー回答**:
+  1. 方式案（DescribeInstances を付けない変更を含む）→ 「OK」（了承）。
+  2. 初期パスワードとキーを 1 通のメールにまとめる → 「OK」。
+  3. 発行の対象 → 「Linuxの場合、Windowsインスタンスから接続することを前提とします。その場合、ipアドレスとsshkeyを送り仕組みが欲しいです。」
+     - alphasystem の解釈: Windows には常に発行する（推奨どおり。画面の変更なし）。Linux には IAM ユーザーを作らない。代わりに、Linux のインスタンスの IP と SSH の鍵をメールで送る仕組みを足す。研修生は自分の Windows のインスタンスから SSH で入る。→ 解釈が合っているかをユーザーに確かめる。
+  4. 外から入る研修生は、全員が社のアドレスを持っている → 「持っています」。メールの宛先は今のままでよい。
+- alphacdk のコードで確かめたこと:
+  - Linux の SG は、Windows の SG から 22 を受ける（security-group-construct.ts）。Windows から Linux への通り道は既にある。
+  - テンプレートには LinuxUserSshPublicKeyParam が既にある（userdata の linux-ssh-setup.sh）。ただし、alphaexapi は今これを渡していない。
+- 次: alphacdk に、Linux の分を方式案に足すよう頼む。鍵を誰が作るか、秘密鍵を残さないこと、メールの中身を決めてもらう。コードは、足した分の了承の後に始める。
+
+## 2026-12-08 alphacdk が方式案に Linux の分（§10）を足した（了承待ち）
+
+- 結論: SSH の鍵は送らない。Linux の IP と接続のしかただけを、スタックの完成後に 1 通で送る。
+- 今ある仕組み（10/31 に staging で確かめ済み）:
+  - 研修生の SSH の鍵の組は、Windows の UserData がすでに作っている。秘密鍵は研修ユーザーのプロファイルの中にだけある。公開鍵だけを SSM に置く。
+  - 同じ UserId の Linux が、2 分ごとに公開鍵を ec2-user の authorized_keys に取り込む。
+  - SG は、Windows から Linux への 22 を許可済み（10/30 承認）。
+  - LinuxUserSshPublicKeyParam は、この仕組みに置き換わって使っていない。
+- メールの中身: インスタンス名、プライベート IP、ec2-user、接続のしかた（自分の Windows から `ssh ec2-user@<IP>`）、初回のホスト鍵の確認、鍵の取り込みに数分かかること。秘密の値は入らない。宛先は Windows と同じ規則。
+- 前提: 研修生が同じ UserId の Windows を持っていること。Windows Server 2022 には OpenSSH のクライアントが入っている（別の AMI を指定したときは保証しない）。
+- 影響: alphaexapi に、Linux も完成を待ってからメールを送る処理が足される。alphacdk・alphasyscdk・alphasys には追加の変更が無い。リリースの順番は変わらない。staging の確認に「Linux を作る → メール → Windows から ssh」を足した。
+- ユーザーに確かめること: 「SSH の鍵を送る」を「鍵は Windows の中にすでにあるので送らない」に変えてよいか。§10 の了承。
+
+## 2026-12-08 方式案（alphacdk ＃39、§10 を含む）をユーザーが了承した・コードに着手
+
+- **ユーザー承認**: 3 点とも「OK」。
+  1. SSH の鍵は送らない。鍵は Windows の中にすでにある。
+  2. Linux を使う研修生は、同じ UserId の Windows を必ず持つ。
+  3. 方式案全体（§10 を含む）を了承し、コードに入ってよい。
+- 着手を頼む先: alphacdk（テンプレート、NetworkStack の boundary と社内用の共通ユーザー）、alphasyscdk（タスクロールの IAM 権限、TRAINING_EIC_ENDPOINT_ID）、alphaexapi（完成を待ってのキーの発行と 1 通のメール。Windows と Linux の両方）。alphasys は変更なし。
+- リリースの順番（§8）: staging で alphacdk → alphasyscdk → alphaexapi の順に出して確かめる。本番も同じ順に出す。alphasyscdk の本番は、#207 の本番と同じ回にまとめる。deploy や本番の操作は、その都度ユーザーの承認を得る。
+- alpha-network-docs に、外部の人の分の方式が決まったことを知らせる。
+
+## 2026-12-08 alphacdk 側の実装ができた（alphacdk ＃39）・staging の NetworkStack のデプロイは承認待ち
+
+- alphacdk-04 の報告:
+  - NetworkStack に、permissions boundary（研修 VPC の EIC への 3389 の OpenTunnel だけを許す）と、社内用の共通ユーザー（アクセスキーは作らない）を足した。
+  - テンプレートに、RemoteAccessUserParam と IAM ユーザー training-<UserId>（/training/、boundary 付き）を足した。出力は RemoteAccessUserName。
+  - validate-template は通った。staging の cdk diff NetworkStack は追加だけ（2 リソースと出力 3 件）で、削除・変更は無い。
+  - alphasyscdk・alphaexapi が参照する固定の値（boundary の ARN、EIC のエンドポイント ID）は、PR #39 の本文の表に書いてある。
+- ユーザーに聞くこと: staging に NetworkStack をデプロイしてよいか。実行するのは alphacdk。
+- alphasyscdk-17 の報告: alphasyscdk 側を実装した（Draft PR alphasyscdk #210、base staging。着手の承認は、alphasyscdk のセッションでもユーザーに確かめた）。
+  - タスクロールに方式案 §6 の 5 文を足した。対象は user/training/*。CreateUser と PutUserPolicy は boundary の条件付き。DeleteUserPermissionsBoundary は Deny。
+  - TRAINING_EIC_ENDPOINT_ID は、alphacdk の NetworkStack の既存の出力を ImportValue で読む。注意: alphasyscdk がこの出力を読んでいる間、alphacdk はこの出力を変えたり消したりできない。
+  - jest は 53 件が通った。deploy は alphacdk の boundary より先でも失敗しない。ただし研修スタックを作れるのは、boundary が入った後。
+  - 次: alphacdk の staging のデプロイが済んだら、ユーザーの承認を取って diff:staging → deploy:staging。
+- alphaexapi-a6 の報告: alphaexapi 側を実装した（Draft PR alphaexapi #331、base staging、版は上げていない）。
+  - Windows: RemoteAccessUserParam=true を渡す（テンプレートがこのパラメータを持つときだけ）。完成を待ってから（最大 30 分）キーを作り、パスワード・キー・open-tunnel のコマンドを 1 通で送る。
+  - Linux: 完成を待ってから、IP と ssh の手順を 1 通で送る。
+  - 失敗したとき: スタックが完成しなければ送らない。キーを作れなかったときは、その旨を書いてパスワードだけ送る。
+  - ログに秘密の値と宛先が出ないことを、テスト 4 通りで確かめた。全テスト 1152 件が通った。
+  - 次: alphacdk の synth したテンプレートを取り込み、版を 1.0.15 に上げる PR を最後に作る。受け取り先は alphasystem から伝えた。
+  - alphasys への提案（任意）: 作成画面の文言「初期パスワードを…にメールしました」を「作成が完了したら…にメールします」に変える。メールが届くのが数分後になるため。→ 今回の回で入れるかどうかを、ユーザーに聞く。
+- alphaexapi-a6 の報告: #39 の最新のコミット（cd36fb8）で synth したテンプレートを #331 に取り込み、版を 1.0.15 に上げた。#331 がこの件の最後の PR。
+  - テンプレートの違いは、足したものだけ。テストも足した（既定は false、Windows かつ true のときだけユーザーを作る、テンプレートではキーを作らない）。全テスト 1155 件が通った。
+  - #39 がマージの前に変わったら、synth し直して取り込み直す。→ alphacdk に伝える。
+- 3 つの PR がそろった: alphacdk #39 → alphasyscdk #210 → alphaexapi #331（1.0.15）。ユーザーの承認待ちは 2 つ。staging へのデプロイ（alphacdk の NetworkStack → alphasyscdk）と、alphasys の文言を今回の回で変えるか。
+
+## 2026-12-08 alphacdk ＃39・alphaexapi ＃331 をユーザーがマージした・alphasyscdk ＃210 はコンフリクト
+
+- ユーザーの報告: 「alphacdk PR#39 マージ済み」「alphasyscdk PR#210 Conflict が発生しています」「alphaexapi PR#331 マージ済み」。
+- gh で確かめた: #39 は 14:23 にマージ、#331 は 14:26 にマージ。どちらも base は staging。#210 は OPEN で、CONFLICTING。
+- #210 がぶつかっているのは docs/conversations/2026-12-08.md だけ（#209 が先にマージされたため）。lib と test は staging 側で変わっていない。→ alphasyscdk に、staging を取り込んでコンフリクトを解くよう頼んだ。
+- alphasysdeploy の staging の最後は 12/6 の alphasys 1.0.11・alphaexapi 1.0.14。alphaexapi 1.0.15 は、まだ staging に出ていない。
+- **出す順番の注意**: alphaexapi 1.0.15 を staging に出すのは、alphacdk の NetworkStack と alphasyscdk #210 が staging に入った後。先に出すと、タスクロールに IAM の権限が無いため、Windows の作成が失敗してスタックが消える。
+- staging の段取り（順番は §8 で了承済み。各ステップの実行はユーザーの承認の後）:
+  1. alphacdk の NetworkStack を deploy する。
+  2. #210 のコンフリクトを解き、ユーザーがマージする。その後 diff:staging → deploy:staging。
+  3. alphaexapi 1.0.15 を staging にリリースする。
+  4. Windows と Linux を作り、メールが届くか、open-tunnel と ssh で入れるかを確かめる。
+- alphasyscdk-17 の報告: #210 のコンフリクトを解いた（4cb5a38）。ぶつかっていたのは記録ファイルだけで、両方の記録を残した。jest は 53 件が通った。gh で確かめると MERGEABLE。→ ユーザーのマージ待ち。
+
+## 2026-12-08 alphasyscdk ＃210 をマージ・staging の NetworkStack のデプロイと alphasys の文言の変更を承認
+
+- ユーザーの報告: 「alphasyscdk PR#210 マージしました」（gh で確かめた。14:44 にマージ）。
+- **ユーザー承認**: 「推奨通りにお願いします」。
+  1. staging に alphacdk の NetworkStack をデプロイする。alphacdk が実行し、直前に cdk diff が追加だけであることを確かめる。承認は staging だけで、本番は含まない。
+  2. alphasys の作成画面の文言を、今回の回で変える（メールは作成の完了後に届く、という案内にする）。alphasys に文言の案を頼んだ。案はユーザーに見せて了承を取る。Linux のときの案内と、送信失敗の表示の扱いも、あわせて決めてもらう。
+- 次: alphacdk のデプロイ → alphasyscdk の diff:staging（ユーザーの承認は alphasyscdk が直接取る）→ deploy:staging → alphaexapi 1.0.15 と alphasys を staging にリリース → 確かめ。
+- alphacdk-04 の報告: デプロイの直前の cdk diff は想定どおりだった（追加だけ）。ただし、deploy は alphacdk のセッションの自動許可で拒否された。回避はしていない。→ ユーザーが自分で実行する（alphacdk のフォルダーで `npx cdk deploy NetworkStack`。先に NODE_ENV を外す）。alphasystem も代わりには実行しない。終わったら、alphacdk が状態を確かめて知らせる。
+- alphasys-42 の文言の案（まだ直していない。#331 のコードを読んで確かめた）:
+  - 作成の前（CreateInstanceForm）:
+    - Windows: 「作成が完了したら、初期パスワードと接続のしかたを {ユーザー名}@<社のドメイン> にメールします。初回ログイン時にパスワードを変更してください。」
+    - Linux（新しく出す）: 「作成が完了したら、接続のしかた（IP アドレスと ssh の手順）を {server- を除いた部分}@<社のドメイン> にメールします。」名前の形に合わないときは、メールが送られないことを出す。
+  - 作成を押した後（CreateInstanceContent）: 「作成が完了したら、…を {to} にメールします（完了から数分かかります）。」に、「数分たっても届かないときは、管理者に連絡してください。」を添える。
+  - 送信に失敗したときの赤い表示は消す。#331 の後は、送信の失敗が画面に伝わらないため。
+  - 版は 1.0.12（1 本の PR、base staging、Draft）。alphaexapi 1.0.15 と同じ回か、その後に出す。
+  - ユーザーに決めてもらうこと: 「管理者に連絡」の書き方（「管理者」とだけ書くか、具体的な宛先を書くか）。赤い表示を消すか。
+- alphacdk-04 の報告: staging の NetworkStack のデプロイが終わった（ユーザーが実行。14:55〜14:56、UPDATE_COMPLETE）。boundary と社内用の共通ユーザー（アクセスキーはまだ無い）が入った。足された出力は 3 件で、削除・変更は無い。デプロイの記録は Draft PR alphacdk #41。→ alphasyscdk に diff:staging へ進むよう伝えた（承認は alphasyscdk がユーザーから直接取る）。
+
+## 2026-12-08 alphasys の文言の案を了承した
+
+- **ユーザー承認**: 「推奨通りにお願いします」。
+  1. 案内の文は「管理者に連絡してください」とだけ書く。具体的な宛先は書かない。
+  2. 送信に失敗したときの赤い表示は消す。
+  3. 文言の案全体を了承する。Linux の案内と、名前の変更も含む。
+- alphasys に着手を頼んだ。版は 1.0.12。PR は 1 本で、base は staging、Draft。出すのは alphaexapi 1.0.15 と同じ回。
+- alphasys-42 の報告: 文言を直した（Draft PR alphasys #399、base staging、1.0.12）。了承どおり。initialPasswordMail は createdMail { to, osType } に変えた。直す前に落ちるテストを 8 件足した。作成画面のテストは 32 件すべて通った。
+  - 全体のテストのうち、EditProjectInfo の 2 件は前から落ちている。PENDING にも docs にも記録が無い → alphasys に、いつからか、どう扱っているか、原因の見当を聞いた。直すかどうかはユーザーが決める。
+- 次: ユーザーが #399 をマージ（alphasyscdk の deploy:staging とは独立）。
+
+## 2026-12-08 alphasys の EditProjectInfo のテストが全体実行で落ちる件（ユーザーの判断待ち）
+
+- alphasys-42 の調べ（直していない）:
+  - 少なくとも 10/22 から、全体で流したときだけ 2〜3 件落ちる。単独で流すと通る。各回の作業記録に「前からの失敗」と書くだけで、課題として起こしていなかった。
+  - alphasys には jest を流す CI が無い。staging のパイプラインは docker build だけで、テストが落ちても止まらない。テストを流すのは、PR ごとにローカルで手で流すときだけ。
+  - 原因の見当: 画面の不具合ではなく、テストの書き方の問題。129 文字を 1 文字ずつ入れるテストが、全体を並列で流すと 5 秒の上限を超える。続く 2 件は、その巻き添えで落ちると推定している（確かめてはいない）。同じ名前のテストが 2 つある。
+- 案:
+  - 案 1（alphasys の推奨）: 長い文字は paste か delay: null で入れる。同じ名前のテストは名前を分ける。
+  - 案 2: このファイルだけ、時間の上限を延ばす。
+  - 案 3: jest を CI で流す（alphasyscdk も関わる別の話）。
+  - 直さないなら、alphasys の PENDING に既知の失敗として書く。
+- ユーザーに聞く。
+
+## 2026-12-08 alphasyscdk ＃210 の diff:staging（期待どおり）
+
+- alphasyscdk-17 の報告: 15:04〜15:05 に diff:staging を流した。ユーザーの直接の承認を取ってから流した。読むだけ。
+  - 差分があるのは StagingStack だけ。
+  - タスクロールは 5 文が増えるだけ。対象は user/training/*。
+  - タスク定義は replace になる。ただし変わるのは、backend の環境変数に TRAINING_EIC_ENDPOINT_ID が増えることだけ。イメージは変わらない。
+  - ImportValue は解決できた。Shared・RelayAccess・WAF には差分が無い。
+- 記録は Draft PR alphasyscdk #211 に移した。
+- 次: deploy:staging。承認は alphasyscdk がユーザーから直接取る。流すとタスクが 1 回入れ替わる。
+- alphasyscdk-17 の報告: #210 の deploy:staging が終わった。15:06〜15:10 に流し、StagingStack は UPDATE_COMPLETE。ユーザーの直接の承認を取ってから流した。ほかのスタックは no changes。権限と TRAINING_EIC_ENDPOINT_ID は、15:07:35 より後に作るスタックから効く。記録は alphasyscdk #211。
+- 次: alphasys #399 のマージ → alphaexapi 1.0.15・alphasys 1.0.12 を staging にリリース（ユーザーの承認の後）→ Windows と Linux を作って確かめる。
+
+## 2026-12-08 alphasys ＃399 をマージ・alphaexapi 1.0.15 と alphasys 1.0.12 の staging リリースを承認
+
+- ユーザーの報告: 「alphasys #399 をマージしました」（gh で確かめた。15:17 にマージ）。
+- **ユーザー承認**: staging へのリリース → 「はい、お願いします」。
+- staging の ECR を読んだ（承認の範囲内）:
+  - alphasys-backend:1.0.15 は 14:30 に push 済み（#331 のマージ後のビルド）。
+  - staging-alphasys-frontend-ecr-build は 15:17 から実行中（#399）。
+- 段取り: frontend の 1.0.12 ができる → alphasysdeploy の staging に Draft PR（version.json を alphasys 1.0.12・alphaexapi 1.0.15 にする）→ ユーザーがマージ → staging のパイプライン → alphasystem が反映を読む → 確かめのチェックリストをユーザーに渡す。
+- staging-alphasys-frontend-ecr-build が SUCCEEDED。alphasys-frontend:1.0.12 は 15:20 にできた。
+- alphasysdeploy の Draft PR #31 を作った（version.json を alphasys 1.0.12・alphaexapi 1.0.15 にする。base は staging）。手元の feature/alphasys-1.0.11 は staging にマージ済みだったので消した。
+- 確かめのチェックリスト: docs/checklists/2026-12-08-staging-remote-access.md。
+- 次: ユーザーが #31 をマージ → staging のパイプライン → alphasystem が反映を読む → ユーザーがチェックリストで確かめる。
+
+## 2026-12-08 staging に alphasys 1.0.12・alphaexapi 1.0.15 が出た
+
+- ユーザーの報告: 「alphasysdeploy #31 をマージしました」（gh で確かめた。15:30 にマージ）。
+- alphasystem が読んだ結果（staging のリリースの承認の範囲内）:
+  - StagingEcsDeployPipeline は Succeeded（15:30 に開始）。
+  - ECS は staging-alphasys-unified:114（15:31 に登録）。frontend は 1.0.12、backend は 1.0.15。backend には TRAINING_EIC_ENDPOINT_ID が入っている。
+  - running は 1/1、デプロイは COMPLETED。backend・frontend のログの ERROR は、直近 15 分で 0。
+- 次: ユーザーが docs/checklists/2026-12-08-staging-remote-access.md で確かめる。

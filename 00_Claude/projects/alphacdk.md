@@ -231,3 +231,46 @@
 - **連絡（2026-12-07）**: alphasystem-b5 に AWS 側の完了と残りの段取りを、alpha-network-docs-8a にトンネルの値（PSK を除く）を送った。
 - **残りの段取り**: ①ユーザーが AWS コンソールで設定をダウンロード（Yamaha・IKEv2）し、PSK を取る。トンネルの並び順と IP が送った値と一致するかも確かめる。②業務時間外に、alpha-network-docs の手順書で RTX を設定する。③社内の端末から RDP の確認。④RTX の設定後、alphacdk が AWS 側からトンネルと BGP の状態を確かめる。⑤既存の VPN の削除は、研修端末を移した後に別途。
 - **alpha-network-docs の返信（2026-12-07）**: トンネルの値（外側 IP・内側 IP・ASN 64512・各 ID）を手順書に記入してもらった（alpha-network-docs PR #8、`533347a`）。残りの空欄は PSK だけ（ファイルに書かず、実機に手入力）。作業前に、ダウンロードした設定と並び順・値を突き合わせ、食い違えばダウンロード版を正とすることも手順書に明記された。RTX への投入は業務時間外で、日時はユーザーが決める。
+
+## 2026-12-08 ダウンロードした VPN 設定とトンネルの値の突き合わせ
+
+- **突き合わせ結果**: ユーザーが AWS コンソールから設定（Yamaha・IKEv2）をダウンロードした。PSK の行を含まないよう `Select-String`（`tunnel select|remote address|ip tunnel address`）で必要な行だけを取り出してもらい、送った値と比べた。tunnel 1 は `13.192.36.30`、`169.254.207.46/255.255.255.252`、相手 `169.254.207.45`。tunnel 2 は `52.192.239.235`、`169.254.35.6/255.255.255.252`、相手 `169.254.35.5`。並び順・値とも **alpha-network-docs に送った値と一致**し、手順書の値をそのまま使える。残りの段取りの①は完了。PSK はダウンロードしたファイルの中に置いたままにし、RTX の設定後にファイルを削除する。
+
+## 2026-12-08 外部から入る人の IAM ユーザーをインスタンス生成時に発行する件（alphasystem から方式案の依頼）
+
+- **依頼（alphasystem-b5、2026-12-08）**: 12/8 にユーザーが案 A（研修スタックの中に、インスタンスごとの IAM ユーザーを作る。権限は EIC 経由の 3389 の `OpenTunnel` だけ）の大枠を承認した。詳しい方式案とまとめ役を alphacdk が担う。コードの修正は、方式案をユーザーが了承してから。了承は alphasystem が取り、記録は alphasystem の `docs/conversations/2026-12-08.md`。追加で、alphasyscdk から次の 3 点を案に含めるよう依頼があった。タスクロールに足す権限の正確な一覧、`iam:PermissionsBoundary` で作成と付け替えを縛れるか、boundary を誰が作るか。
+- **調べたこと**: `describe-type`（読み取り）で、`AWS::IAM::User` を削除するとき CloudFormation がアクセスキーを自分で消すことを確かめた。そのため、alphaexapi がスタックの外で `CreateAccessKey` を呼んでも、スタックの削除は失敗しない。
+- **方式案**: `docs/design/2026-12-08-外部から入る人のIAMユーザーをインスタンス生成時に発行する-方式案.md`（状態: 了承待ち）。推奨は次のとおり。
+  - キーの渡し方は案 2-b。スタックの完成後に alphaexapi が `CreateAccessKey` を呼び、Secrets Manager は使わない。
+  - 外部ユーザーには `ec2:DescribeInstances` を付けない（大枠からの変更の提案）。
+  - Windows には常に発行する。
+  - Linux（22）は対象にしない。
+  - 社内用の共通ユーザーは同じ PR で作る。アクセスキーはコンソールで手作業で作る。
+  - boundary は alphacdk の NetworkStack で作る。
+  - CloudFormation のサービスロール方式より boundary 方式を選ぶ。
+  - リリースは staging で alphacdk → alphasyscdk → alphaexapi の順に出し、確かめてから本番で同じ順に出す。
+- 方式案は alphasystem-b5 に返した。コードはユーザーの了承後に着手する。
+- **ユーザーの回答（alphasystem-b5 経由、2026-12-08）**: 方式案は了承された（`DescribeInstances` を付けない変更を含む）。初期パスワードとキーは、1 通のメールにまとめてよい。研修生は全員が社のアドレスを持っているので、宛先は今のまま。発行の対象への回答は「Linux の場合、Windows インスタンスから接続することを前提とします。その場合、IP アドレスと SSH の鍵を送る仕組みが欲しいです」。alphasystem の解釈（ユーザーに確認中）は次のとおり: Windows には常に発行する。Linux には IAM ユーザーを作らず、IP と SSH の鍵を送る。この Linux の分を方式案に足すよう依頼された。コードは、足した分の了承の後に着手する。
+- **Linux の分（方式案 §10 を追加、了承待ち）**: 研修生の SSH の鍵の組は、すでに Windows の UserData が研修ユーザーのプロファイルの中に作っている。公開鍵は SSM の `/ssh-keys/<UserId>/public-key` を通して、同じ UserId の Linux の `authorized_keys` に 2 分ごとに取り込まれる（10/31 に staging で確認済み）。そのため、**鍵は送らず、IP と接続のしかただけを完成後の 1 通で送る**ことを推奨した。秘密の値はメールに入らない。宛先は Windows と同じ規則。Launch Template のキーはそのまま残す（`authorized_keys` に並ぶ）。Windows Server 2022 には OpenSSH クライアントがあるので、それを前提にしてよい。alphacdk・alphasyscdk・alphasys への追加の依頼は無く、alphaexapi は Linux のメールを足す。ユーザーの言う「SSH の鍵を送る」は、送らなくてよいことを確認してもらう。
+- **了承（alphasystem-b5 経由、2026-12-08）**: §10 を含む方式案をユーザーが了承した。SSH の鍵は送らない。Linux を使う研修生は、同じ UserId の Windows を必ず持つ。コードに着手する。PR の base は staging で Draft にし、マージはユーザーが行う。staging へのデプロイと本番の操作は、その都度 alphasystem 経由でユーザーの承認を得る。リリースは §8 の順（alphacdk → alphasyscdk → alphaexapi）。alphasyscdk と alphaexapi には、alphasystem から着手を伝える。両方が参照する固定の ARN・名前・環境変数は PR に書く。
+- **実装（2026-12-08、PR #39）**:
+  - `lib/constructs/remote-access-iam-construct.ts` を新しく作った。中身は boundary `policy/training/alphacmc-training-user-boundary` と、社内用の共通ユーザー `alphacmc-<env>-eic-rdp-shared`（パス `/eic/`、アクセスキーは作らない）。NetworkStack から呼び、出力 `TrainingUserBoundaryArn`・`EicRdpSharedUserName`・`EicEndpointId` を足した（Export なし）。
+  - `lib/ec2-native-template-stack.ts` に次を足した。
+    - パラメータ `RemoteAccessUserParam`（既定 `false`）。
+    - 条件 `CreateRemoteUser`（Windows かつ `true` のとき）。
+    - IAM ユーザー `training-<UserId>`（パス `/training/`、boundary 付き）。インラインポリシーは `OpenTunnel` だけで、3389 とこのインスタンスの IP/32 に限る。
+    - 出力 `RemoteAccessUserName`。
+  - README に説明を足した。
+- **確認**:
+  - `validate-template` は通った（`CAPABILITY_NAMED_IAM`）。
+  - staging の `cdk diff NetworkStack` は**追加だけ**だった（ManagedPolicy と User の 2 リソース、出力 3 件）。
+  - EIC の ID は staging が `eice-0f5a2d5b47471686e`、本番が `eice-0f719d0b05ec6d3c7`（alphasyscdk が `TRAINING_EIC_ENDPOINT_ID` に入れる値）。
+- **次**: staging への NetworkStack のデプロイは、alphasystem 経由でユーザーの承認を得てから行う。テンプレートの JSON（`out/Ec2NativeTemplateStack.template.json`）は alphaexapi が取り込む。
+- **alphaexapi への取り込み（alphasystem-b5 から、2026-12-08）**: alphaexapi が、#39 の `cd36fb8` で synth したテンプレートを #331 に取り込み、版を 1.0.15 にした。**#39 のマージ前に `lib/ec2-native-template-stack.ts`（と `userdata/`）を変えたら、alphasystem に知らせる**。alphaexapi が取り込み直す。staging への NetworkStack のデプロイは、まだユーザーの承認待ち。
+- **staging へのデプロイの承認（alphasystem-b5 経由、2026-12-08）**: ユーザーが「推奨通りにお願いします」と答え、staging の NetworkStack のデプロイを承認した。本番は含まない。デプロイ直前の `cdk diff` を見ると、追加だけ（ManagedPolicy・User と出力 3 件）で、想定どおりだった。`cdk deploy` は alphacdk のセッションの自動許可で拒否されたので、回避はしていない。ユーザーに実行を依頼した（`Remove-Item Env:NODE_ENV -ErrorAction SilentlyContinue; npx cdk deploy NetworkStack`）。デプロイの後、alphacdk が結果を確かめて alphasystem に知らせる。その後に alphasyscdk の diff:staging に進む。
+- **PR の扱い（2026-12-08）**: PR #39 はユーザーがマージ済みだった。プッシュ前の確認（OPEN でなければ止める）が働き、マージ済みの PR にはプッシュしていない。記録は新しいブランチ `feature/remote-access-iam-deploy-1208` に移して、Draft PR #41 を作った。マージ済みのローカルブランチは削除した。
+- **staging へのデプロイ結果（ユーザーが実行、2026-12-08 14:55〜14:56 JST）**: NetworkStack は `UPDATE_COMPLETE`（開始は 05:55:48 UTC）。足されたのは次の 2 つで、どちらも CREATE_COMPLETE。
+  - boundary `arn:aws:iam::570024666076:policy/training/alphacmc-training-user-boundary`。中身は、`OpenTunnel` を EIC `eice-0f5a2d5b47471686e` に対して許すだけで、条件は `remotePort=3389`・`privateIpAddress` が `10.50.0.0/16`。
+  - 共通ユーザー `alphacmc-staging-eic-rdp-shared`（パス `/eic/`、インラインポリシー `OpenTunnelRdp`、アクセスキー 0 件）。
+  - 出力 `EicEndpointId`・`EicRdpSharedUserName`・`TrainingUserBoundaryArn` が出た。
+  - 中身は読み取りで確かめた。alphasystem に知らせ、次は alphasyscdk の diff:staging。共通ユーザーのアクセスキーは、使う時点でユーザーがコンソールで作る。

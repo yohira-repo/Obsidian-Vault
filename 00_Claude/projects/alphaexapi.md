@@ -3599,3 +3599,41 @@ alphacdkのstagingにマージ済み(PR #18・#21・#23)。`npm run synth:native
   - 「マージの前に alphasyscdk に知らせる」は取り消し。alphasyscdk には、アプリが本番に出た後に alphasystem から知らせる。
   - 記録の #329 は、いつマージしてもよい。
 - #328 のタイトルと本文を、そのとおりに直した。
+
+## 2026-12-08 研修インスタンスの IAM ユーザーの件（予告、alphacdk の方式案まで着手しない）
+
+- alphasystem-b5 から（予告）: 12/8 にユーザーが案 A を承認した。内容は次のとおり。
+  - 研修スタックに、インスタンスごとの IAM ユーザーを入れる。権限は EIC の OpenTunnel・3389・そのインスタンスの IP に絞る。
+  - アクセスキーは、Windows の初期パスワードと同じメールで送る。
+  - スタックを消すと、ユーザーとキーも消える。
+- まとめ役は alphacdk。シークレットキーの受け渡し方と alphaexapi の担当範囲は、alphacdk が方式案を作るときに決める。**それまで alphaexapi は着手しない。**
+- 記録の元は、alphasystem の docs/conversations/2026-12-08.md。
+- お尋ねに、コードから分かる範囲で答えた。
+  - 初期パスワードのメールの宛先は <ユーザー名>@alphacmc.co.jp。ユーザー名を省略したときは、インスタンス名から client- を除いた userId になる。研修生本人に届くのは、社のメールボックスを持ち、そのローカル部が一致するときだけ。本番の SES は送れるが、staging は sandbox で未検証のアドレスには送れない。
+  - alphasys のログインは Google で、ドメインは絞っていない。ただし、alphaexapi の社員向け API（member/aws-instance を含む）は EmployeeGuard で守っている。研修生が使うには、alp_users に登録され、退職日を過ぎていないことが要る。実際に登録されているかは、DB を読まないと分からない（本番はユーザーの承認が要る）。
+
+## 2026-12-08 研修インスタンスの外部接続に着手した（alphacdk ＃39、＃331）
+
+- alphasystem-b5 から（ユーザーの了承）:
+  - alphacdk #39 の方式案（§7・§10）を、12/8 にユーザーが了承した。研修生は全員が社のアドレスを持つので、宛先は今のまま。
+  - Windows は、RemoteAccessUserParam=true を渡し、完成を待ってから CreateAccessKey を呼ぶ。初期パスワード・キー・open-tunnel のコマンドを 1 通で送る。
+  - Linux は、完成を待ってから、IP・ec2-user・自分の Windows からの ssh の手順を 1 通で送る。鍵は送らない。
+  - キーと秘密の値をログに出さないことを、テストで確かめる。
+  - **再送の機能は作らない。**
+  - PR は base staging の Draft にする。**版を上げるのは最後の PR**（alphacdk の synth のテンプレートを取り込む PR で 1.0.15 にする）。
+  - **リリースは alphacdk → alphasyscdk → alphaexapi の順で、alphaexapi が最後。**
+- ユーザーの承認: @aws-sdk/client-iam を入れるために、CodeArtifact のトークンを取り直してよい（12/8）。
+- Draft PR #331 を作った（コードとテスト。版は上げない）。作りの細部は docs/design/2026-12-08-研修インスタンスの外部接続-alphaexapiの作り.md。
+  - RemoteAccessUserParam は、テンプレートが持つときだけ渡す（取り込む前に staging に出ても壊れない）。
+  - キーを作れなかったときも、パスワードのメールは送る。スタックが完成しなかったときは送らない。
+  - 応答の initialPasswordMailSent は true のまま。メールは作成の完了後に届くので、alphasys の文言の変更（任意）を知らせる。
+  - typecheck を通し、全テスト 1152 件が通った。
+- 残り: alphacdk の synth のテンプレートを取り込み、版を上げる PR。alphasyscdk の権限（§6）と TRAINING_EIC_ENDPOINT_ID。
+
+## 2026-12-08 alphacdk ＃39 のテンプレートを取り込み、1.0.15 に上げた（＃331）
+
+- alphasystem-b5 から（alphacdk の案内）: #39 のブランチで npm run synth:native を流し、out/Ec2NativeTemplateStack.template.json を cdk.template/ に取り込む。#39 はまだマージされていないので、最新のコミットで synth する。取り込みと版の上げ（1.0.15）を、最後の PR にする。
+- alphacdk の作業フォルダーは別のセッションが使っているので、cd36fb8 を scratchpad の worktree に出して synth した。終わった後に worktree は消した。
+- 違いは、足したものだけ（RemoteAccessUserParam・CreateRemoteUser・RemoteAccessUser・出力 RemoteAccessUserName）。Instance は変わっていない。アカウント ID の直書きは無い。
+- #331 に取り込み、版を 1.0.15 に上げた。**#331 がこの件の最後の PR。** #39 がマージ前に変わったら、synth し直す。
+- typecheck を通し、全テスト 1155 件が通った。
