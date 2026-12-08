@@ -8376,6 +8376,16 @@ Parameter Store のシークレットは `scripts/register-secret-parameters.py`
   - 手元の設定（`~/.claude/settings*.json`、alphasystem の `.claude/`）に `disableRemoteControl` は無い。メッセージが admin への連絡を促しているので HIPAA 構成でもない。
   - 公式ドキュメントでは、Team・Enterprise では Remote Control が既定でオフで、組織の Owner が [claude.ai/admin-settings/claude-code](https://claude.ai/admin-settings/claude-code) の **Remote Control** のトグルをオンにする必要がある。Zero Data Retention の組織はオンにできない。Enterprise のカスタムロールで管理している場合は、ロールに「cloud sessions」と「Claude Code remote control」の権限が要る。
   - → 組織の Owner にトグルをオンにしてもらうかをユーザーが決める。オンになるまで、別の PC のセッション同士のやり取りは試せない。
+- **試した結果・2（12/8、Remote Control がオンになった後）**: Windows の `alphasystem-main` から MacBook のセッション `macbook-air-local-hashed-nest`（Remote Control）へ `SendMessage` し、相手から「受け取りました。」が `SendMessage` で返ってきた。**別の PC のセッション同士で、送信・受信・返事の往復ができると確かめた。**
+  - 相手は `ListAgents` に `Remote Control` の印つきで出る。名前は `/rename` しないと自動の名前になる。
+  - 別の PC への送信は、相手が読んだかどうかを送る側に返さない（返事で確かめる）。
+  - → 次は、CLAUDE.md の「セッション間の連携ルール」を別の PC 前提に直す方式案を出す（直すのは了承の後）。
+- **ユーザーの了承（「その5つで方式案を作ってください」）**: 5 つの決まり（Remote Control をオン・名前の固定・offline にも送ってよい・受信ファイルは同じ PC の中だけ・パネルは pull するまで見えない）で方式案を作る → [docs/design/2026-12-08-セッション間連携-別PC-方式案.md](../design/2026-12-08-セッション間連携-別PC-方式案.md)（CLAUDE.md を直すのは方式案の了承の後）。
+- **名前の付け方（ユーザー決定）**: 使える PC は Windows 2 台と Mac（使いやすければ PC は増やせる）。子リポジトリは同じリポジトリを複数立ち上げることが少ないので案どおり `<リポジトリ>-<PC>`。alphasystem は役割が複数あるので `alphasystem-<役割>-<PC>` にする。役割の呼び名（coord・design・docs）と PC の呼び名（win1＝ALPHA133・win2・mac）は案として提示中。
+- **ユーザーの了承（「その呼び名と方式案で CLAUDE.md を直してください」）**: 役割の呼び名 `coord`・`design`・`docs`、PC の呼び名 `win1`（ALPHA133）・`win2`・`mac` と、方式案の 5 つの決まりを了承。CLAUDE.md の「セッション間の連携ルール」に「別の PC のセッションとの連携」の段落を足し、受信ファイル方式を「同じ PC の中だけ」に書き換えた。
+  - このセッションの名前は `alphasystem-coord-win1` に変える（ユーザーが `/rename`）。
+  - 子リポジトリのセッションへは、起動中なら `SendMessage` で知らせる。
+- **ユーザーの了承（「自動でつなぐ設定も CLAUDE.md に足してください」）**: 各 PC で一度だけ **Enable Remote Control for all sessions** をオンにする（VS Code 拡張はコマンドメニューの Settings、CLI は `/config`）ことを CLAUDE.md に足した。`/rename` は毎回要る。接続に失敗したら、ネットワークがつながってから `/remote-control` を打ち直す。
 
 ## 2026-12-08 外部からインスタンスへ入るための IAM ユーザーを、インスタンス生成時に発行する方式案（未承認）
 
@@ -8578,3 +8588,44 @@ Parameter Store のシークレットは `scripts/register-secret-parameters.py`
   - ECS は staging-alphasys-unified:114（15:31 に登録）。frontend は 1.0.12、backend は 1.0.15。backend には TRAINING_EIC_ENDPOINT_ID が入っている。
   - running は 1/1、デプロイは COMPLETED。backend・frontend のログの ERROR は、直近 15 分で 0。
 - 次: ユーザーが docs/checklists/2026-12-08-staging-remote-access.md で確かめる。
+
+## 2026-12-08 staging の確かめ: Windows のメールが届かない → 研修スタックの作成が IAM の権限で失敗していた
+
+- ユーザーの報告: 「メールが届きません」。
+- alphasystem が staging を読んだ結果（読むだけ）:
+  - 15:54 に client-yohira-stack の作成が始まった。
+  - IAM ユーザー RemoteAccessUser が CREATE_FAILED。タスクロールに、user training-yohira への iam:GetUser が許されていない。
+  - ロールバックでも、iam:DeleteUserPolicy が同じ理由で拒否された → スタックは DELETE_FAILED。IAM ユーザーは作られていない（NoSuchEntity）。
+  - **インスタンスは残って running のまま**（ロールバックが途中で止まったため）。
+  - alphaexapi は WARN「スタックが完成しなかったため、メールは送らない」を出した。設計どおり。
+- 原因の見立て:
+  - タスクロールの許可は Resource が user/training/*（パス付き）。
+  - ところが CloudFormation は、作成の前と削除の前に、名前だけで GetUser・DeleteUserPolicy を呼ぶ。ユーザーがまだ無い（または既に無い）と、IAM はパスの無い ARN（user/training-yohira）で権限を判定するので、user/training/* に当たらない。
+  - 単体テストは、操作の名前が揃っているかだけを見ていた。ARN の形は staging で初めて分かった。
+- 直し方の案（alphasyscdk に詳しい案を頼む。ユーザーの了承の後に着手）: 名前だけで呼ばれる操作（Get・List・Delete 系）は、Resource に user/training-*（パス無しの形）も足す。CreateUser・PutUserPolicy の boundary の条件はそのまま。
+- 片付け（ユーザーの承認待ち）: client-yohira-stack を、RemoteAccessUser を残す指定（retain）で削除し直す。IAM ユーザーは実在しないので、残すものは無い。インスタンスは消える。
+- alphasyscdk-17 の答え（コードはまだ直していない）: 見立てのとおり。#210 で Resource をパス付きだけにしたのは見落とし。
+  - 案 A（推奨）: Get・List・Delete 系の 2 文と Deny の文の Resource に、パス無しの user/training-* を足す。CreateUser・PutUserPolicy（boundary の条件付き）と CreateAccessKey は、パス付きのまま変えない。
+  - 案 B: user/* に広げる。範囲が広すぎるので勧めない。
+  - パス無しの ARN が当たるのは、ルートのパスにいて名前が training- で始まるユーザーと、/training-…/ のパスのユーザーだけ。社内用の共通ユーザーには当たらない。→ 本番の前に、staging と本番に名前が training- で始まるユーザーがいないことを読んで確かめる（ユーザーの承認が要る）。タグの条件で絞る案は使えない（実在しないユーザーにはタグが無い）。
+  - テスト: パス付きとパス無しの形が、どの文に入るかを確かめる。IAM の * の当たり方をまねて、当たる名前・当たらない名前を確かめる。CloudFormation が実在しないユーザーに呼ぶ操作が、パス無しの ARN で許されていることも確かめる。
+  - 段取り: ユーザーの了承 → 新しい Draft PR → training- で始まるユーザーがいないことを読んで確かめる → diff:staging → deploy:staging → staging で作成・削除を確かめ直す → 本番は #207・#210 とまとめて出す。
+- ユーザーに聞くこと: 案 A でよいか。training- で始まるユーザーを読むのを誰がやるか（staging・本番）。client-yohira-stack の片付け（前から聞いている）。
+
+## 2026-12-08 案 A で直す・training- のユーザーを読む・staging のスタックを片付ける（ユーザー承認）
+
+- **ユーザー承認**: 「推奨通りにお願いします」。
+  1. 案 A で直す。alphasyscdk が新しい Draft PR を作る。
+  2. alphasystem が、staging と本番の IAM ユーザーの名前を読み、training- で始まるユーザーがいないことを確かめる。読むのは名前だけ。本番を読むことも、この承認に含む。
+  3. alphasystem が、staging の client-yohira-stack を、RemoteAccessUser を残す指定（retain）で削除し直す。
+- 結果（alphasystem が実行・読んだ）:
+  - 名前が training- で始まるユーザーと、パスが /training で始まるユーザーは、staging・本番とも 0 人。案 A で足すパス無しの ARN が、ほかのユーザーに当たることは無い。
+  - client-yohira-stack は削除が完了した（DELETE_COMPLETE で消えた）。インスタンスは terminated。IAM ユーザー training-yohira は実在しない（NoSuchEntity）。
+- 次: alphasyscdk が案 A の Draft PR を作る → diff:staging → deploy:staging（どちらも alphasyscdk がユーザーの承認を取る）→ staging で作成・削除を確かめ直す。
+- alphasyscdk-17 の報告: 案 A を Draft PR alphasyscdk #212（#211 の上に積んだ）にした。jest は 58 件が通った。16:08〜16:09 に diff:staging を流した（ユーザーの直接の承認を取ってから）。
+  - ポリシーの差分は期待どおり。
+  - タスク定義の replace も出た。イメージが 1.0.11→1.0.12、1.0.14→1.0.15 になる。これは自動リリースによるいつものドリフト。
+  - alphasystem から回答: 今 staging で動いているのは :114（1.0.12・1.0.15）で、diff の版と同じ。deploy:staging をしても版は変わらない。
+- 次: deploy:staging（承認は alphasyscdk がユーザーから直接取る）→ ユーザーがチェックリストで確かめ直す。
+- alphasyscdk-17 の報告: #212 の deploy:staging が終わった。16:10〜16:15 に流し、UPDATE_COMPLETE（ユーザーの直接の承認を取ってから流した）。版は変わっていない（:114 のまま 1.0.12・1.0.15）。直した権限は、16:11:49 より後に作るスタックから効く。記録は alphasyscdk #212（a60eb7e）。
+- 次: ユーザーが docs/checklists/2026-12-08-staging-remote-access.md の 1 から確かめ直す。

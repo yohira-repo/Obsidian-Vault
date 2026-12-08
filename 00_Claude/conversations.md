@@ -1513,3 +1513,18 @@ Draft PR [#6](https://github.com/yohira-repo/Obsidian-Vault/pull/6) に、先行
 ### 残
 - 利用者がこの PC で設定をオンにし、空の 12/4 ノートを削除して作り直して動作確認する。
 - 他の PC でも同じ設定をオンにする。
+
+## 2026-12-08 Daily 前日分引き継ぎ（Templater）を他の PC へ展開する手順
+
+### 確定
+- 利用者が、Daily ノートの前日分引き継ぎを他の PC（Windows・Mac）でも使うと決定。
+- 必要なファイル（`.obsidian/plugins/templater-obsidian/` 一式・`.obsidian/community-plugins.json`・`00_Claude/templates/Daily.md`）は 12/5 の自動バックアップで origin/main に反映済み。手でコピーする必要はない。
+- 各 PC での手順（この順で行う）:
+  1. obsidian-git の Pull（または `git pull`）で Vault を最新にする
+  2. Obsidian を再起動する
+  3. 「設定 → Templater → Trigger Templater on new file creation」をオンにする（端末ごとの設定で git では共有されない）
+  4. その PC で Daily ノートを作り、前日分が写るか確認する
+- 3 より前に Daily ノートを作ってしまった場合は、空のノートを削除して作り直す。
+
+### 残
+- 他の PC での実施と動作確認（利用者）。

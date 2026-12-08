@@ -2215,3 +2215,38 @@
 - このセッションでユーザーの直接の承認を取ってから流した（#210 は 14:44 にマージ済み。staging と同じ中身のブランチから）。
 - 結果: StagingStack が UPDATE_COMPLETE（15:10:33）。TaskDefinition 15:07:24、タスクロールのポリシー 15:07:35、ECS サービス 15:10:21（安定まで待って完了）。SharedStack・StagingRelayAccessStack・StagingWafStack は no changes。
 - 次: alphaexapi の staging へのリリース → alphasystem が staging で確かめる（方式案 §8 の 4・§9）。本番は alphacdk → alphasyscdk（#207 と #210 をまとめて）→ alphaexapi の順で、diff:prod・deploy:prod はその都度ユーザーの承認。
+
+## 2026-12-08 staging で研修スタックの IAM ユーザーの作成が失敗した件（方式案を alphasystem に返した）
+
+- alphasystem-b5 から（staging を alphasystem が読んだ結果）: 15:54 の client-yohira-stack で RemoteAccessUser が CREATE_FAILED（iam:GetUser on user training-yohira の権限不足）。ロールバックも DELETE_FAILED（iam:DeleteUserPolicy の権限不足）。IAM ユーザーは作られていない（NoSuchEntity）。インスタンスは running のまま。片付け（retain で消し直す）は alphasystem がユーザーの承認を取って行う。本番の段取りは、直って staging で通るまで止める。
+- 原因: IAM は、実在しないユーザーへの呼び出しをパス無しの ARN（user/training-yohira）で判定する。CloudFormation は作成の前の GetUser（同名の有無の確認）と、ロールバックの削除で、実在しない状態のユーザーを呼ぶ。#210 の Resource は user/training/*（パス付き）だけだったので当たらなかった（#210 の見落とし）。CreateUser（作るときのパスで判定）・PutUserPolicy・CreateAccessKey（実在した後に呼ぶ）は今のままで通る。
+- 方式案（alphasystem に返した。ユーザーにはまだ。コードは未着手）:
+  - 案 A（推奨）: TrainingUserManage・TrainingUserDelete・DenyTrainingUserBoundaryRemoval の Resource に、パス無しの arn:aws:iam::<acct>:user/training-* を足す。CreateWithBoundary・AccessKey は user/training/* のまま（boundary の条件もそのまま）。
+  - 案 B: user/* に広げる（勧めない）。
+  - 触れる範囲: user/training-* が当たるのは、ルートのパスで名前が training- で始まるユーザーと、パスが /training-…/ で始まるユーザーだけ。/eic/ の共通ユーザーには当たらない。本番の前に、staging・本番で training- で始まるユーザーが 0 人であることを確かめる（ユーザーの承認）。タグの条件は、実在しないユーザーにはタグが無いので使えない。
+  - テスト: ARN を作る関数を export し、Manage・Delete・Deny は両方の形、Create・AccessKey はパス付きだけであること、IAM の * の当たり方で user/training-yohira・user/training/training-yohira に当たり、user/eic/…・user/yohira に当たらないことを確かめる。
+  - 段取り: ユーザーの了承 → 新しい Draft PR → training- のユーザーの有無を読む（承認）→ diff:staging・deploy:staging（承認）→ alphasystem が作成・削除を確かめ直す → 本番は #207・#210 とまとめる。
+
+## 2026-12-08 案 A（研修用 IAM ユーザーにパス無しの ARN を足す）を了承・実装
+
+- ユーザーが案 A を了承（alphasystem の調整セッションで「推奨通りにお願いします」。このセッションでも直接確かめ「着手してよい」）。
+- 前提の確認（alphasystem がユーザーの承認の範囲で読んだ）: 名前が training- で始まる IAM ユーザーと、パスが /training で始まるユーザーは staging・本番とも 0 人。client-yohira-stack は retain の指定で削除し直し、完了（インスタンス terminated、training-yohira は実在しない）。
+- 実装: 新しいブランチ feature/training-user-pathless-arn（#211 の記録の上に積む。#211 は docs だけ）。
+  - lib/constructs/ecs.ts: trainingUserResourceArns（withPath = user/training/*、pathless = user/training-*）と trainingUserPolicyStatements（⑪ の 5 文を返す関数）を export。TrainingUserManage・TrainingUserDelete・DenyTrainingUserBoundaryRemoval の Resource を両方の形に。CreateWithBoundary・AccessKey はパス付きだけ（boundary の条件もそのまま）。文の中身・順番はほかに変えていない。
+  - test/ecs-task-role.test.ts に 5 件: (a) Manage・Delete・Deny は両方の形 (b) Create・AccessKey はパス付きだけ・boundary の条件 (c) IAM の * の当たり方で user/training-yohira・user/training/training-yohira に当たり、user/eic/…・user/yohira・user/admin/training-yohira に当たらない (d) CloudFormation が実在しないユーザーに呼ぶ 13 の操作がパス無しの ARN で全部許されている、パス無しでは CreateUser・PutUserPolicy・CreateAccessKey・PutUserPermissionsBoundary を許さない。jest 58 件すべて通過。
+- 次: Draft PR（base は staging）→ diff:staging・deploy:staging（それぞれユーザーの承認）→ alphasystem が staging で作成・削除を確かめ直す。
+
+## 2026-12-08 ＃212 の diff:staging（16:08〜16:09）
+
+- このセッションでユーザーの直接の承認を取ってから流した（読むだけ）。差分は StagingStack だけ（Shared・RelayAccess・WAF は差分なし）。
+  1. [~] IAM::Policy ECS/ECSTaskRole/DefaultPolicy: TrainingUserManage・TrainingUserDelete・DenyTrainingUserBoundaryRemoval の Resource が user/training/* だけから [user/training-*, user/training/*] になるだけ。期待どおり。
+  2. [~] ECS::TaskDefinition replace（見込みと違った）: イメージが frontend 1.0.11→1.0.12、backend 1.0.14→1.0.15。alphasysdeploy の version.json が staging のリリース（30e5072 release(staging): alphasys 1.0.12, alphaexapi 1.0.15、ブランチ feature/alphasys-1.0.12）で上がっていて、CFN のタスク定義は 1.0.11・1.0.14 のまま（自動リリースが CFN の外でタスク定義を作るドリフト）。ほかの項目の差分は無し。
+- deploy:staging の前に、staging で今動いているイメージが 1.0.12・1.0.15 であることを確かめる（同じなら差分は無害。違えば止める）。
+
+## 2026-12-08 ＃212 の deploy:staging（16:10〜16:15）
+
+- ユーザーの承認（このセッション）: 「staging の ECS の今のイメージを読み、1.0.12・1.0.15 と一致したら deploy:staging を流す。違えば止める」という段取り。
+- 読んだ結果: staging-alphasys-unified:114、COMPLETED 1/1、alphasys-frontend:1.0.12・alphasys-backend:1.0.15（alphasystem-b5 の把握とも一致）。diff の "+" と同じなので流した。
+- 結果: StagingStack が UPDATE_COMPLETE（16:15:27）。TaskDefinition 16:11:38、タスクロールのポリシー 16:11:49、ECS サービス 16:15:15（安定まで待って完了）。Shared・RelayAccess・WAF は no changes。
+- 次: alphasystem が staging で研修スタックの作成・削除を確かめ直す（16:11:49 以降に作るスタックから効く）。通ったら本番は alphacdk → alphasyscdk（#207・#210・#212 をまとめて）→ alphaexapi。
+- PR の順番: #212 は #211（docs だけ）の上に積んだので、#211 → #212 の順にマージしてもらう。

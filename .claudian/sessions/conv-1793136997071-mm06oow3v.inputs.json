@@ -206,6 +206,57 @@
       "contentDigest": "64b9ada7f6bd55b54a40643aa00ee2aec34e030c4bef9ace667d795351564ef1",
       "providerUserMessageId": "2ef69fc0-5a94-458e-b185-5dd1243f3e95",
       "providerAssistantMessageId": "44402fe8-3228-493e-b0be-67481f5c0246"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1796685724325-jcptmln",
+      "userTurnOrdinal": 14,
+      "state": "accepted",
+      "localMessageId": "msg-1796685724304-yrpedst",
+      "timestamp": 1796685724304,
+      "rawDisplayText": "dailyページ　プロジェクト状況　以前の内容をコピーするようにしたと思いますが、他のPCでも実施したいです。何をコピーすればよいですか？",
+      "canonicalText": "dailyページ　プロジェクト状況　以前の内容をコピーするようにしたと思いますが、他のPCでも実施したいです。何をコピーすればよいですか？",
+      "context": {
+        "editorSelection": {
+          "notePath": "01_Daily/2026-12-08.md",
+          "mode": "selection",
+          "selectedText": "プロジェクト状況",
+          "lineCount": 1,
+          "startLine": 66
+        }
+      },
+      "images": [],
+      "contentDigest": "72dd90700b6da0d0a309163db0a65ea06ec4d45714f3f246838e873b756de255",
+      "providerUserMessageId": "c66e6557-232f-4b15-93cc-991a35019bab",
+      "providerAssistantMessageId": "b164850a-b2d4-4229-bdd3-95bab86ea3da"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1796685934102-6wfma32",
+      "userTurnOrdinal": 15,
+      "state": "accepted",
+      "localMessageId": "msg-1796685934086-ittrfdq",
+      "timestamp": 1796685934086,
+      "rawDisplayText": "Templater の度の設定をオンにしますか？",
+      "canonicalText": "Templater の度の設定をオンにしますか？",
+      "images": [],
+      "contentDigest": "ddbc4af78a87d847187b2554f71d4d64ef3131a3f788dadb5282266275375b6b",
+      "providerUserMessageId": "b3d60ff0-3340-41ae-beba-f4fededc3873",
+      "providerAssistantMessageId": "049158dc-3f78-4322-b875-a8f4c7d3e855"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1796733667710-xyp8hlu",
+      "userTurnOrdinal": 16,
+      "state": "accepted",
+      "localMessageId": "msg-1796733667677-tn25e6o",
+      "timestamp": 1796733667677,
+      "rawDisplayText": "/daily-sync",
+      "canonicalText": "/daily-sync",
+      "images": [],
+      "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
+      "providerUserMessageId": "18d5ea21-991e-4943-8a8b-1f91f1c2c874",
+      "providerAssistantMessageId": "852f82f1-92c6-46b0-802e-13e9ed227897"
     }
   ]
 }
