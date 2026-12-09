@@ -257,6 +257,20 @@
       "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
       "providerUserMessageId": "18d5ea21-991e-4943-8a8b-1f91f1c2c874",
       "providerAssistantMessageId": "852f82f1-92c6-46b0-802e-13e9ed227897"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1796767893046-76v3j0e",
+      "userTurnOrdinal": 17,
+      "state": "accepted",
+      "localMessageId": "msg-1796767893023-b54qp3f",
+      "timestamp": 1796767893023,
+      "rawDisplayText": "/daily-sync",
+      "canonicalText": "/daily-sync",
+      "images": [],
+      "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
+      "providerUserMessageId": "dfc20340-a7ab-4452-98ae-656e5dc89724",
+      "providerAssistantMessageId": "5e068c8c-4e61-45bc-a322-2a772261c58c"
     }
   ]
 }

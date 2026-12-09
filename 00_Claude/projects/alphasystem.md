@@ -8629,3 +8629,101 @@ Parameter Store のシークレットは `scripts/register-secret-parameters.py`
 - 次: deploy:staging（承認は alphasyscdk がユーザーから直接取る）→ ユーザーがチェックリストで確かめ直す。
 - alphasyscdk-17 の報告: #212 の deploy:staging が終わった。16:10〜16:15 に流し、UPDATE_COMPLETE（ユーザーの直接の承認を取ってから流した）。版は変わっていない（:114 のまま 1.0.12・1.0.15）。直した権限は、16:11:49 より後に作るスタックから効く。記録は alphasyscdk #212（a60eb7e）。
 - 次: ユーザーが docs/checklists/2026-12-08-staging-remote-access.md の 1 から確かめ直す。
+
+## 2026-12-09 staging 確かめ直し: 手順 2 の open-tunnel が失敗
+
+- 手順 1（Windows 作成・メール受信）は通った。手順 2 でメールのコマンドを実行すると `ec2:DescribeInstanceConnectEndpoints` の UnauthorizedOperation（境界に許可が無い）。
+- 原因: CLI の open-tunnel は、エンドポイントの DNS 名が渡されないと Describe を呼んで DNS 名を引く。案 A は「Describe を与えない」設計のため、ここで止まる。
+- 回避: `--instance-connect-endpoint-dns-name` を付ければ Describe を呼ばない（aws-cli 2.35.9 の help で確認）。staging の DNS 名は読み取り済み。
+- 恒久策の案（未承認）: alphaexapi のメールのコマンドに `--instance-connect-endpoint-dns-name` を加える（IAM は変えない）。
+
+## 2026-12-09 staging の確かめ直しが通った・恒久策は案 1（ユーザー承認）
+
+- ユーザーの報告: `--instance-connect-endpoint-dns-name` を付けて再実行し、チェックリストの 1〜4（Windows 作成・open-tunnel で RDP・Linux 作成と Windows からの ssh・両方の削除）がエラーなく通った。
+- alphasystem が staging の IAM を読んだ: 削除後、名前が training- で始まるユーザーは 0。
+- **ユーザー承認**: 恒久策は案 1（環境変数 `TRAINING_EIC_ENDPOINT_DNS_NAME` で DNS 名を渡し、メールのコマンドに `--instance-connect-endpoint-dns-name` を加える。IAM は変えない）。
+- 調べて分かったこと: `TRAINING_EIC_ENDPOINT_ID` は alphasyscdk の ecs.ts が NetworkStack の export（`NetworkStack-EicEndpointIds`）から入れている。ところが CloudFormation の `AWS::EC2::InstanceConnectEndpoint` は Id しか返さないので、DNS 名を同じやり方では export できない。値をどこから取るかをユーザーに確認する。
+- **ユーザー承認（DNS 名の出所）**: alphasyscdk がデプロイのたびに EIC エンドポイントを Describe して DNS 名を読み（AwsCustomResource）、ECS の環境変数 `TRAINING_EIC_ENDPOINT_DNS_NAME` に入れる。手で値を書かない。直すのは alphasyscdk と alphaexapi で、alphacdk は変えない。
+  - 順序: alphasyscdk（環境変数を足す）→ alphaexapi（メールのコマンドに足す。値が空なら今のコマンドのまま）。各リポジトリの Draft PR はユーザーがマージする。
+  - その後の段取り: 両方の PR がマージされたら、alphasyscdk の diff:staging・deploy:staging → alphaexapi の staging リリース（それぞれユーザー承認）→ staging でメールのコマンドを手を加えずに実行して通るか確かめる → 本番へ。alphasyscdk・alphaexapi へは 12/9 に SendMessage で依頼した（方式案は各セッションでユーザーに示して了承を得る）。
+
+## 2026-12-09 alphasyscdk ＃214（DNS 名の環境変数）の Draft PR ができた
+
+- alphasyscdk から連絡: ユーザー承認のうえで Draft PR #214（base staging）を作った。staging にはまだ入れていない。
+  - AwsCustomResource で describeInstanceConnectEndpoints を呼ぶ。ID は NetworkStack-EicEndpointIds の先頭。physicalResourceId はエンドポイント ID、出力は DnsName だけ。
+- **依頼からの変更（alphasyscdk のセッションでユーザー承認済み）**: 呼ぶのは「デプロイのたび」ではなく、作成時とエンドポイント ID が変わったときだけ。作り直せば ID も変わるので、古い値は残らない。毎回呼ぶにはタイムスタンプが要り、diff に毎回差分が出るため。
+- 気づいた点（alphasyscdk から）:
+  - AwsCustomResource の Lambda は BuildTrigger と共用で、そのロールに ec2:DescribeInstanceConnectEndpoints（Resource は *）が増える。
+  - 本番の diff は #207・#210・#212・#214 をまとめて入れる。出るのはカスタムリソースの追加、Lambda の許可、タスク定義の作り直し（backend の入れ替え）。
+  - EIC を作り直すときは、ImportValue で使われているので、alphacdk の Export を先に変えられない。alphasyscdk 側を先に外すなど、順番を決めてから行う（この制約は TRAINING_EIC_ENDPOINT_ID のときからある）。
+- 状態: #211・#212 はマージ済み、#214 は Draft。#214 をマージした後、diff:staging と deploy:staging をそれぞれユーザー承認で流し、staging に入ったら alphasyscdk から連絡が来る。
+
+## 2026-12-09 alphaexapi ＃332（メールのコマンドに DNS 名）の Draft PR ができた
+
+- alphaexapi から連絡: ユーザーが alphaexapi のセッションで方式案を了承し、Draft PR #332（base staging）を作った。
+  - creation-notice.ts で、--instance-connect-endpoint-id のすぐ後に `--instance-connect-endpoint-dns-name` を足した。環境変数が空ならこのオプションは出さない。
+  - spec を直し、空のときのテストを 1 件足した。typecheck と jest 1156 件が通った。
+- 版は **1.0.16**（この件の最後の PR）。staging は 1.0.15、main は 1.0.14 で、ECR は上書きできないため。1.0.15 は本番に出ていないので、次の本番は alphaexapi 1.0.16 として出す。
+- 順序: #332 は alphasyscdk #214 より先にマージしても動きは変わらない。staging へのリリースは #214 の deploy:staging の後。
+
+## 2026-12-09 alphasyscdk ＃214 が staging に入った・alphaexapi ＃332 はマージ済み
+
+- alphasyscdk から連絡: #214 を 12/9 08:24〜08:29 に staging にデプロイした（ユーザー承認済み）。StagingStack は UPDATE_COMPLETE、ECS は staging-alphasys-unified:116（COMPLETED 1/1、イメージは 1.0.12・1.0.15 のまま）。TRAINING_EIC_ENDPOINT_DNS_NAME は空ではなく、EIC の DNS 名の形になっていた（値は記録しない）。#211・#212・#214 はマージ済み。
+- alphaexapi #332 は 12/9 08:24 にマージ済み。alphasystem が読んだところ、alphasys-backend の ECR に 1.0.16 のイメージがある（08:27 に push）。
+- 次: alphasysdeploy の version.json を alphaexapi 1.0.16 にして staging にリリースする（ユーザー承認待ち）→ staging でメールのコマンドを手を加えずに実行して通るか確かめる。
+- 本番の順序は変わらない: alphacdk NetworkStack → alphasyscdk（#207・#210・#212・#214 をまとめて diff:prod）→ alphaexapi 1.0.16・alphasys 1.0.12。それぞれユーザー承認。
+
+## 2026-12-09 alphaexapi 1.0.16 を staging にリリースする（ユーザー承認）
+
+- **ユーザー承認**（「はい、staging にリリースしてください」）: alphasysdeploy の version.json を alphaexapi 1.0.16 にした（alphasys は 1.0.12 のまま）。Draft PR alphasysdeploy #32（base staging）。ユーザーがマージすると StagingEcsDeployPipeline が動く。
+- その後: alphasystem がデプロイの完了を確かめる → ユーザーが Windows を 1 台作り、メールのコマンドを手を加えずに実行して通るか確かめる → 片付け → 本番の段取りへ。
+- 12/9 ユーザーが alphasysdeploy #32 をマージ → StagingEcsDeployPipeline が 08:39〜08:44 に Succeeded。ECS は staging-alphasys-unified:117（COMPLETED 1/1）、イメージは alphasys-frontend 1.0.12・alphasys-backend（alphaexapi）1.0.16（alphasystem が読んで確かめた）。次はユーザーが Windows を作り、メールのコマンドを手を加えずに実行する。
+
+## 2026-12-09 staging の確かめが通った（alphaexapi 1.0.16、手を加えないメールのコマンド）
+
+- ユーザーの報告: チェックリストの 1〜4 が正常に終わった（メールのコマンドをそのまま実行して RDP まで通った）。
+- alphasystem が 08:59 に staging を読んだ: /training/ の IAM ユーザーは 0、名前が training- で始まるユーザーも 0、client- のスタックは残っていない。
+- これで staging の確かめは終わり。次は本番（それぞれユーザー承認）: ① alphacdk NetworkStack の本番デプロイ → ② alphasyscdk の diff:prod・deploy:prod（#207・#210・#212・#214 をまとめて）→ ③ alphaexapi 1.0.16・alphasys 1.0.12 の本番リリース（staging→main の PR、ECR ビルド、release-prod、MainEcsDeployPipeline）→ ④ 本番で確かめる。
+- 本番の各段の担い手（ユーザーに提示、まだ承認待ち）: ① NetworkStack はユーザーが alphacdk で `npx cdk deploy NetworkStack` を本番の設定で実行（staging と同じ）／② alphasyscdk のセッションが diff:prod を示し、承認後に deploy:prod／③ 各セッションと alphasystem が PR を作り、ユーザーがマージ／④ ユーザーが本番で Windows を作って RDP まで通し、削除する。alphasyscdk・alphaexapi・alphacdk に staging の合格を 12/9 に共有した。
+
+## 2026-12-09 本番 ① alphacdk NetworkStack の本番デプロイに進む（ユーザー承認）
+
+- **ユーザー承認**（「はい、①に進めてください」）。実行はユーザー（staging と同じ）。
+- 手順（alphasystem が提示）: alphacdk で main を最新にする（#39 は #40 で main に入っている）→ PowerShell で `$env:NODE_ENV='prod'` → `npx cdk diff NetworkStack --profile prod` → 差分を確かめてから `npx cdk deploy NetworkStack --profile prod`。
+- 注意: NODE_ENV を prod にしないと envType が staging になり、VPC の CIDR が 10.50.0.0/16 になる（本番は 10.100.0.0/16）。そうなると本番の VPC が作り直される。diff に VPC・サブネットの置き換え（replace）が出たら止める。npm の deploy:net:prod は --require-approval never なので使わず、diff を先に見る。
+
+## 2026-12-09 本番 ① NetworkStack のデプロイが終わった
+
+- alphacdk から連絡: ユーザーが 09:12〜09:13 に本番の NetworkStack をデプロイし、UPDATE_COMPLETE。
+  - 足されたもの: boundary（OpenTunnel を本番の EIC に限る、remotePort=3389・10.100.0.0/16）と、社内用の共通ユーザー（alphacmc-prod-eic-rdp-shared、アクセスキーは 0 件）。どちらも CREATE_COMPLETE。
+  - 削除・変更は無し。社内からの VPN は available のまま。
+- ヒヤリ: 最初の diff は NODE_ENV が空のまま取られ、staging の設定で組み立てられていた（VPC の作り直し・VPN の削除が出た）。デプロイ前に気づき、NODE_ENV=prod で取り直したので本番に影響はない。alphacdk がアカウントと NODE_ENV の食い違いで止めるチェックを提案中（ユーザー判断待ち、alphacdk Draft PR #43）。
+- 次: ② alphasyscdk の diff:prod（#207・#210・#212・#214）。ユーザーの承認を得てから alphasyscdk に依頼する。
+
+## 2026-12-09 本番 ② alphasyscdk に進む（ユーザー承認）
+
+- **ユーザー承認**（「はい、②に進めてください」）。alphasyscdk に diff:prod（#207・#210・#212・#214 をまとめて）を依頼した。diff は alphasyscdk のセッションでユーザーに示し、deploy:prod の前にそこで直接承認を得る。
+- 依頼時の注意: 本番のアカウントと設定で組み立てられているかを最初に確かめる（① のヒヤリを受けて）。backend のイメージは変えない（1.0.16 は ③）。終わったら時刻・状態・TRAINING_EIC_ENDPOINT_DNS_NAME の有無・動いているイメージを返してもらう。
+- alphasyscdk から連絡: diff:prod は見込みどおり（09:21〜09:22）。origin/main（staging の中身をすべて含む）、environment=prod、本番アカウントで組み立て。イメージは alphasys 1.0.11・alphaexapi 1.0.14 のままで差分なし。差分は ProductionStack だけ（タスクロールに #207 の CFN 読み取りと研修用 IAM ユーザーの 5 文、#214 のカスタムリソースと共用 Lambda への Describe 許可、タスク定義の作り直しで環境変数 2 つが増える）。本番 ECS は unified:22（COMPLETED 2/2）。ユーザーが alphasyscdk のセッションで承認し、deploy:prod はユーザーが流している（未完了）。
+
+## 2026-12-09 本番 ② alphasyscdk の deploy:prod が終わった
+
+- alphasyscdk から連絡: ユーザーが main（877adc7）で 09:29〜09:33 に deploy:prod。ProductionStack は UPDATE_COMPLETE（09:33:28）、ECS の更新は 09:33:15 に終わった。
+- TRAINING_EIC_ENDPOINT_DNS_NAME は入った（EIC の DNS 名の形で、先頭が ID と一致。値は記録しない）。prod-alphasys-unified:23 が COMPLETED 2/2、イメージは 1.0.11・1.0.14 のまま。タスクロールのポリシーは 19 文（13 → +6）。09:29 以降、frontend・backend のログに ERROR は 0 件。
+- ③ の準備（alphasystem が読んだ）: staging にあって main に無いのは、alphaexapi が #329〜#332（#331・#332 と記録の PR）、alphasys が #398・#399（#399 と記録の PR）だけで、混ざりものは無い。③ はユーザー承認待ち。
+
+## 2026-12-09 本番 ③ alphaexapi 1.0.16・alphasys 1.0.12 に進む（ユーザー承認）
+
+- **ユーザー承認**（「はい、③に進めてください」）。alphaexapi・alphasys に staging→main の PR を依頼した（中身が #329〜#332・#398〜#399 だけかを確かめ、混ざっていたら作らない）。
+- 段取り: ユーザーが 2 つの PR を同じ回にマージ → prod の ecr-build → release-prod.sh → alphasysdeploy main → MainEcsDeployPipeline → 本番を読むのはユーザーの直接の承認の後 → ④ ユーザーが本番で Windows を作り、メールのコマンドで RDP まで通して削除。
+- ③ の PR がそろった: alphaexapi #334（staging→main、1.0.16。中身は #329〜#333、コードは #331・#332）と alphasys #400（staging→main、1.0.12。中身は #398・#399）。alphasystem も中身を読んで確かめた。ユーザーが 2 つを同じ回にマージする。
+- 12/9 09:47 ユーザーが alphasys #400・alphaexapi #334 をマージした。alphasysdeploy main の version.json は alphasys 1.0.12・alphaexapi 1.0.16 になった（09:47:45、release-prod.sh のコミット。GitHub を読んで確かめた）。これで MainEcsDeployPipeline が動く。本番の反映を読むのはユーザーの承認の後。
+- **ユーザー承認**（「はい、本番を読んで確かめてください」）: alphasystem が本番の MainEcsDeployPipeline・ECS・イメージ・エラーログを読む（読むだけ）。09:47 に 2 回の実行（版上げのコミット 2 つ分）が始まっていて、終わるのを待っている。
+- 本番の反映（alphasystem がユーザー承認のうえで読んだ、10:00 ごろ）: MainEcsDeployPipeline は 2 回とも Succeeded（09:47〜09:53、09:47〜09:58）。ECS は prod-alphasys-unified:25 が COMPLETED 2/2（09:58:36）、イメージは alphasys-frontend 1.0.12・alphasys-backend（alphaexapi）1.0.16。タスク定義に TRAINING_EIC_ENDPOINT_ID・TRAINING_EIC_ENDPOINT_DNS_NAME がある（値は記録しない）。09:53 以降、prod-alphasys-backend・frontend のログに ERROR は 0 件。
+- 次: ④ ユーザーが本番で Windows を作り、メールのコマンドで RDP まで通して削除。作成画面の文言も見る。削除後に training- の IAM ユーザーが消えたかを読むのは、改めてユーザー承認を得てから。
+
+## 2026-12-09 本番 ④ の確かめが通った
+
+- ユーザーの報告: 本番で 1〜4（作成画面の文言・Windows 作成とメール 1 通・メールのコマンドをそのまま実行して RDP・削除と CLI のプロファイルの削除）が OK。
+- これで外部からの接続（案 A）は本番に出て、確かめも終わった。残り: 削除後に本番の training- の IAM ユーザーが消えたかを読む（ユーザー承認待ち）。
+- **ユーザー承認**（「はい、本番の IAM を読んで確かめてください」）で alphasystem が 12:07 に本番を読んだ: 名前が training- で始まる IAM ユーザーは 0、/training/ のユーザーも 0。client- のスタックは残っておらず、今日削除されたものが 1 つ（④ で作ったもの）。外部からの接続（案 A）の本番の作業はこれで完了。

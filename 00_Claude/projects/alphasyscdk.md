@@ -2250,3 +2250,66 @@
 - 結果: StagingStack が UPDATE_COMPLETE（16:15:27）。TaskDefinition 16:11:38、タスクロールのポリシー 16:11:49、ECS サービス 16:15:15（安定まで待って完了）。Shared・RelayAccess・WAF は no changes。
 - 次: alphasystem が staging で研修スタックの作成・削除を確かめ直す（16:11:49 以降に作るスタックから効く）。通ったら本番は alphacdk → alphasyscdk（#207・#210・#212 をまとめて）→ alphaexapi。
 - PR の順番: #212 は #211（docs だけ）の上に積んだので、#211 → #212 の順にマージしてもらう。
+
+## 2026-12-09 ＃212 の staging 確認の結果と、EIC の DNS 名を環境変数に足す件（＃214）
+
+- alphasystem-b5 から（staging の確かめ直しの結果）:
+  - 研修スタックの作成・削除は通った。削除の後、training- で始まる IAM ユーザーは 0。
+  - ただし、メールの open-tunnel が ec2:DescribeInstanceConnectEndpoints の UnauthorizedOperation で止まった。CLI は --instance-connect-endpoint-dns-name が無いと自分で Describe を呼ぶため。研修生には案 A の設計どおり Describe を与えていない。DNS 名を付けて再実行すると、チェックリストの 1〜4 がすべて通った。
+  - alphasystem 側でユーザーが承認した方針（記録: alphasystem docs/conversations/2026-12-09.md）: 研修生の IAM 権限は変えない。メールのコマンドに --instance-connect-endpoint-dns-name を足す。DNS 名は alphasyscdk が AwsCustomResource で引いて、環境変数 TRAINING_EIC_ENDPOINT_DNS_NAME で渡す。手で値を書かない。alphacdk は変えない。
+- このセッションでユーザーが方式を承認した（「この方式で着手」）:
+  - lib/constructs/ecs.ts に trainingEicEndpointDnsName() を足す。AwsCustomResource で ec2:describeInstanceConnectEndpoints を呼び、InstanceConnectEndpointIds には NetworkStack-EicEndpointIds の先頭（TRAINING_EIC_ENDPOINT_ID と同じ値）を渡す。
+  - onCreate・onUpdate に同じ呼び出しを入れ、physicalResourceId はエンドポイント ID にする。outputPaths は InstanceConnectEndpoints.0.DnsName だけ（BuildTrigger で起きた応答 4096 バイト超えの失敗を避ける）。
+  - **依頼との違い（やらないと決めたこと）**: 「デプロイのたびに呼ぶ」はやらない。呼ぶのは作成時と ID が変わったときだけ。DNS 名はエンドポイントごとに決まり、作り直せば ID も変わるので古い値は残らない。毎回呼ぶにはタイムスタンプが要り、diff に毎回差分が出るため。
+  - 影響: AwsCustomResource 用 Lambda（BuildTrigger と共用）のロールに ec2:DescribeInstanceConnectEndpoints（Resource *）が増える。タスク定義の作り直しで backend が入れ替わる。
+- 実装: ブランチ feature/training-eic-dns-name（#212 の上に積む）、Draft PR #214（base は staging）。jest 61 件すべて通過（追加 3 件: 作成・更新で同じ ID・同じ呼び出し／戻り値が DnsName の GetAtt／Lambda のロールは Describe だけ）。
+- マージの順番: #211 → #212 → #214。
+- 次: diff:staging・deploy:staging（それぞれユーザーの承認）→ alphaexapi がメールのコマンドに足す → staging で確かめる。本番は alphacdk → alphasyscdk（#207・#210・#212・#214 をまとめて）→ alphaexapi。
+
+## 2026-12-09 ＃214 の diff:staging（08:20 頃）
+
+- このセッションでユーザーの直接の承認を取ってから流した（読むだけ）。差分は StagingStack だけ（Shared・RelayAccess・WAF は差分なし）。見込みどおり。
+  1. IAM: 共用の AwsCustomResource 用 Lambda（AWS679f53fac002430cb0da5b7982bd2287）のロールに ec2:DescribeInstanceConnectEndpoints（Resource *）が増える。
+  2. [+] Custom::AWS ECS/TrainingEicEndpointDnsName と、その CustomResourcePolicy。
+  3. [~] ECS::TaskDefinition may be replaced: 環境変数 TRAINING_EIC_ENDPOINT_DNS_NAME（GetAtt InstanceConnectEndpoints.0.DnsName）が増えるだけ。イメージ（1.0.12・1.0.15）は差分なし。
+
+## 2026-12-09 ＃214 の deploy:staging（08:24〜08:29）
+
+- ユーザーの承認（このセッション）: 「staging の ECS の今のイメージを読み、1.0.12・1.0.15 と一致したら deploy:staging を流す。違えば止める。終わったら環境変数に DNS 名が入ったかを、空かどうかと形だけ確かめる」。
+- 事前に読んだ結果: staging-alphasys-unified:115（12/8 16:11 の #212 の deploy で作られたもの）、COMPLETED 1/1、alphasys-frontend:1.0.12・alphasys-backend:1.0.15。一致したので流した。
+- 結果: StagingStack が UPDATE_COMPLETE（08:28:56）。TaskDefinition 08:25:59、ECS サービス 08:28:44。Shared・RelayAccess・WAF は no changes。
+- 事後の確認: 新しいタスク定義 staging-alphasys-unified:116（イメージは 1.0.12・1.0.15 のまま）で、alphaexapi の TRAINING_EIC_ENDPOINT_DNS_NAME は空でなく、EIC の DNS 名の形（eice-….ec2-instance-connect-endpoint.ap-northeast-1.amazonaws.com）だった。値そのものは記録しない。
+- 次: alphaexapi がメールのコマンドに --instance-connect-endpoint-dns-name を足す → alphasystem が staging で確かめる。
+- マージ: #211・#212（12/9 07:50 頃）と #214（12/9 08:25）は、ユーザーがマージ済み。この記録は #214 の後にできたので、新しい PR に載せた。
+
+## 2026-12-09 staging の確かめが通った（alphaexapi 1.0.16 と ＃214）
+
+- alphasystem-b5 から: alphaexapi 1.0.16 と #214 の組み合わせで、メールのコマンドをそのまま実行して RDP まで、チェックリストの 1〜4 が正常に終わった。削除の後、/training/ の IAM ユーザーと client- のスタックは 0。
+- 本番の段取り（変わらず。どれもユーザーの承認を得てから）: ① alphacdk の NetworkStack → ② alphasyscdk の #207・#210・#212・#214 をまとめて diff:prod・deploy:prod（diff:prod はこのセッションでユーザーの承認、deploy:prod はユーザーが流す）→ ③ alphaexapi 1.0.16 と alphasys 1.0.12。②の依頼は ① が終わったら alphasystem から改めて来る。
+
+## 2026-12-09 本番 ② の diff:prod（09:21〜09:22、＃207・＃210・＃212・＃214）
+
+- 依頼: alphasystem-b5 から（① 本番 NetworkStack は 09:12〜09:13 に UPDATE_COMPLETE）。このセッションでユーザーの直接の承認を取ってから流した（読むだけ）。
+- 組み立ての確認: origin/main（877adc7、staging の中身をすべて含む）で流した。environment=prod、アカウントは本番（938812705475、.env.prod と一致、出力に staging のアカウントは 0 件）。イメージの版は alphasysdeploy の origin/main:version.json の alphasys 1.0.11・alphaexapi 1.0.14。
+- 差分は ProductionStack だけで、見込みどおり:
+  1. タスクロールのポリシー: TrainingStacksCfnInstanceHandler（#207 の 9 の読み取り）、TrainingUserCreateWithBoundary（user/training/*、boundary の条件）、TrainingUserManage・TrainingUserDelete（user/training-* と user/training/*）、TrainingUserAccessKey（user/training/*）、DenyTrainingUserBoundaryRemoval（両方の形）。
+  2. [+] Custom::AWS ECS/TrainingEicEndpointDnsName とその CustomResourcePolicy。共用 Lambda のロールに ec2:DescribeInstanceConnectEndpoints（Resource *）。
+  3. [~] ECS::TaskDefinition may be replaced: 環境変数 TRAINING_EIC_ENDPOINT_ID・TRAINING_EIC_ENDPOINT_DNS_NAME が増えるだけ。イメージの差分は無し。
+- 本番 ECS の今（09:22 に読んだ）: prod-alphasys-unified:22、COMPLETED 2/2、alphasys-frontend:1.0.11・alphasys-backend:1.0.14。diff のイメージと一致するので、作り直しでイメージは変わらない。
+- deploy:prod の段取り（このセッションでユーザーが承認）: ユーザーが alphasyscdk の main（877adc7）で npm run deploy:prod を流す。終わったら知らせてもらい、このセッションで本番を読んで確かめる（スタックの状態、ECS の新しいタスク定義とイメージ、TRAINING_EIC_ENDPOINT_DNS_NAME が空でなく DNS 名の形か（値は記録しない）、deploy の後の ERROR 行）。結果を記録して alphasystem に返す。
+
+## 2026-12-09 本番 ② の deploy:prod（09:29〜09:33、ユーザーが流した）
+
+- ユーザーが main（877adc7）で npm run deploy:prod を流した。組み立ては prod（version.json の 1.0.11・1.0.14）。
+- 結果: ProductionStack が UPDATE_COMPLETE（09:33:28）。タスクロールのポリシー 09:29:34、カスタムリソースのポリシー 09:29:35、Custom::AWS 09:29:45、TaskDefinition 09:29:51、ECS サービス 09:33:15、古いタスク定義の削除 09:33:28。
+- 事後の確認（このセッションで本番を読んだ、09:34〜09:35）:
+  - ECS: prod-alphasys-unified:23、COMPLETED 2/2、alphasys-frontend:1.0.11・alphasys-backend:1.0.14（変わらず）。
+  - alphaexapi の環境変数: TRAINING_EIC_ENDPOINT_ID は eice- の形、TRAINING_EIC_ENDPOINT_DNS_NAME は空でなく EIC の DNS 名の形で、先頭がその ID と一致。値は記録しない。
+  - タスクロールのポリシー: 19 文（前回の 13 文 + 6 文）。TrainingStacksCfnInstanceHandler・TrainingUserCreateWithBoundary・TrainingUserManage・TrainingUserDelete・TrainingUserAccessKey・DenyTrainingUserBoundaryRemoval がある。
+  - ログ: 09:29 以降、frontend・backend とも ERROR 行は 0。
+- 次: ③ alphaexapi 1.0.16・alphasys 1.0.12（alphasystem が段取り、ユーザーの承認）。
+
+## 2026-12-09 外部からの接続（案 A）の本番作業が完了
+
+- alphasystem-b5 から: ③ は 09:58 に完了（prod-alphasys-unified:25、2/2、alphasys 1.0.12・alphaexapi 1.0.16）。④ はユーザーが本番でチェックリストの 1〜4 を確かめて OK。削除の後（12:07 に IAM を読んだ）、training- で始まるユーザーは 0、client- のスタックも残っていない。
+- alphasystem からの依頼はここまで。PENDING から「研修スタックで IAM ユーザーを作る件」と「#207 を本番に入れる」の行を消した（どちらも 12/9 の本番 ② で済んだ）。

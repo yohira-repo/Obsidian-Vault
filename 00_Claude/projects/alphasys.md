@@ -2781,3 +2781,17 @@ alphasystemより、alphadb 0.5.0のpublish完了の連絡あり:
     - Linux: 「作成が完了したら、接続のしかた（IP アドレスと ssh の手順）を {宛先} にメールします。」。名前の形に合わないときは「…でないため、接続のしかたのメールは送られません。」
   - 作成の後: 「作成が完了したら、{初期パスワードと接続のしかた|接続のしかた}を {宛先} にメールします（完了から数分かかります）。数分たっても届かないときは、管理者に連絡してください。」
 - 出す時期: alphaexapi 1.0.15 と同じ回。
+
+## 2026-12-09 本番 ③ の alphasys 1.0.12 の PR ＃400 を作った
+
+- alphasystem-b5 からの依頼（ユーザーが alphasystem のセッションで「はい、③に進めてください」と承認、12/9）で、staging → main の本番 PR #400 を Draft で作った。
+- 中身を確かめた: origin/main..origin/staging は #398（記録）と #399（作成画面のメールの文言、版 1.0.12）だけで、混ざりものは無い。版は main 1.0.11 → staging 1.0.12。
+- 同じ回に出すもの: alphaexapi 1.0.16（1.0.15 は本番に出さない）。#400 と alphaexapi 1.0.16 の PR は同じ回にマージする。マージはユーザーが行う。
+- 本番の順序（alphasystem の記録どおり）: ① alphacdk NetworkStack → ② alphasyscdk の diff:prod・deploy:prod → ③ #400 と alphaexapi 1.0.16。
+- 本番での確かめは #400 の本文に書いた（作成画面の Linux・Windows の文言を、作成しないで見る）。
+
+## 2026-12-09 alphasys 1.0.12 が本番に出た
+
+- alphasystem-b5 からの共有: #400 がマージされ、12/9 09:58 に本番に出た（prod-alphasys-unified:25、2/2）。09:53 以降、frontend のログに ERROR は 0 件。
+- ユーザーが本番で作成画面の文言を確かめ、OK だった。
+- 記録の PR #401 は、GitHub が自動で base を main に変えた後でマージされた（events に automatic_base_change_succeeded）。このため #401 の記録は main にだけ入り、staging には入っていない。この記録の PR（base staging）に #401 のコミットも含めて staging に戻す。

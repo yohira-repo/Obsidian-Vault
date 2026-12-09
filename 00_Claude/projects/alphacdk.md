@@ -274,3 +274,8 @@
   - 共通ユーザー `alphacmc-staging-eic-rdp-shared`（パス `/eic/`、インラインポリシー `OpenTunnelRdp`、アクセスキー 0 件）。
   - 出力 `EicEndpointId`・`EicRdpSharedUserName`・`TrainingUserBoundaryArn` が出た。
   - 中身は読み取りで確かめた。alphasystem に知らせ、次は alphasyscdk の diff:staging。共通ユーザーのアクセスキーは、使う時点でユーザーがコンソールで作る。
+
+## 2026-12-09 外部からの接続（案 A）の staging での確認が通過、本番は NetworkStack から
+
+- **共有（alphasystem-b5 から、2026-12-09）**: 外部からの接続（案 A）を staging で確かめ、通った。`open-tunnel` のコマンドには `--instance-connect-endpoint-dns-name` を足した。研修生のユーザーに Describe を与えないため。DNS 名は、alphasyscdk #214 がデプロイのときに読む。alphacdk には変更なし（方式案 §1 の「エンドポイント ID と IP だけで Describe なしに使える」は、実際には DNS 名も要った）。
+- **本番の段取り**: 最初の段は、NetworkStack の本番へのデプロイ。ユーザーの承認を得てから進め、staging と同じくユーザーが自分で実行する。想定される diff は、追加だけ（ManagedPolicy `alphacmc-training-user-boundary`、User `alphacmc-prod-eic-rdp-shared`、出力 3 件。boundary の CIDR は `10.100.0.0/16`、EIC は `eice-0f719d0b05ec6d3c7`）。その後、alphasyscdk → alphaexapi の順に出す。

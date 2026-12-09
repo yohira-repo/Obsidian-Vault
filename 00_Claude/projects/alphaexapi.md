@@ -3637,3 +3637,47 @@ alphacdkのstagingにマージ済み(PR #18・#21・#23)。`npm run synth:native
 - 違いは、足したものだけ（RemoteAccessUserParam・CreateRemoteUser・RemoteAccessUser・出力 RemoteAccessUserName）。Instance は変わっていない。アカウント ID の直書きは無い。
 - #331 に取り込み、版を 1.0.15 に上げた。**#331 がこの件の最後の PR。** #39 がマージ前に変わったら、synth し直す。
 - typecheck を通し、全テスト 1155 件が通った。
+
+## 2026-12-09 研修生のメールの open-tunnel に --instance-connect-endpoint-dns-name を足す（1.0.16）
+
+- alphasystem-b5 から依頼: 12/9 の staging で、メールのコマンドが ec2:DescribeInstanceConnectEndpoints の UnauthorizedOperation で止まった。CLI は DNS 名を渡されないと、自分で Describe を呼ぶため。DNS 名を付けて再実行すると、チェックリストの 1〜4 が通った。
+- ユーザーの方針（alphasystem の docs/conversations/2026-12-09.md に記録あり）:
+  - 研修生の IAM は変えない（Describe は与えない）。
+  - alphasyscdk が、デプロイのたびにエンドポイントを Describe し、ECS の環境変数 TRAINING_EIC_ENDPOINT_DNS_NAME に DNS 名を入れる。
+- 方式案を示し、ユーザーが了承した（「その方式案で進めてください」）。
+  - creation-notice.ts: `--instance-connect-endpoint-id` のすぐ後に `--instance-connect-endpoint-dns-name <DNS名>` を加える。CLI では、DNS 名を指定するときはエンドポイント ID も必須。
+  - TRAINING_EIC_ENDPOINT_DNS_NAME が空のときは、このオプションを出さず、今のコマンドのままにする。
+  - instance-create.service.spec.ts の期待値を直し、空のときの場合を 1 件足す。
+  - 版は 1.0.16 に上げる。staging は 1.0.15、main は 1.0.14 で、ECR は上書きできないため。この件の最後の PR はこれ。
+- 順序:
+  - 環境変数が空なら今と同じ動きなので、alphasyscdk より先にマージしても問題は出ない。
+  - リリースは alphasyscdk の deploy の後にまとめて行う。
+  - 1.0.15 はまだ本番に出ていないので、次の本番は 1.0.16 として、1.0.15 の分と一緒に出す。
+
+## 2026-12-09 staging の確かめが通った（1.0.16）、本番は alphacdk → alphasyscdk の後
+
+- alphasystem-b5 から共有を受けた。
+  - alphaexapi 1.0.16 が 08:44 に staging に出た（unified:117）。
+  - メールのコマンドをそのまま実行し、RDP まで、チェックリストの 1〜4 が正常に終わった。
+- 本番の段取り:
+  - 本番は alphacdk → alphasyscdk の後に出す。
+  - alphaexapi 1.0.16 は alphasys 1.0.12 と同じ回に出す。
+  - staging→main の PR は、その回に alphasystem から改めて依頼が来てから作る（それまで作らない）。
+
+## 2026-12-09 本番 ③ の PR ＃334（alphaexapi 1.0.16、staging→main）を作った
+
+- alphasystem-b5 から依頼を受けた。ユーザーは alphasystem のセッションで「はい、③に進めてください」と言っている。
+- 前提:
+  - 本番の ① NetworkStack は 09:13 に終わった。
+  - ② alphasyscdk は 09:33 に終わった。本番のタスク定義に TRAINING_EIC_ENDPOINT_ID と TRAINING_EIC_ENDPOINT_DNS_NAME が入っている。
+- origin/main..origin/staging にあるのは #329〜#333 だけだと確かめた。コードの変更は #331（1.0.15）と #332（1.0.16）で、ほかは記録だけ。
+- #334（Draft、base は main）を作り、alphasystem に URL を返した。
+- マージは、alphasys 1.0.12 と同じ回にユーザーが行う。その後、prod の ecr-build → release-prod.sh → alphasysdeploy main → MainEcsDeployPipeline と進む。
+
+## 2026-12-09 alphaexapi 1.0.16 が本番に出て、外部からの接続（案 A）が完了した
+
+- alphasystem-b5 から共有を受けた。
+  - 1.0.16 が 12/9 09:58 に本番に出た（prod-alphasys-unified:25、2/2）。
+  - 09:53 以降、backend のログに ERROR は 0 件。
+  - ユーザーが本番で、メールのコマンドをそのまま実行し、RDP まで通した。削除の後、IAM ユーザーも残っていない。
+- これで研修インスタンスへの外部からの接続（案 A）は完了。
