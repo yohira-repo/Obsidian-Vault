@@ -146,6 +146,76 @@
       "contentDigest": "05f074312a85e263b44f2edf237718fca952920bf93708cb7d09673f9e243eda",
       "providerUserMessageId": "a41d6e60-8c17-48eb-bbd0-78a204098ee7",
       "providerAssistantMessageId": "dc6c63d1-95fd-479c-8f42-a452157129c4"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1796943059686-sg6e571",
+      "userTurnOrdinal": 11,
+      "state": "accepted",
+      "localMessageId": "msg-1796943059666-q95rdz4",
+      "timestamp": 1796943059666,
+      "rawDisplayText": "daily-sync",
+      "canonicalText": "daily-sync",
+      "images": [],
+      "contentDigest": "f4520d62968bf1cbfdffdf3b9abf1f79726481ae923bf47d70f2912156cf8534",
+      "providerUserMessageId": "e89d9856-df6b-4be3-9eb5-d37110f67700",
+      "providerAssistantMessageId": "ab3b666f-27eb-41e4-a9ea-ff32d1bc3be3"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1796943085732-xgvamle",
+      "userTurnOrdinal": 12,
+      "state": "accepted",
+      "localMessageId": "msg-1796943085714-4zm61jh",
+      "timestamp": 1796943085714,
+      "rawDisplayText": "/daily-sync",
+      "canonicalText": "/daily-sync",
+      "images": [],
+      "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
+      "providerUserMessageId": "28a50ade-5edc-433e-a4b4-b8fb8f111b03",
+      "providerAssistantMessageId": "aa59d3bd-02c2-4759-9b3e-9a8d54b3a6e6"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1796943201882-j1cb7sz",
+      "userTurnOrdinal": 13,
+      "state": "accepted",
+      "localMessageId": "msg-1796943201860-izkjuv9",
+      "timestamp": 1796943201861,
+      "rawDisplayText": "/daily-sync",
+      "canonicalText": "/daily-sync",
+      "images": [],
+      "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
+      "providerUserMessageId": "9733b088-b552-4a50-af25-fc91d5d1461f",
+      "providerAssistantMessageId": "3f3c52be-3be3-4d25-81de-8f87cb568400"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1796943748202-4hp617m",
+      "userTurnOrdinal": 14,
+      "state": "accepted",
+      "localMessageId": "msg-1796943748147-o85m8vg",
+      "timestamp": 1796943748147,
+      "rawDisplayText": "/daily-sync",
+      "canonicalText": "/daily-sync",
+      "images": [],
+      "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
+      "providerUserMessageId": "bad0e60a-0a36-4bbf-8601-afdd41ba7be7",
+      "providerAssistantMessageId": "09506b61-4d1c-461b-80ca-02034023694d"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1796943795800-gmcd130",
+      "userTurnOrdinal": 15,
+      "state": "accepted",
+      "localMessageId": "msg-1796943795769-3tqd2oc",
+      "timestamp": 1796943795769,
+      "rawDisplayText": "そんなわけないので、キャンセルしたいです。",
+      "canonicalText": "そんなわけないので、キャンセルしたいです。",
+      "images": [],
+      "contentDigest": "0173ee99ede50bb2b9f5594ff7122c594dba2b41c3b8e06fe04c1bc8551607aa",
+      "providerUserMessageId": "ebdc8d12-936c-471d-9376-2e9e06027a27",
+      "providerAssistantMessageId": "35f9d59b-f95b-4cf0-8643-2e6cf23519a2"
     }
   ]
 }

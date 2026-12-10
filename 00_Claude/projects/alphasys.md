@@ -2831,3 +2831,43 @@ alphasystemより、alphadb 0.5.0のpublish完了の連絡あり:
 - 直したこと: email のスキーマ（空を許す。DB には空のとき null）。保存の前に、送るのと同じフォームの値をサーバーと同じスキーマで確かめ、誤りがあれば送らずに項目の下にエラーと「入力内容に誤りがあります（項目名）」の知らせを出す（編集の削除のときは確かめない）。サーバーで弾かれたときも項目ごとのエラーを返して同じように出す。連絡メールの input の required を外した（新規画面はブラウザが空を止めていた）。
 - 確かめ: 新しいテスト 13 件（直す前のコードでは 6 件落ちる）。全体 177 スイート・1341 件が通過（skip 2 件は前から）。
 - PR は #405（Draft、base staging、1.0.14）。alphasystem-a9 に知らせた。マージはユーザーが行う。
+
+## 2026-12-10 alphasystem からの申し送り: 定時起動の設定の画面の方式案とモックの依頼
+
+- 申し送り（INBOX_FROM_ALPHASYSTEM.md、取り込んで消した）。ユーザーの依頼（alphasystem のセッション、12/10）。記録は alphasystem の docs/conversations/2026-12-10.md「定時起動・停止の設定の画面の依頼」。
+- 下敷き: docs/design/2026-12-06-延長申請の承認と定時起動停止の設定-方式案.md の 2。場所の案は /manager/aws-instance/schedules（ADMIN のみ）。新しい画面なので page-mock.html を先に作る。
+- 使う API（alphaexapi 1.0.13 から、変更は要らない見込み）: GET/POST /admin/instance-schedules、PUT/DELETE /admin/instance-schedules/{id}。項目は scheduleType（START/STOP）・time（HH:mm、JST）・daysOfWeek（1 つ以上）・targetInstanceNames（START だけ、server-／client- で始まる）・enabled。起動の対象の候補は GET /admin/aws-instance/allInstanceInfo の名前。祝日は起動しない（スケジューラ側で決まっている）。
+- 今回の範囲: 起動（START）の時刻・曜日・対象・有効を、選んで変えられること。対象はインスタンス名を一覧から選ぶ形が望ましい。
+- **後回し**（ユーザー了承済み）: 終了の側（最初の終了時刻と終了チェック間隔）。今回の画面では STOP の行は触らない（表示するかは案に含めてよい）。
+- 本番の今の設定: 停止は毎日 20:00、起動は月〜金の 08:45 で対象なし。研修生のインスタンスは 12/11〜12/14 に旧アカウントからの移行で本番に揃う。
+- **ユーザーの方針の承認**（12/10、alphasystem のセッション）:「その方式で進めてください」。alphasys だけで作り、alphaexapi 1.0.13 の /admin/instance-schedules をそのまま使う。方式案の細部とモックは、alphasys のセッションで改めてユーザーの了承を得る。
+- 返すこと（方式案ができたら alphasystem へ）: 出す版、alphaexapi・alphadb の変更が要らないことの確かめ、モックの置き場所。
+
+## 2026-12-10 定時起動の設定の画面の方式案を示した（ユーザーの了承待ち）
+
+- 場所は /manager/aws-instance/schedules（/manager は middleware で ADMIN だけ）。インスタンス管理一覧に「定時起動・停止の設定」のボタンを置く。
+- 一覧に設定を 1 行ずつ出す。起動の行は「変更」で、時刻（日本時間）・曜日（月〜日、1 つ以上）・対象（allInstanceInfo の server-／client- の名前のチェック一覧、すべて選ぶ／外す、今は無い名前は「（見つかりません）」で出して外せる）・有効を変える。祝日は起動しないと注記する。
+- 保存はサーバーアクション（requireAdmin → PUT /admin/instance-schedules/{id}）。入力チェックは alphaexapi の DTO と同じ決まり。
+- 版は 1.0.15。alphaexapi（API は 1.0.13 から、STOP の対象は API 側で空にする）・alphadb（InstanceSchedule は alphasys の alphadb に有る）の変更は要らない。
+- モックは src/app/manager/aws-instance/schedules/page-mock.html（ローカルで見る。実装に入ったら消す）。
+- 決めてほしいこと: 1. 起動の行の追加・削除を付けるか（推奨: 今回は変えるだけ）。2. 停止の行を見るだけで出すか（推奨: 出す）。
+- 作業用の Draft PR は #407（base staging）。
+
+## 2026-12-10 定時起動の設定の画面は推奨どおりでモックを作る（ユーザー承認）
+
+- **ユーザー承認**（このセッション）:「言葉ではわかりにくいので、推奨通りでモックを作ってください」。
+  1. 起動の行は、今ある行を変えるだけ。**追加・削除は今回は付けない**。
+  2. 停止の行は、見るだけで出す（変えられない）。
+- 次: page-mock.html（src/app/manager/aws-instance/schedules/）を作り、ローカルで見てもらう。モックの確認が取れてから実装に入り、モックは消す（コミットしない）。
+
+## 2026-12-10 定時起動の設定の画面はモックのままで実装に進む（ユーザー承認）
+
+- ユーザーから「対象を設定する画面はあるか」と聞かれた。起動の行の「変更」で開く編集欄の「対象のインスタンス」で選ぶ、と答えた。分かりやすくする案（一覧に「対象を選ぶ」ボタン／編集欄を最初から開く）も示した。
+- **ユーザー承認**:「このままでOKです。進めてください」。モックのまま（対象は「変更」の編集欄で選ぶ）で実装する。page-mock.html は消す（コミットしていない）。版は 1.0.15、PR は #407。
+
+## 2026-12-10 定時起動の設定の画面を作った（＃407、1.0.15）
+
+- /manager/aws-instance/schedules を、モックのとおり作った。起動の行は「変更」で時刻・曜日・対象・有効を変える。停止の行は見るだけ。追加・削除は無し。インスタンス管理一覧に「定時起動・停止の設定」のボタンを足した。
+- 保存はサーバーアクション（requireAdmin → alphaexapi の PUT /admin/instance-schedules/{id}）。PUT は送った scheduleType で上書きするため、送る前に一覧を読んで START の行であることを確かめる（STOP の行を START に変えてしまわない）。入力チェックは alphaexapi の DTO と同じ決まり。
+- 確かめ: テスト 17 件を足した。全体 179 スイート・1357 件が通過（skip 2 件は前から）。tsc・next build が通った。新しいファイルの eslint のエラーは 0 件。
+- page-mock.html は消した（コミットしていない）。alphaexapi・alphadb の変更は無し。

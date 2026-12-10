@@ -8985,3 +8985,36 @@ Parameter Store のシークレットは `scripts/register-secret-parameters.py`
 - 次: ユーザーが本番の画面で client-yohira（ami-0c886ac927009de2e、ユーザー名 yohira）と server-yohira（ami-0823fb0e114ec4b44）を作り、確かめる。
 - alphacdk から（記録は alphacdk #56）: **yohira の 2 台を本番に移し終えた**。ユーザーが本番の画面で作り「全て OK」と確かめた（Linux には古い studyaws の鍵でも入れる）。client-yohira は i-03311b46985760a10（t3.large）、server-yohira は i-0a9ddda8f62c42889（t3.micro）。alphacdk が読んで確かめた: server のルートは 30 GiB に広がった、追加のディスク（10・5 GiB）は付いているが旧機と同じくマウントされていない、3 つともインスタンスと一緒に消える設定、鍵を取り込むタイマーは enabled、鍵は studyaws・linux-admin・training-key-from-ssm の 3 つ。
 - 次（12/11）: nagamatsuh の移し方を決める → 18:00 以降に katos・fukuiy・kodamay（決まれば nagamatsuh）の Windows と server-kodamay・server-katos を移す。katos の画面のユーザー名（katos か katosk か）も決める。
+- ユーザーの質問「定時起動・定時停止の機能はあるか」への回答: alphaexapi 1.0.13（12/6）からスケジューラがある（既定は毎日 20:00 に client-*・server-* を停止、起動は月〜金 08:45 だが対象が空、承認済みの延長申請は SKIP、設定の画面は無く API だけ）。本番で動いているかは未確認（本番のログを読むのはユーザー承認待ち）。
+- **12/11 夜の移行への注意**（alphasystem から提起）: 18:00 以降に作るインスタンスが 20:00 の定時停止にかかると、UserData の途中で止まるおそれ。20:00 より前に作り終えるか、20:05 以降に作るのを推奨。
+- **ユーザー承認**（「はい、本番のログを読んで確かめてください」）で本番を読んだ（19:42）: prod-alphasys-backend のログでは、スケジューラは有効（起動のたびに「定時起動・停止は有効」）。12/7 08:18 に既定の設定（停止 20:00 毎日、起動 08:45 月〜金・対象なし）が入り、以後 20:00 の定時停止（12/7・12/8・12/9）と 08:45 の定時起動（12/7〜12/10）が毎回動いている。ただし結果はどれも {}（止める・起こす対象が無かった）。CloudTrail では、12/9 の client-yohira の停止は 18:51 の手動（スケジューラではない）。**スケジューラが実際にインスタンスを止めたことは、まだ無い**。
+- 今夜（12/10 20:00）は、移した client-yohira・server-yohira が動いているので、初めて実際に止める回になる（延長申請が無ければ）。20:01 以降にログと状態を読めば確かめられる。
+
+## 2026-12-10 定時起動・停止の設定の画面の依頼（目的の確認中）
+
+- **ユーザー承認**（「はい、20:01 以降に本番を読んで確かめてください」）: 20:00 の定時停止で実際に止まったかを 20:02 に読む。
+- **ユーザーの依頼**: 起動時刻・起動対象を選択・変更する画面と、最初の終了時刻と終了チェック間隔を設定する画面を作りたい。
+- 今の状態（alphasystem が読んだ）: 設定の API（alphaexapi `GET/POST /admin/instance-schedules`、`PUT/DELETE /admin/instance-schedules/{id}`、ADMIN のみ。種類・時刻・曜日・起動の対象・有効）は 1.0.13 からある。画面は alphasys の方式案（docs/design/2026-12-06-延長申請の承認と定時起動停止の設定-方式案.md の 2、場所は /manager/aws-instance/schedules の案）で「後の回」とされ、まだ作っていない。起動の画面は API を変えずに作れる見込み。
+- 「終了チェック間隔」は今のスケジューラに無い考え方（停止は設定の時刻に 1 回だけ）。目的の解釈が分かれうるので、作る前にユーザーに確かめる。
+- **ユーザー決定**: 起動の側（起動時刻・起動対象を選んで変える画面）を先に進める。**終了の側（最初の終了時刻と終了チェック間隔）は後回しでよい**。
+- alphasys-b0 に方式案とモックを依頼した（alphasys のセッションでユーザーの了承を得てから作る）。下敷きは alphasys の 12/6 の方式案の 2（/manager/aws-instance/schedules、ADMIN のみ、page-mock.html を先に）。API は alphaexapi 1.0.13 の /admin/instance-schedules をそのまま使う見込み（alphaexapi・alphadb の変更は要らない見込み、方式案で確かめてもらう）。今回の画面では STOP の行は触らない。
+  - 送り方の訂正: alphasys-b0 には届かなかった（セッションが開き直され、ListAgents の名前が変わっていて alphasys を見分けられない）。受信ファイル方式で alphasys 直下に INBOX_FROM_ALPHASYSTEM.md（未追跡）を置いた。
+- **ユーザー承認**（「その方式で進めてください」）: 定時起動の設定の画面は、alphasys だけで作り、alphaexapi 1.0.13 の /admin/instance-schedules をそのまま使う方式で進める（起動の時刻・曜日・対象〔一覧から選ぶ〕・有効を変えられる。STOP の行は触らない）。方式案の中身とモックは alphasys のセッションで了承を得て作る。受信ファイル（alphasys/INBOX_FROM_ALPHASYSTEM.md）に、この承認を書き足した。
+- 20:02 に本番を読んだ（ユーザー承認済み）: **20:00 の定時停止が初めて実際に止めた**。server-yohira（20:00:00）・client-yohira（20:00:01）が stopped、backend のログは「定時停止を実行した（設定 #1、20:00）: {"OK":2}」、CloudTrail の StopInstances は ECS のタスクのロールから 2 件。スケジューラは本番で正しく動いている。
+- 12/11 夜の移行の注意を改めて: 18:00 以降に作るインスタンスが 20:00 にかかると止まる。20:00 より前に作り終えるか、20:05 以降に作る。
+- **ユーザー決定**（「2でお願いします」）: セッションが開き直されて名前が会話の題名に変わり（このセッションも「Code表示されない問題」）、alphasys を見分けられないため、題名だけのセッション 5 つ（会話履歴の表示・日本語での対応・#301 のマージ・申し送り事項 ×2）にどのリポジトリかを聞いた。alphasys と答えたところに、定時起動の設定の画面の依頼を送り直す。
+- セッションの返事: 日本語での対応 = alphasyscdk、会話履歴の表示 = alphadb、申し送り事項（2 つ）= alphacdk と alphasys。#301 のマージ はまだ返事が無い（alphaexapi とみられる）。
+- alphasys から（申し送りを取り込んだ）: 定時起動の設定の画面の方式案をユーザーに示し、了承待ち（モックは未作成）。出す版は **alphasys 1.0.15**、作業用の Draft PR は alphasys **#407**（base staging）。alphaexapi・alphadb の変更は要らない（/admin/instance-schedules は START の time・daysOfWeek・targetInstanceNames・enabled をそのまま受ける。STOP の対象は API 側で常に空。alphadb の InstanceSchedule・DayOfWeek は alphasys の使う版に入っている）。モックは src/app/manager/aws-instance/schedules/page-mock.html（ローカルで見る、実装に入ったら消す）。ユーザーに聞いていること: 起動の行の追加・削除を付けるか（推奨: 今回は変えるだけ）、停止の行を見るだけで出すか（推奨: 出す）。
+- alphasys から: 定時起動の設定の画面を作った。Draft PR alphasys **#407**（base staging、**1.0.15**）。ユーザー承認（alphasys のセッション）: 推奨どおり、起動の行は変えるだけ（追加・削除なし）、停止の行は見るだけ。モックを見て「このままでOK」、モックは消した。
+  - 画面は /manager/aws-instance/schedules。インスタンス管理一覧に「定時起動・停止の設定」のボタン。起動の行の「変更」で時刻・曜日・対象（server-／client- の名前のチェック一覧）・有効を変える。保存は alphaexapi の PUT /admin/instance-schedules/{id}（送る前に一覧を読み、起動の行であることを確かめる）。alphaexapi・alphadb の変更なし。
+  - テスト 17 件を足し、全体 179 スイート・1357 件が通過、tsc・next build も通過。staging での確かめの手順は PR に書いてある（保存すると staging の設定が本当に変わるので、試したら元に戻す）。
+- 次: ユーザーが #407 をマージ → staging にリリース（alphasysdeploy、alphasys 1.0.15）→ staging で画面を確かめる → 本番へ。
+- ユーザーが alphasys #407 をマージした。ECR（staging）に alphasys-frontend:1.0.15 ができるのを待ち、alphasysdeploy の Draft PR（base staging、alphasys 1.0.15、alphaexapi は 1.0.19 のまま）を作る。
+- ECR（staging）に alphasys-frontend:1.0.15 ができた（20:25）。alphasysdeploy の Draft PR **#39**（base staging、alphasys 1.0.14 → 1.0.15、alphaexapi は 1.0.21 のまま）を作った。staging・本番とも今は alphasys 1.0.14・alphaexapi 1.0.21（別のセッションが出した）。1.0.15 の中身は #407 だけ（GitHub の比較で確認）。ユーザーがマージすると StagingEcsDeployPipeline が動く。
+- ユーザーが alphasysdeploy #39 をマージした。StagingEcsDeployPipeline の結果を見ている。
+- StagingEcsDeployPipeline が 20:27〜20:33 に Succeeded。staging-alphasys-unified:124（COMPLETED 1/1）、イメージは alphasys-frontend 1.0.15・alphasys-backend（alphaexapi）1.0.21（alphasystem が読んだ）。**alphasys 1.0.15 は staging に出た**。次はユーザーが staging で定時起動の設定の画面を確かめる（#407 の手順。保存すると設定が本当に変わるので、試したら元に戻す）→ 本番へ。
+- ユーザーの報告: **staging で定時起動の設定の画面を確かめて OK**。
+- 本番の段取り: alphasys の staging→main の Draft PR **#408**（1.0.15、中身は #407 だけ）を作った → ユーザーがマージ → release-prod.sh で alphasysdeploy main が alphasys 1.0.15 に → MainEcsDeployPipeline → 本番で画面を開いて確かめる（本番の反映を読むのはユーザー承認の後）。
+- ユーザーが alphasys #408 をマージした。release-prod.sh で alphasysdeploy main が alphasys 1.0.15 になるのを GitHub で待っている（本番の AWS を読むのはユーザー承認の後）。
+- 21:29:26 release-prod.sh のコミットで alphasysdeploy main の version.json が alphasys 1.0.15 になった（alphaexapi は 1.0.21 のまま。GitHub を読んで確かめた）。MainEcsDeployPipeline が動く。本番の反映を読むのはユーザー承認の後。
+- **ユーザー承認**（「はい、本番を読んで確かめてください」）で本番を読んだ: MainEcsDeployPipeline は 21:29〜21:35 に Succeeded。ECS は prod-alphasys-unified:29 が COMPLETED 2/2（21:35）、イメージは alphasys-frontend 1.0.15・alphasys-backend（alphaexapi）1.0.21。**alphasys 1.0.15（定時起動の設定の画面）は本番に出た**。次はユーザーが本番で画面を開いて確かめる（保存すると本番の設定が変わる）。
