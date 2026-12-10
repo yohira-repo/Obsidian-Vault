@@ -279,3 +279,184 @@
 
 - **共有（alphasystem-b5 から、2026-12-09）**: 外部からの接続（案 A）を staging で確かめ、通った。`open-tunnel` のコマンドには `--instance-connect-endpoint-dns-name` を足した。研修生のユーザーに Describe を与えないため。DNS 名は、alphasyscdk #214 がデプロイのときに読む。alphacdk には変更なし（方式案 §1 の「エンドポイント ID と IP だけで Describe なしに使える」は、実際には DNS 名も要った）。
 - **本番の段取り**: 最初の段は、NetworkStack の本番へのデプロイ。ユーザーの承認を得てから進め、staging と同じくユーザーが自分で実行する。想定される diff は、追加だけ（ManagedPolicy `alphacmc-training-user-boundary`、User `alphacmc-prod-eic-rdp-shared`、出力 3 件。boundary の CIDR は `10.100.0.0/16`、EIC は `eice-0f719d0b05ec6d3c7`）。その後、alphasyscdk → alphaexapi の順に出す。
+- **本番の diff での取り違え（2026-12-09）**: ユーザーが `npx cdk diff NetworkStack --profile prod` を実行したが、`$env:NODE_ENV` が空だったため `envType=staging` で組み立てられた。本番に対して、VPN の 7 リソースの削除と、VPC の CIDR の変更（`10.100.0.0/16` → `10.50.0.0/16`）が出た。後者に連動して、VPC・サブネット・SG・NAT・EIC・IAM ロール・S3 バケットなどもすべて作り直しになる。**デプロイはしていない**。`$env:NODE_ENV='prod'` を付けて diff を取り直すよう依頼した。期待する結果は、`envType=prod`、追加だけ（ManagedPolicy・User・出力 3 件）、条件が `10.100.0.0/16`。確認の後に、同じ画面で `npx cdk deploy NetworkStack --profile prod` を実行し、終わったら `Remove-Item Env:NODE_ENV` で戻す。
+- **再発防止の提案（未着手、ユーザーの判断待ち）**: 同じ取り違えは 11/14 と 12/7 にも起きかけた。`bin/` の入口で、アカウントと `NODE_ENV` の組み合わせが合わなければエラーで止めることを提案した（本番のアカウント 938812705475 なのに `prod` でない場合と、その逆）。
+- **PR の扱い**: PR #41 はマージ済みだったので、この記録は新しいブランチ `feature/prod-iam-deploy-1209` に置いた。
+- **本番の diff（取り直し、ユーザーが実行、2026-12-09）**: `envType=prod` で、追加だけだった。中身は ManagedPolicy（boundary）・User（`alphacmc-prod-eic-rdp-shared`）・出力 3 件で、条件は `10.100.0.0/16`。削除・変更・置き換えは無い。想定どおりなので、同じ画面で `npx cdk deploy NetworkStack --profile prod` を実行してよいと伝えた。
+- **本番へのデプロイ結果（ユーザーが実行、2026-12-09 09:12〜09:13 JST）**: NetworkStack は `UPDATE_COMPLETE`（開始は 00:12:42 UTC）。読み取りで確かめた結果は次のとおり。
+  - boundary `arn:aws:iam::938812705475:policy/training/alphacmc-training-user-boundary` は、`OpenTunnel` を `eice-0f719d0b05ec6d3c7` に対して許すだけで、条件は `remotePort=3389`・`10.100.0.0/16`。
+  - 共通ユーザー `alphacmc-prod-eic-rdp-shared`（`/eic/`）はアクセスキー 0 件。
+  - 社内からの VPN（`vpn-0df18b292b003dcbd`）は `available` のままで、影響なし。
+  - alphasystem に知らせた。次は alphasyscdk → alphaexapi の本番。共通ユーザーのアクセスキーは、使う時点でユーザーがコンソールで作る。
+- **本番での完了（alphasystem-b5 から、2026-12-09）**: 外部からの接続（案 A）は本番で完了した。ユーザーが本番で確認 1〜4 を行い、すべて OK。削除の後、`training-` で始まる IAM ユーザーは 0 件（12:07 に読み取り）。残りは 2 つ。
+  - 共通ユーザーのアクセスキー: 必要になった時点でユーザーがコンソールで作る（記録には書かない）。
+  - `bin/` での NODE_ENV とアカウントの食い違いチェック: ユーザーの判断待ち（未着手）。
+- **旧アカウントからの研修インスタンスの移行（相談、2026-12-09）**: 旧アカウントで AMI を作り、こちらのアカウントに共有してコピーし、`ImageIdParam` で立ち上げる案について相談を受けた。AMI に入っているユーザーは研修生一人ひとりの環境（ユーザーとデータを持ち越す）と確認した。進め方の案は、AMI の作成前に EC2Launch をリセットし、`WindowsNewUserName` に既存のユーザー名を渡して、パスワードだけを入れ直す形。手順はまだ確定していない（staging で 1 台試すかどうかは、ユーザーの判断待ち）。
+- **移行の試し（ユーザー承認「staging で 1 台試してください」、2026-12-09）**: 旧アカウント `alphacmc`（525459588860）の `client-yohira`（i-01a7c3c07590a4afc、停止中、Windows、ルート `/dev/sda1`、128 GiB、暗号化なし → KMS キーの共有は不要）で試す。
+  - EC2Launch のリセットはせず、今のままの状態から AMI `ami-0f284bb3a33e89acc`（`migrate-client-yohira-20261209`、タグ `Purpose=migration-trial`）を作った。リセットなしでも UserData が動くかを、この試しで確かめる。
+  - 段取り: AMI ができたら staging（570024666076）に共有してコピーし、staging の alphasys の画面から立ち上げる（AMI の指定と、デフォルトユーザー名に AMI 内の Windows のユーザー名を指定。alphaexapi は両方に対応済み）。そのうえで、UserData が動いたか、ユーザーとデータが残っているか、パスワードが入れ直されて初回の変更を求められるか、SSM の公開鍵、`training-<UserId>` の IAM ユーザーを確かめる。
+  - 旧スタック `client-yohira-stack` のテンプレートにはユーザーを作る処理が無いため、AMI 内の Windows のユーザー名をユーザーに確認中。
+  - 後片付け（試しの後）: 旧アカウントの AMI とスナップショット、staging のコピーした AMI とスナップショット、staging のスタック。
+  - AMI 内の Windows のユーザー名は `yohira`（ユーザー回答）。staging の画面でインスタンス名を `client-yohira` にすれば、デフォルトユーザー名の既定値がそのまま `yohira` になる。
+  - AMI ができたので、staging（570024666076）に AMI とスナップショット `snap-0378a283b2d2ef8a8` を共有し、staging でコピーした → `ami-04288a4105f6bebce`（コピーが完了するのを待っている）。
+  - staging でのコピーが完了した（`ami-04288a4105f6bebce`、ルート `/dev/sda1`、128 GiB、スナップショット `snap-058fd5ff4e64f23e5`）。
+  - **見つかった問題**: staging の Launch Template `alphacmc-windows` のルートは 60 GiB。alphaexapi は `RootVolumeGiBParam` を渡さない（画面にも指定欄が無い）ため、Launch Template の 60 GiB が使われる。128 GiB のスナップショットより小さいので、画面から作ると起動に失敗する見込み。移行する AMI はディスクが 128 GiB のものが多いと見られ、本番の移行の前に alphaexapi 側の対応（ルートの大きさを渡す、または AMI の大きさに合わせる）が要る。試しの進め方はユーザーに確認中。
+- **移行の試しは案 B で進める（ユーザー決定、2026-12-09）**: CLI での作成（案 A）はやらない。alphaexapi が、AMI を指定したときにルートの大きさを AMI に合わせて渡す（`RootVolumeGiBParam`）よう対応してから、staging の画面で作る（インスタンス名 `client-yohira`、AMI `ami-04288a4105f6bebce`）。
+  - alphacdk からの対応案: `assertImageAvailable` の DescribeImages からルートの VolumeSize を読んで渡す。あわせて RootDeviceName が `/dev/sda1` であることを確かめる。テンプレートの変更は不要。
+  - alphasystem（alphasystem-2e）に、alphaexapi への取り次ぎを依頼した。試しの AMI（旧 `ami-0f284bb3a33e89acc`、staging `ami-04288a4105f6bebce`）は、試しが済むまで残し、その後 alphacdk が片付ける。
+  - alphasystem が alphaexapi-2f に取り次いだ（2026-12-09）。方式案は alphaexapi のセッションでユーザーの了承を得てから着手し、PR ができたら alphasystem に返る。試しができるようになったら、alphasystem から alphacdk に知らせが来る。
+- **移行の試しの結果と直し方（alphasystem から、2026-12-09）**: staging で alphaexapi 1.0.17 を使い、`ami-04288a4105f6bebce` から `client-yohira` を作れた（ルート 128 GiB、`training-yohira` もできた、データも残った）。ただし UserData が動かなかった。旧機の `.run-once`（2026-02-10）が残り、EC2Launch v2.3.108 が `executeScript` と `setAdminAccount` を Skip したため。ユーザーは alphasystem のセッションで案 A（AMI を作る前に、旧機で EC2Launch v2 を reset する。Sysprep はしない）に決めた。
+  - alphacdk への依頼: 手順を作り、ユーザーの承認を得てから、旧 `client-yohira` で reset → 停止 → AMI → staging への共有とコピーを行う。通ったら、ほかの旧機にも当てる。
+  - 手順の案を `docs/runbook/2026-12-09-旧アカウントの研修Windowsを移す手順.md` に書いた（承認待ち）。
+  - 前の AMI（旧 `ami-0f284bb3a33e89acc`、staging `ami-04288a4105f6bebce`）は、作り直した後に片付ける。staging の `client-yohira` は、ユーザーが画面から削除する。
+- **手順の承認（ユーザー「進めてください」、2026-12-09）**: 旧 `client-yohira` で、起動 → EC2Launch の reset → 停止 → AMI の作り直し → staging への共有とコピーを、手順書のとおりに進める。
+  - 実施（2026-12-09）: 旧 `client-yohira` を起動し、SSM で EC2Launch を読んだ。v2.3.108、`agent-config.yml` は `setAdminAccount`（password: random）あり・`setComputerName` なし、`.run-once` は 2026-02-10。`EC2Launch.exe reset -c` を実行した（exit 0）。state は空になり、`status` の終了コードは 5。すぐに停止し、AMI `ami-037dee41f7f943477`（`migrate-client-yohira-20261209-reset`）を作り始めた。
+  - 手順書の手直し: SSM の `--parameters` に JSON ファイルで渡すと、`\` がエスケープとして扱われて失敗した。パスは `/` で書く。
+  - reset 後の AMI ができた（旧 `ami-037dee41f7f943477`、スナップショット `snap-0ac1d5182d7d18d6e`）。staging に共有し、コピーした → `ami-041cdf9690576cdc9`（available）。alphasystem に返し、staging の画面での 2 回目の試しを待つ。前の AMI（旧 `ami-0f284bb3a33e89acc`、staging `ami-04288a4105f6bebce`）の片付けは、2 回目の試しが通ってから行う。
+
+## 2026-12-10 NAT インスタンスの UserData の直し
+
+- **依頼（alphasystem-26 から、2026-12-10）**: 本番の研修 Windows からインターネットにつながらなかった。原因は、11/14 の起動時に NAT の UserData の `dnf` がメモリ不足で強制終了され、MASQUERADE が最初から無かったこと。当座の復旧は、alphasystem が SSM で済ませた（iptables-services を入れ、規則を保存し、サービスを有効にした）。
+- **ユーザー承認「進めてください」（2026-12-10）**: staging の NAT の中を SSM で読むことと、示した案でコードを直すこと。
+- **staging の NAT（読んだだけ）**: 8/1 の起動時は `dnf` が成功していて、規則も保存されている。ただし、`iptables` のサービスは無効。停止して起動し直すと、規則が消える。
+- 前に示した「AMI がバージョン 1 に固定されている」という見立ては外れていた。staging と本番は、それぞれ起動したときの最新の AL2023 で動いている。
+- 直した内容と段取りは `docs/design/2026-12-10-NATインスタンスのUserDataを直す-方式案.md` に書いた。`cdk diff`（staging）で、変わるのは NAT 2 台の UserData だけ。反映すると、2 台とも停止して起動し直される（通信が数分止まる）。
+- 次に承認をもらうこと: ① staging の NAT 2 台で `systemctl enable iptables` を実行する。② staging で仮の t3.nano を立てて、最初の起動で新しい UserData を試す。③ staging のデプロイ（ユーザーが実行）。④ 本番のデプロイ（研修の無い時間に、ユーザーが実行）。
+- **① と ② の承認（ユーザー「進めてください」、2026-12-10）と結果**:
+  - ① staging の NAT 2 台（i-097c8b3c59d4a20cf、i-01f59b3fcca36e048）で `systemctl enable iptables` を実行した。2 台とも enabled になった。規則は変わらず、インターネットへは 200 が返る。サービスの起動（start）はしていない。規則はすでに入っているため。
+  - ② 1 台目（i-06878f75572a19a4d）は、**古い UserData で立ててしまった**。前に synth した古い `out/` から UserData を取り出していたため。ただし、本番と同じ事象が再現できた。`dnf` がリポジトリの情報（95 MB）を読んだところで OOM で強制終了された（元からある zram の 418 MB のスワップは使い切っていた）。そのあと `iptables: command not found` で止まった。この 1 台はすぐに消した。
+  - ② 2 台目（i-063b2f1037eb1744b、AMI `ami-0afec8750126194ee`、t3.nano、staging の nat-1 と同じサブネット・SG・ロール）は、新しい UserData で立てた。1 GB のスワップを足したところ、`dnf` は 1 回目で成功した。UserData は最後まで動き、起動から 76 秒で終わった。OOM は無かった。MASQUERADE（`-o ens5`、既定経路のデバイスから取った）が入り、保存され、`iptables` のサービスは enabled・active になった。起動し直した後も、規則とサービスは残っていた。確かめた後、2 台とも消した（terminated を確認）。
+  - 次は ③ staging のデプロイ（ユーザーが実行）。
+- **③ staging のデプロイ（ユーザーが #50 をマージして実行、2026-12-10 13:50）**: NAT 2 台は、停止と起動ではなく**作り直された**（見込みが外れた）。
+  - 原因の見立て: UserData の変更でこのリソースが更新されたとき、`ImageId` の動的参照が新しい AL2023 の AMI に解決し直された。`ami-03107d83a97af3820` から `ami-0afec8750126194ee` に変わった。
+  - 新しい nat-1 は i-09f04a710355cbb77、nat-2 は i-033cf81322824c944。
+  - 新しい UserData は 2 台とも最後まで動いた。規則とサービスがあり、インターネットへは 200 が返る。EIP と経路も新しい 2 台に付いている。
+  - 経路の切り替え（13:50:18）から UserData が終わる（13:51:27）までの約 70 秒は、通信が止まっていたと見られる。
+  - 研修の Windows から NAT を通る通信は、staging に研修のインスタンスが無いので、まだ確かめていない。
+  - 詳しくは方式案の §6.1。
+  - 本番でも同じく作り直される見込み。alphasystem が手で直した本番の NAT は消えて、新しい UserData で設定し直される。④ の段取りは、ユーザーに示し直す。
+- **NAT を通る通信の確かめ（alphasystem から、2026-12-10）**: ユーザーが、staging の研修 Windows から、作り直された NAT を通って外に出られることを確かめた。staging での確かめは、これですべて済んだ。残りは ④ 本番のデプロイ（ユーザーの承認と日時の決定を待つ）。
+- **本番の当座の復旧の確かめ（alphasystem から、2026-12-10）**: ユーザーが、本番の `client-yohira` から、alphasystem が手で直した NAT を通ってインターネットにつながることを確かめた。本番の事象は、当座は解消している。④ 本番のデプロイは、研修の無い時間に行う。手順は、staging を main にマージしてから、main で `npm run deploy:net:prod` を実行する（日時はユーザーが決める）。
+- **運用の確認（ユーザー、2026-12-10）**: alphacdk は、常に main までマージしている。本番へのデプロイは main で行う。
+- **④ 本番のデプロイ（ユーザーが実行、2026-12-10 14:28）**: staging と同じく、NAT 2 台は作り直された。AMI は `ami-0afec8750126194ee`。
+  - 新しい nat-1 は i-00a4d25ea765b75c8（EIP 52.69.131.151）、nat-2 は i-0763a6d78099fb8f4（EIP 54.65.208.211）。経路は新しい 2 台を向いている。
+  - UserData はどちらも最後まで動き、OOM は無かった。nat-2 は 14:30:09 に終わった（起動から 86 秒）。nat-1 は `dnf` に約 100 秒かかり、14:30:48 に終わった（起動から 124 秒）。`dnf` の途中では、メモリ 419 MB のほとんどと、スワップを約 330 MB 使っていた。1 GB のスワップを足したことで、強制終了されずに済んだ。
+  - 2 台とも、MASQUERADE（`-o ens5`）、`iptables` のサービス（enabled・active）、`ip_forward=1` がそろっている。NAT 自身からインターネットへは 200 が返る（SSM で読んだだけ）。
+  - 経路の切り替え（14:28:53〜56）から UserData が終わるまで、通信が止まっていたと見られる。nat-2 側は約 75 秒、nat-1 側は約 115 秒。alphasystem が手で直した古い 2 台は、14:29:38 に消えた。
+  - 残り: ユーザーが、本番の研修 Windows から外に出られることを確かめる。
+- **本番の確かめ（ユーザー、2026-12-10）**: 本番の `client-yohira` から、作り直された NAT を通ってインターネットにつながった。NAT の UserData の直しは、staging と本番の両方で完了した。
+
+## 2026-12-10 旧 Windows の AMI 移行の、2 回目の試しの前の状況と AMI の片付けの段取り
+
+- **リブートの後の確認（alphasystem-26 から、2026-12-10）**: 途中で止まった作業は無く、未 push・未記録のものも無いと答えた。旧 `client-yohira`（i-01a7c3c07590a4afc）は停止している。PR #43 は 2026-12-10 07:20 JST にマージ済みなので、作業用の worktree とローカルブランチを消した。2 回目の試し（staging の画面で、`client-yohira` / Windows / `ami-041cdf9690576cdc9`）はまだ行われていない。
+- **AMI の片付けの段取り**（alphasystem に回答）:
+  - reset 前の AMI（旧 `ami-0f284bb3a33e89acc`、staging `ami-04288a4105f6bebce`）は、2 回目の試しが通ったら消す。
+  - reset 後の元（旧 `ami-037dee41f7f943477`）は、本番へ共有してコピーする元になるので、本番の `client-yohira` を移し終えるまで残す。移す直前に reset し直して作り直す場合は、そのときに消す。
+  - staging の `ami-041cdf9690576cdc9` は、2 回目の試しの後に消す。
+- **2 回目の試しの結果（ユーザーが確認、2026-12-10）**: staging の `client-yohira`（i-0b2536fa41d960ef0、`ami-041cdf9690576cdc9`）で、次のとおりだった。
+  - 元のパスワードでは入れず、メールのパスワードで入れた → EC2Launch の reset で UserData が動いた。
+  - データは残っている。公開鍵は新しくなっている。`training-yohira` はできている。
+  - **ただし、初回のパスワード変更の画面が出なかった。**
+- **原因（SSM で読んだだけ、2026-12-10）**: `net user yohira` で `Password expires: Never` だった。旧機で作られた `yohira` には「パスワードを無期限にする」が付いている。この場合、Windows は `net user /logonpasswordchg:yes`（次回ログオン時に変更が必要）を効かせない。画面で新しく作るユーザー（`New-LocalUser`、無期限なし）では起きない。移したユーザーだけに起きる。
+  - そのほかに分かったこと: ローカルのポリシーの「パスワードの有効期間」は 42 日（Windows の既定）。UserData は 08:10 に動いた。最後のログオンは 08:19:36、パスワードの最終設定は 08:21:55（JST）。
+- 直し方の案をユーザーに示した（承認待ち）。
+  - 08:21:55 の「パスワードの最終設定」について: ユーザーはパスワードを変えていない（ユーザー回答）。同じ時刻の `Get-LocalUser` では `PasswordLastSet` が空だった。つまり「次回ログオン時に変更が必要」の印（pwdLastSet=0）は付いている。`net user` は、この印が付いているとき、最終設定の欄に読んだ時刻を出す（SSM で読んだのが 08:21:55 だった）。印は付いているのに、「無期限」が優先されて変更が求められなかった。原因の見立ては変わらない。
+- **直し方は案 A（ユーザー決定、2026-12-10）**: 既存のユーザーに「無期限」が付いていたら、UserData でいったん外して変更の印を付ける。初回のログオンで動くタスク `RestoreRdpSecurity` で、「無期限」を元に戻す。方式案を `docs/design/2026-12-10-移したユーザーにも初回のパスワード変更を求める-方式案.md` に書いた（実装は承認待ち）。
+  - 片付けの段取りの変更（案）: staging の `ami-041cdf9690576cdc9` は、直した後の試しに使うので、それが通るまで残す。reset 前の AMI（旧 `ami-0f284bb3a33e89acc`、staging `ami-04288a4105f6bebce`）は、もう使わない。
+- **実装の承認（ユーザー「進めてください」、2026-12-10）**: 方式案のとおり `userdata/windows-user-setup.ps1` を直した（ADSI で `UF_DONT_EXPIRE_PASSWD` を読み、付いていれば外す。`RestoreRdpSecurity` のタスクで `-PasswordNeverExpires 1` で戻す）。BOM 付き・CRLF、PowerShell の構文チェック、`cdk synth`（Windows の UserData に ASCII 以外が無いことの検査を含む）、`validate-template` を通した。alphaexapi にテンプレートを取り込み直してもらい、staging で試す（移した Windows を `ami-041cdf9690576cdc9` で作り直す、AMI を指定しない新規の Windows）。
+  - 段取り（alphasystem-26 に依頼、2026-12-10）: #45 のマージ → alphacdk で synth した `Ec2NativeTemplateStack.template.json` を alphaexapi の `cdk.template/` に取り込む → staging で確かめる（上の 2 つ）。
+- **staging の確かめ ①（alphaexapi 1.0.18、alphasystem から、2026-12-10）**: `ami-041cdf9690576cdc9` から `client-yohira`（i-01769b947358124c3、09:01 起動）を作った。問題が 2 つ出たので、alphacdk が SSM で読んで調べた（読むだけ。旧アカウントには触れていない）。
+  - **SSM に出ない → 問題なし**: SSM Agent は 09:03:40 に「保存されたインスタンス ID（旧機の i-01a7c3c07590a4afc）が今のものと違う」と検知し、登録し直して成功していた。今は Online。reset とは関係ない。直すものは無い。
+  - **初回のパスワード変更で access denied（原因はまだ分からない）**:
+    - `yohira` の UserFlags は 0x800201。「変更できない」（0x40）も「無期限」（0x10000）も付いていない。修正で「無期限」は外れていた。
+    - ローカルのポリシーは既定値（最小有効期間 0、履歴 0、複雑さ 1）。パスワードフィルターは無い（scecli だけ）。資格情報プロバイダーも標準のものだけ。
+    - 09:21 の RDP ログオンでは、メールのパスワードが受け付けられ、「期限切れ」として変更画面に進んでいた。変更の失敗は記録に残っていない（監査は Success だけ）。
+    - 旧機の OS は **Windows Server 2025**（10.0.26100）。新規で作る Windows（Server 2022）では、11/01 に RDP で初回の変更ができることを確かめている。Server 2025 で「期限切れのパスワードを変更できない」という報告はある（Tech Community、2024-08、プレビュー版の DC の話）が、決め手にはならない。
+  - 次の案: staging のこのインスタンスで、仮のローカルユーザー `pwtest` を作って変更を必須にし、変更 API の結果を見る（`yohira` には触れない。済んだら消す）。ユーザーの承認待ち。alphasystem には途中経過を返した。
+- **再現の試し（ユーザー承認「進めてください」、2026-12-10）**: staging の `client-yohira`（Server 2025）で、仮のユーザー `pwtest` を作り、パスワード変更の API（NetUserChangePassword）を SYSTEM から呼んだ。済んだら消した（消えたことを確認）。`yohira` には触れていない。
+  - 変更を必須にしたユーザーでも、ドメインに**コンピューター名**を渡すと、変更は成功した（0）。SAM の側は、変更を必須にしたユーザーの変更を許している。
+  - ドメインに **`.`** を渡すと、変更を必須にしていてもいなくても、**アクセス拒否（5）** になった。ADSI の `WinNT://./pwtest` での変更も「Access is denied.」になった。
+  - 見立て（未確定）: RDP のログオン画面での変更は、ドメインを `.`（ローカル）として呼んでいるため、アクセス拒否になっているのではないか。新規で作る Server 2022 では、11/01 に変更できている。
+  - 次の確かめ: ユーザーが RDP のユーザー名を `EC2AMAZ-ULR47B8\yohira`（コンピューター名\ユーザー名）にして、変更画面で変更できるかを試す。
+  - 手がかり（alphasystem から、2026-12-10）: 09:07 の RDP の画面では、ユーザー名が `BETASITE01\yohira` になっていた。`BETASITE01` はインスタンスの名前（`EC2AMAZ-ULR47B8`）ではなく、ユーザーの PC 側で覚えていた名前と見られる。ログオンでは、存在しないドメイン名でもローカルのアカウントとして通る。しかし変更では、そのドメイン名が使われて拒否される、という見立てになる（`.` で拒否された試しの結果と合う）。ユーザーには、alphasystem から `EC2AMAZ-ULR47B8\yohira` で試すよう伝える。結果は alphasystem から返る。
+- **原因の確定（alphasystem から、2026-12-10）**: ユーザーが RDP のユーザー名を `EC2AMAZ-ULR47B8\yohira` にしたところ、パスワードを変更できた。原因は、RDP のユーザー名に付いていたドメイン（ユーザーの PC 側で覚えていた `BETASITE01`）だった。Server 2025 や、`yohira` のフラグの問題ではなかった。
+- **変更の後の状態（SSM で読んだだけ、2026-12-10）**: 09:35:52 に変更が成功（4723）。09:35:59 に「無期限」が戻った（UserFlags 0x10201、`Password expires: Never`）。タスク `RestoreRdpSecurity` は消えた。`SecurityLayer=2`・`UserAuthentication=1`（NLA が元に戻った）。#45 の修正は期待どおりに動いた。
+- 直し方の案をユーザーに示した（承認待ち）。新規の Server 2022 でも、RDP のユーザー名に別のドメインが付いていれば同じことが起きると見られる（未確認）。
+- **案の補足（alphasystem からの注意を受けて、2026-12-10）**: `.\yohira` は、API で `.` を渡したときに拒否された試しの結果から、拒否される見込みもそれなりにある。試すユーザー名に、ドメインを付けない `yohira`（PC が覚えている名前を消して、ユーザー名だけを入れる）を足す。
+  - どちらも通らなかった場合の案 B（メールにコンピューター名を書く）の値の出所: UserData の最初で `$env:COMPUTERNAME` を SSM の `/ssh-keys/<UserId>/computer-name` に書く（インスタンスのロールは `/ssh-keys/*` への PutParameter をすでに持つので、権限の追加は要らない）。alphaexapi は、スタックの完成の後にこのパラメータを待って読む（UserData は起動から数分後に動くため。前のインスタンスの値と取り違えないよう、更新日時がスタックの作成より後であることを確かめる）。そのうえで、メールに `<コンピューター名>\<ユーザー名>` を書く。
+- **試しの準備（ユーザー承認「進めてください」、2026-12-10）**: staging の `client-yohira` で、`yohira` を初回のログオンの前と同じ状態に戻した。UserData と同じ手順で、「無期限」を外し、変更を必須にし、`RestoreRdpSecurity` を登録し直し（NLA を 2/1 に戻し、「無期限」を戻す）、`SecurityLayer=0`・`UserAuthentication=0` にした。確認結果: UserFlags 0x800201、PasswordLastSet は空、タスクあり、0/0。ユーザーに、RDP のユーザー名を `.\yohira` にして変更を試してもらう。通ったら、もう一度戻して `yohira`（ドメインなし）も試す。
+- **試しの結果 1（ユーザー、2026-12-10）**: RDP のユーザー名を `.\yohira` にしても、変更できなかった。API で `.` を渡したときの拒否と合う。状態は変わっていない（変更は必須のまま、タスクあり、NLA は 0/0）ので、そのまま 2 回目（ドメインなしの `yohira`）を試してもらう。
+- **試しの結果 2（ユーザー、2026-12-10）**: RDP のユーザー名を `yohira` だけ（ドメインなし）にしたら、変更できた（09:44:48）。整理すると、`BETASITE01\yohira` と `.\yohira` は拒否、`EC2AMAZ-ULR47B8\yohira` と `yohira` は変更できた。
+  - このときは、09:35 からの `yohira` のセッションに**再接続**していた（`quser` で確認）。再接続ではログオンのトリガーが動かないので、`RestoreRdpSecurity` は動かず、「無期限」も NLA も戻らなかった。本当の初回は新しいセッションになるので、タスクは動く（09:35 の 1 回目で確認済み）。試しの後片付けとして、SSM で `Start-ScheduledTask` を実行して戻した（UserFlags 0x10201、NLA 2/1、タスクは消えた）。
+- **直し方の案（ユーザーに提示、承認待ち）**: alphaexapi のメールの案内に、「RDP のユーザー名は `<ユーザー名>` だけを入れる（コンピューター名や `.\` を付けない）。PC が別の名前を覚えていたら『別のアカウントを使用』で入れ直す」と書く。alphacdk とテンプレートの変更は要らない。コンピューター名をメールに書く案（案 B）は要らなくなる。新規の Server 2022 にも、同じ案内が使える。
+- **直し方の承認（ユーザー「進めてください」、2026-12-10）**: メールの案内を直す案で進める。alphasystem（alphasystem-26）に、alphaexapi への取り次ぎを依頼した。移した Windows の確かめ ① は、メールの案内を除いて通った。残りは、② の AMI を指定しない新規の Windows での確かめと、AMI の片付け。
+- **reset 前の AMI の削除（ユーザー指示、2026-12-10）**: 使っているインスタンスが無いことを確かめてから、登録を解除し、スナップショットを消した。消えたことも確かめた。
+  - 旧アカウント: `ami-0f284bb3a33e89acc`、`snap-0378a283b2d2ef8a8`
+  - staging: `ami-04288a4105f6bebce`、`snap-058fd5ff4e64f23e5`
+  - 残しているもの: 旧アカウントの `ami-037dee41f7f943477`（reset 後。本番への移行が終わるまで）、staging の `ami-041cdf9690576cdc9`（確かめ ② が済むまで）
+- **確かめ ② が通った（alphasystem から、2026-12-10）**: ユーザーが staging で、AMI を指定しない新規の `client-yohira` を 11:52 に作った。メールの案内どおりユーザー名だけで RDP に入り、初回のパスワード変更ができた。12:19 に削除した。staging に研修の Windows・スタック・`training-*` の IAM ユーザーが残っていないことは、alphasystem が確かめている。
+- **staging の reset 済み AMI の削除（ユーザー承認「お願いします、削除してください」、2026-12-10 12:29 頃）**: 使っているインスタンスと共有が無いことを確かめてから、登録を解除し、スナップショットを消した。消えたことも確かめた。消した ID は alphasystem に返した。
+  - staging: `ami-041cdf9690576cdc9`、`snap-01ed7d74cf106304b`
+  - 残しているもの: 旧アカウントの `ami-037dee41f7f943477`（`snap-0ac1d5182d7d18d6e`）。本番の `client-yohira` を移し終えるまで残す（移す直前に作り直すときは、そのときに消す）。
+
+## 2026-12-10 旧アカウントの研修 Windows 5 台を本番へ移す段取り
+
+- **段取り（alphasystem-26 から。ユーザーが alphasystem のセッションで承認、2026-12-10）**: 手順は `docs/runbook/2026-12-09-旧アカウントの研修Windowsを移す手順.md` のとおり。旧アカウントと本番での操作は、どれも alphacdk のセッションでユーザーの承認を得てから行う。
+  - 対象は yohira・katos・fukuiy・kodamay・nagamatsuh の 5 人分。12/14 から新しい環境を使う。yohira はいつでも移せる。ほかの 4 人は 12/11 18:00 以降に移す。
+  - 本番と staging の今の研修インスタンスは、ユーザーがすべて削除する（本番の標準の `client-yohira` を含む）。
+  - 1. 今〜12/11 日中: 旧アカウントの 5 台を読んで確かめる。
+  - 2. 12/11 日中: yohira を先に移す。
+  - 3. 12/11 18:00〜: 残りの 4 台を並べて、reset → 停止 → AMI → 本番へコピー。
+  - 4. 12/11 夜〜12/12: ユーザーが本番の画面で 4 台を作り、確かめる。
+  - 5. 12/12〜12/13: 直しの予備日。済んだら、旧アカウントの AMI・スナップショットと本番のコピーを片付ける。
+- **5 台の情報（インスタンスの情報だけ読んだ、2026-12-10）**: 5 台とも Windows Server 2025。ルートは暗号化なしなので、KMS の共有は要らない。
+  - yohira: i-01a7c3c07590a4afc、停止中、128 GiB・gp2。
+  - katos: i-03eedd658c6148176、起動中、**50 GiB**・gp2。
+  - fukuiy: i-00bee624b562e4606、起動中、128 GiB・gp2。
+  - kodamay: i-009cbc49011a2d13b、起動中、128 GiB・gp2。
+  - nagamatsuh: i-054546fb491eae31a、起動中、128 GiB・gp3。
+  - 起動中の 4 台は、SSM で Online。
+  - yohira は、12/9 13:06:22（UTC）に停止してから一度も起動していない。AMI `ami-037dee41f7f943477` は 13:06:55 に作ったので、停止した後の状態が入っている。作り直さなくてよい、という案をユーザーに示した。
+  - 旧アカウントには、Linux の server-yohira・server-kodamay・server-katos もある。移す対象に入れるかを、ユーザーに確かめる。
+- ユーザーの承認待ち: ① 起動中の 4 台の中を SSM で読む（研修生のユーザー名や、パスワードを無期限にする印など）。② yohira の AMI を本番へ共有してコピーを始める時刻（案は 12/11 9:00、または今日のうち）。
+- **Linux も移す（ユーザーが alphasystem のセッションで回答、2026-12-10 18:20 ごろ）**: 旧アカウントの Linux（server-yohira・server-kodamay・server-katos）も、移す対象にする。
+  - ユーザーは、本番と staging の研修インスタンスをすべて削除した。staging は、alphasystem が読んで確かめ済み。本番は、ユーザーの承認の後に読む。
+- **Linux 3 台の情報（インスタンスとディスクの情報だけ読んだ、2026-12-10）**: 3 台とも暗号化なし、キーペアは `studyaws`。
+  - server-yohira: i-05d2893cbd70c014d、9/14 から停止、AL2023 2023.0。ルート 8 GiB、追加のディスクが 10 GiB（/dev/sda1）と 5 GiB（/dev/sdc）。
+  - server-kodamay: i-035a91d488a88480e、起動中、AL2023 2023.11。ルート 8 GiB、追加のディスク 10 GiB（/dev/sda1）。
+  - server-katos: i-0de0bae0456e028c9、起動中、AL2023 2023.11。ルート 8 GiB、追加のディスク 10 GiB（/dev/sda1）。
+  - 追加のディスクは、インスタンスを消しても残る設定（DeleteOnTermination=false）になっている。
+- **Linux の移し方の案（ユーザーに提示、承認待ち）**:
+  - cloud-init はインスタンス ID が変わると初回の処理をやり直すので、reset は要らない。
+  - 手順: 停止 → AMI を作る（追加のディスクを「インスタンスと一緒に消す」設定に変える）→ AMI と全部のスナップショットを本番へ共有 → 本番でコピー → ユーザーが本番の画面で作る → 確かめる。
+  - 確かめること: 新しい鍵で SSH に入れること、データが残っていること、追加のディスクがマウントされていること。
+  - 研修生の Windows に保存してある接続先は、IP とホスト鍵が変わるので、直す必要がある。
+  - 時刻の案: server-yohira は 12/11 9:00 に client-yohira と一緒に。server-kodamay・server-katos は 12/11 18:00 以降に、Windows と並べて。
+  - ユーザーに決めてもらうこと: `studyaws` の鍵を残すか、追加のディスクを一緒に消す設定に変えてよいか、起動中の 6 台の中を SSM で読んでよいか、yohira を始める時刻。
+  - 本番の画面で Linux も AMI を指定して作れるかは、alphasystem に確かめてもらう。
+- **ユーザー承認「進めてください」（2026-12-10）**: 起動中の 6 台の中を SSM で読むこと、yohira を今日のうちに始めること、追加のディスクを「インスタンスと一緒に消す」設定に変えること。`studyaws` の鍵を残すか消すかへの回答は無い。それまでは手を付けない（AMI のまま残る）。
+- **6 台の中（SSM で読んだだけ、2026-12-10）**:
+  - Windows の 4 台は、どれも「パスワードを無期限にする」印が無い。EC2Launch は 2.4.0〜2.5.2。
+  - client-katos: ユーザーは `katos`（管理者）と `katosk`（リモートデスクトップのユーザー）。C: は 49.5 GB で、空きは 6.4 GB しかない。
+  - client-fukuiy: ユーザーは `fukuiy`（管理者）。
+  - client-kodamay: ユーザーは `kodamay`（管理者）。
+  - **client-nagamatsuh: 研修生のユーザーが無い。** `Administrator` だけで、最後のログオンは 12/10 9:00。研修生は `Administrator` を使っていると見られる。reset すると、`Administrator` のパスワードはランダムに変わる（EC2Launch の setAdminAccount）。新しく作られるユーザー（`nagamatsuh`）は、`Administrator` のデータとは別のプロファイルになる。扱いをユーザーに確かめる。
+  - server-kodamay・server-katos: 追加の 10 GiB のディスクは、フォーマットされておらず、マウントもされていない（`/etc/fstab` にも無い）。`/etc/fstab` はルートと `/boot/efi` だけなので、起動で止まる心配は無い。ec2-user の鍵は `studyaws` だけ。鍵を取り込むタイマーはまだ無い（移した後の UserData で入る）。ほかのユーザーは、kodamay が sato・satp・suzuki・sshuser、katos が ssm-user・akagi・testuser。
+- **yohira の作業（2026-12-10）**:
+  - server-yohira（停止中）から AMI `ami-06b16e4a0c36b797c` を作り始めた。ルート 8 GiB、追加のディスク 10 GiB（/dev/sda1）と 5 GiB（/dev/sdc）。3 つとも「インスタンスと一緒に消す」設定にした。
+  - client-yohira の AMI `ami-037dee41f7f943477` とスナップショット `snap-0ac1d5182d7d18d6e` を本番（938812705475）に共有した。staging への共有も残っている（片付けのときに外す）。
+  - 本番でコピーを始めた。コピー先は `ami-0c886ac927009de2e`（migrate-client-yohira）。
+- **nagamatsuh の扱い（ユーザー、2026-12-10）**: 12/11 に本人に確かめてから、移し方を決める。手順どおりに移すか、`Administrator` のパスワードを変えずに移すか。それまでは client-nagamatsuh に手を付けない。
+- **`studyaws` の鍵は残す（ユーザー決定、2026-12-10）**: 移した Linux の ec2-user の `authorized_keys` にある `studyaws` の鍵の行は、消さずに残す。新しい環境の鍵（Windows から SSM 経由で取り込むもの）は、UserData のタイマーで足される。
+- **yohira の AMI の本番へのコピーが完了（2026-12-10）**:
+  - client-yohira: 本番 `ami-0c886ac927009de2e`（元は旧アカウントの `ami-037dee41f7f943477`）。
+  - server-yohira: 旧アカウントの `ami-06b16e4a0c36b797c` が 18:38 にできた。スナップショット 3 つ（`snap-0832f655a6602baab`、`snap-09ccff7711763d5b9`、`snap-027c4af3ddad28aea`）と AMI を本番に共有した。本番 `ami-0823fb0e114ec4b44` へのコピーは 18:40 に終わった。ディスクは /dev/xvda 8 GiB、/dev/sda1 10 GiB、/dev/sdc 5 GiB で、3 つとも「インスタンスと一緒に消す」設定。
+  - 次は、ユーザーが本番の画面で 2 台を AMI を指定して作り、確かめる。
+- **yohira の 2 台を本番で作った（ユーザー、2026-12-10）**: ユーザーが本番の画面で AMI を指定して作り、「全て OK」と確かめた。Linux には古い鍵（`studyaws`）でも入れる。
+  - client-yohira: i-03311b46985760a10（t3.large、`ami-0c886ac927009de2e`）。C: は 127.5 GB（暗号化あり）。
+  - server-yohira: i-0a9ddda8f62c42889（t3.micro、`ami-0823fb0e114ec4b44`）。
+  - alphacdk が読んで確かめたこと（本番、読んだだけ）:
+    - server-yohira のルートは 30 GiB（暗号化あり）で、`/` も 30 GB に広がっている。
+    - 追加のディスク（10 GiB・5 GiB）は付いているが、暗号化は無い。旧機と同じく、どちらも `/etc/fstab` に無く、マウントされていない。
+    - 3 つのディスクとも、インスタンスと一緒に消える設定。
+    - 鍵を取り込むタイマーは enabled。ec2-user の鍵は `studyaws`、`linux-admin`（キーペア）、`training-key-from-ssm`（新しい環境の鍵）の 3 つ。

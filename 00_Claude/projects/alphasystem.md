@@ -8727,3 +8727,261 @@ Parameter Store のシークレットは `scripts/register-secret-parameters.py`
 - ユーザーの報告: 本番で 1〜4（作成画面の文言・Windows 作成とメール 1 通・メールのコマンドをそのまま実行して RDP・削除と CLI のプロファイルの削除）が OK。
 - これで外部からの接続（案 A）は本番に出て、確かめも終わった。残り: 削除後に本番の training- の IAM ユーザーが消えたかを読む（ユーザー承認待ち）。
 - **ユーザー承認**（「はい、本番の IAM を読んで確かめてください」）で alphasystem が 12:07 に本番を読んだ: 名前が training- で始まる IAM ユーザーは 0、/training/ のユーザーも 0。client- のスタックは残っておらず、今日削除されたものが 1 つ（④ で作ったもの）。外部からの接続（案 A）の本番の作業はこれで完了。
+
+## 2026-12-09 旧研修 Windows の AMI 移行: alphaexapi でルート容量に対応する（ユーザー決定、alphacdk から）
+
+- alphacdk から（ユーザー承認のうえ）: 旧アカウントの client-yohira から AMI を作って staging にコピーした（中のユーザー yohira とデータを持ち越す想定）。AMI のルートは 128 GiB、staging の Launch Template alphacmc-windows のルートは 60 GiB。
+- 問題: alphaexapi は RootVolumeGiBParam を渡さないので 60 GiB が使われ、スナップショットより小さいため起動がエラーになり、OnFailure=DELETE で消える見込み。旧アカウントの研修 Windows はどれも 128 GiB と見られる。
+- **ユーザー決定（案 B）**: CLI での試しはしない。alphaexapi が対応してから staging の画面で試す。
+- 対応案（alphacdk、テンプレートは変えない）: imageId 指定時に DescribeImages の結果からルートの VolumeSize を読み RootVolumeGiBParam で渡す。RootDeviceName が Windows なら /dev/sda1 かも確かめる。
+- alphasystem が alphaexapi-2f に取り次いだ（方式案は alphaexapi のセッションでユーザーの了承を得てから。PR は Draft・base staging）。
+- 対応後の試し: staging の画面で client-yohira・Windows・コピーした AMI で作り、UserData・yohira のデータとパスワードの入れ直し（初回変更）・SSM の公開鍵・training-yohira の IAM ユーザーを確かめる。済んだら AMI は alphacdk が片付ける。
+- alphaexapi から: ユーザーが alphaexapi のセッションで方式案を了承し、Draft PR alphaexapi #337（base staging、**1.0.17**、この件の PR はこれだけ）を作った。AMI 指定時に DescribeImages からルートの大きさを読み、Launch Template の 60 GiB より大きいときだけ RootVolumeGiBParam で渡す。そのときは RootDeviceName も確かめ（Windows /dev/sda1・Linux /dev/xvda）、違えば作らずに 400 と画面に理由を出す。テンプレート・権限は変えない。typecheck と jest 1162 件が通った。
+- 次: ユーザーが #337 をマージ → alphasysdeploy の version.json を alphaexapi 1.0.17 にして staging にリリース（ユーザー承認）→ staging の画面で client-yohira を試す。
+- 12/9 20:31 ユーザーが alphaexapi #337 をマージした。staging の ECR に 1.0.17 のイメージができるのを待っている。staging へのリリース（version.json の PR）はユーザーの承認待ち。
+- **ユーザー承認**（「はい、staging にリリースしてください」）: alphaexapi 1.0.17 を staging に出す。staging の ecr-build が 20:31 から動いていて、ECR に 1.0.17 ができたのを確かめてから alphasysdeploy の version.json の PR（base staging、alphasys は 1.0.12 のまま）を作る。
+- 20:34 に staging の ECR に 1.0.17 ができたのを確かめ、alphasysdeploy #33（Draft、base staging、alphaexapi 1.0.17・alphasys 1.0.12）を作った。ユーザーがマージすると staging のデプロイが動く。
+- ユーザーが alphasysdeploy #33 をマージ → StagingEcsDeployPipeline が 20:36〜20:41 に Succeeded。staging-alphasys-unified:118（COMPLETED 1/1）、イメージは alphasys 1.0.12・alphaexapi 1.0.17（alphasystem が読んで確かめた）。次はユーザーが staging の画面で client-yohira（Windows・コピーした AMI）を作って試す。
+- 20:47 ユーザーが staging の画面で client-yohira（Windows・コピーした AMI）を作った。alphasystem が 20:50 に読んだ: スタックは CREATE_COMPLETE、RootVolumeGiBParam=128、インスタンスは running でルート /dev/sda1 が 128 GiB、SSM エージェントは Online、IAM ユーザー training-yohira ができた（20:48）。SSM の公開鍵 /ssh-keys/yohira/public-key は朝の試しのとき（08:50）のままで、UserData が更新するかを待って確かめている。
+- ユーザーの報告: RDP で入れて yohira のデータも残っていた。ただし入れたのはメールのパスワードではなく元のパスワードで、SSH の鍵もできていない → UserData が動いていない。AMI は旧機をそのまま写したもの（EC2Launch のリセットや Sysprep をしていない）で、Windows 側が「初回起動は済み」と見なして UserData を飛ばしたと見ている（未確認）。原因を確かめるため、インスタンスの EC2Launch のログを SSM で読む案をユーザーに出した（承認待ち）。
+- **ユーザー承認**（「はい、①のログを読んで確かめてください」）で、alphasystem が SSM のコマンド実行で client-yohira の EC2Launch を読んだ（読むだけ）。
+  - EC2Launch v2.3.108。`C:\ProgramData\Amazon\EC2Launch\state\.run-once` が 2026-02-10（旧機の初回起動のとき）のまま残っていた。
+  - agent.log: UserData は読めて（XML、frequency: once）、`Skipping task postReadyUserData-executeScript-0` で飛ばされた。setAdminAccount も Skip。
+  - **見立てどおり**: 旧機を初期化せずに写したため、EC2Launch が「初回起動は済み」と見なして UserData を飛ばした。テンプレートや alphaexapi の不具合ではない。
+- 直し方（ユーザー判断待ち）: 推奨は案 A（旧機で AMI を作る前に EC2Launch をリセットする＝.run-once と state を消す。Sysprep はしない）。
+- **ユーザー決定**（「提案の方法でお願いします」）: 案 A。旧機で AMI を作る前に EC2Launch v2 をリセットする（.run-once と state を消す、Sysprep はしない）。alphaexapi・テンプレートは変えない。
+  - 段取り: alphacdk が手順（リセット → 停止 → AMI → staging へ共有・コピー）を作り、旧アカウントでの作業はユーザーの承認を得て行う → 旧 client-yohira で AMI を作り直し → staging の画面で同じ試し（メールのパスワードで入れる・初回変更・鍵ができる・IAM ユーザー）→ 通ればほかの旧機にも同じ手順。alphacdk-93 に依頼した。
+  - 今の staging の client-yohira はユーザーが画面から削除する（削除後に alphasystem が IAM ユーザーとスタックが消えたかを読む）。前の AMI は作り直した後に alphacdk が片付ける。
+- ユーザーが staging の client-yohira を削除した。alphasystem が 22:00 に読んだ: スタックは無く、インスタンスは terminated、training- の IAM ユーザーは 0。SSM の /ssh-keys/yohira/public-key（朝の試しで作られた公開鍵）は削除しても残る作り。公開鍵なので害は無く、次に同じ UserId の Windows を作れば上書きされる。
+- alphacdk から（ユーザー承認のうえ）: 旧 client-yohira で `EC2Launch.exe reset -c` を実行し（state は空）、再起動せずに停止して AMI を作り直し、staging にコピーした（ami-041cdf9690576cdc9）。手順書は alphacdk の docs/runbook/2026-12-09-旧アカウントの研修Windowsを移す手順.md（PR #43）。Administrator のパスワードも乱数で入れ直される。reset した旧機を旧アカウントで再び起動すると初回処理が改めて動くので、ほかの旧機のリセットは移す直前に行う。
+- 次: ユーザーが staging の画面で client-yohira（Windows・ami-041cdf9690576cdc9）を作り、メールのパスワード・初回変更・データ・鍵・IAM ユーザーを確かめる（2 回目の試し）。通ったら alphacdk が前の AMI を片付ける。
+
+## 2026-12-10 リブート後の確認と AMI の片付けの段取り
+
+- 12/10 朝に PC がリブートした。alphasystem が各プロジェクトの作業ツリーと PR を読み、各セッションに確かめた。alphadb・alphaexapi・alphasys・alphacdk は、途中の作業も未 push・未記録も無し（alphaexapi はマージ済みのローカルブランチ 2 本を消した）。alphasyscdk の返事は待ち（追跡外の out.json・work.log が残っている）。
+- 2 回目の AMI の試し（staging の画面で client-yohira・Windows・ami-041cdf9690576cdc9）はまだ。旧 client-yohira は旧アカウントで stopped。alphacdk の PR #43（移す手順の runbook）は 12/10 07:20 に staging へマージ済み。
+- AMI の片付けの段取り（alphacdk）: reset 前の 2 つ（旧アカウントの元と staging のコピー）は 2 回目の試しが通ったら消す。staging の ami-041cdf9690576cdc9 は 2 回目の試しの後に消す。旧アカウントの reset 後の AMI は本番に移す元になるので、本番の client-yohira を移し終えるまで残す（移す直前に reset し直して作り直すなら、そのときに消す）。
+- EditProjectInfo のテストの直し方は、引き続きユーザーの判断待ち（alphasys は ① を推奨。テストのファイルだけの変更で版は上げない）。
+
+## 2026-12-10 alphasyscdk の残りファイルを消す・EditProjectInfo のテストは案 1（ユーザー決定）
+
+- alphasyscdk から: out.json（11/29、中身は null。Lambda を手で動かしたときの出力先）と work.log（11/15 の deploy:prod 失敗の端末出力。秘密の値は無いが本番のアカウント ID・リソース名を含む）が git の管理外で残っていた。
+- **ユーザー決定**（「両方消してください」）: 2 つとも消す。alphasyscdk に伝えた。
+- **ユーザー決定**（「①でお願いします」）: EditProjectInfo のテストは案 1（user.type をやめて paste か delay:null、同じ名前のテスト 2 件の名前を分ける）。テストのファイルだけの変更で版は上げない。alphasys に依頼した（staging から新しいブランチ、Draft PR・base staging、全体で何回か回して通ることを示す）。CI に jest を入れる案 3 は今回はしない（alphasystem の判断で依頼から外した。やるなら改めて決める）。
+- out.json・work.log の削除は、alphasyscdk のセッションの権限の判定で止まった。alphasystem が代わりに消すことはしない（権限の迂回になるため）。ユーザーが alphasyscdk のセッションで許可するか、手で消す。
+- ユーザーが alphasyscdk のセッションで直接指示し、alphasyscdk が out.json・work.log を消した。alphasystem も git status で追跡外のファイルが無いことを確かめた。
+- alphasys から: Draft PR alphasys #403（base staging、版は上げない）。変えたのはテストのファイル（EditProjectInfo.test.tsx）と記録だけ。1 文字ずつ打つ 3 件を user.paste にし、同じ名前の 2 件の名前を分けた。直す前は全体で 3 failed・1248 passed、直した後は全体を 3 回回して 3 回とも 175 suites・1251 passed・2 skipped（skip は前から）。マージはユーザー。
+
+## 2026-12-10 AMI 移行の 2 回目の試し: 初回のパスワード変更が出ない → UserData で直す（ユーザー承認、alphacdk から）
+
+- 2 回目の試し（staging、reset 後の AMI）: メールのパスワードで入れた、データは残った、公開鍵は新しくなった、training-yohira もできた。**初回のパスワード変更の画面だけが出なかった**。
+- 原因（alphacdk）: 旧機の yohira に「パスワードを無期限にする」（UF_DONT_EXPIRE_PASSWD）が付いていて、net user /logonpasswordchg:yes が効かなかった。画面で新しく作るユーザーでは起きない。
+- **ユーザー承認（alphacdk のセッションで案 A）**: userdata/windows-user-setup.ps1 で、既存ユーザーに「無期限」が付いていたらいったん外し、初回ログオンで動くタスク RestoreRdpSecurity で元に戻す。テンプレートのパラメータ・出力は変わらず、UserData の中身だけ。alphacdk #45（Draft、base staging）。
+- 段取り: #45 マージ → alphaexapi がテンプレートを取り込み直す（alphaexapi-ca に取り次ぎ済み、版を上げるなら 1.0.18）→ staging にリリース → 確かめ ① 今の client-yohira を消して同じ AMI で作り直し、初回に変更を求められる・変更後に Password expires: Never に戻る・RestoreRdpSecurity が消える ② AMI を指定しない新しい Windows でも今までどおり変更を求められる。
+- AMI の片付けの段取りを変更: staging の ami-041cdf9690576cdc9 は上の確かめに使うので、通るまで残す。reset 前の 2 つ（旧アカウントの元と staging のコピー）はもう使わない。
+- 12/10 08:29 ユーザーが alphacdk #45 を staging にマージした（68b0704）。alphaexapi-ca に取り込みの開始を伝えた（UserData に "NeverExpires" と "WinNT://./" があれば新しいテンプレート）。
+- alphaexapi から: ユーザーが alphaexapi のセッションで方式と版を了承し、Draft PR alphaexapi #339（base staging、**1.0.18**、この件の PR はこれだけ）を作った。alphacdk staging 68b0704 を synth して取り込み、変わったのは UserData だけ（パラメータ・出力・ほかのリソースは同じ、アカウント番号は入っていない）。typecheck と jest 1162 件が通った。記録は alphaexapi #338（Draft）。
+- 次: ユーザーが #339 をマージ → 1.0.18 を staging にリリース（ユーザー承認）→ 確かめ ①（client-yohira を同じ AMI で作り直す）と ②（AMI を指定しない Windows）。
+- 12/10 08:35〜08:36 ユーザーが alphaexapi #339・#338 と alphasys #403 をマージした。
+  - #403 は、記録の「CI に jest を入れる（案 3）は今回はしない」のままでよければマージ、と alphasystem が伝えたうえでのマージなので、**案 3 は今回はしない**で確定とする。
+  - alphaexapi 1.0.18 のイメージを待っている。staging へのリリースはユーザーの承認待ち。
+- **ユーザー承認**（「はい、staging にリリースしてください」）: alphaexapi 1.0.18 を staging に出す。ECR に 1.0.18 があるのを確かめ（08:38）、alphasysdeploy #34（Draft、base staging、alphasys 1.0.12 のまま）を作った。ユーザーがマージすると staging のデプロイが動く → 確かめ ①（client-yohira を同じ AMI で作り直す）②（AMI を指定しない Windows）。
+- ユーザーが alphasysdeploy #34 をマージ → StagingEcsDeployPipeline が 08:39〜08:46 に Succeeded。staging-alphasys-unified:119（COMPLETED 1/1）、イメージは alphasys 1.0.12・alphaexapi 1.0.18（alphasystem が読んだ）。次はユーザーが確かめ ①②。
+- 確かめ ①: ユーザーが 09:01 に client-yohira を同じ AMI で作り直した。RDP で入ろうとすると「最初にログオンする前にパスワードを変更する必要があります」と出て入れない（変更の画面に進めない）。初回変更の印は効いたが、RDP の接続前の認証（NLA）が有効なままのため、変更の画面を出せないと見ている（未確認）。alphasystem が 09:07 に読んだ: スタックは CREATE_COMPLETE、SSM の公開鍵はまだ今回の起動で更新されていない（08:12 のまま）。
+- 原因を確かめるため、インスタンスの RDP の設定（NLA）・ユーザーの状態・EC2Launch のログを SSM で読む案をユーザーに出した（承認待ち）。② の結果（AMI を指定しない Windows）も待つ。
+- **ユーザー承認**（「はい、SSM で読んで確かめてください」）。ところが client-yohira（09:01 起動）は SSM に登録されていない（15 分以上待っても Online にならない。インスタンスロールは付いている）ため、SSM のコマンドは送れなかった。前日の reset 前の AMI のインスタンスは Online になっていたので、reset 後の AMI 特有の可能性がある。
+- 代わりにコンソール出力を読んだ: 09:05:42 に「Windows is Ready to use」、UserData は XML で読まれた。SSM の公開鍵は 09:08 に更新されていた → UserData は今回は動いている。ユーザーの RDP が UserData の終わる前（09:07 ごろ）だった可能性があるので、もう一度つないでもらう。
+- ユーザーがもう一度つなぐと、パスワード変更の画面は出た（NLA は外れていた）。しかし、何を入れても access denied になる。
+  - alphasystem の見立て（未確認）: 旧機の yohira に「ユーザーはパスワードを変更できない」（UF_PASSWD_CANT_CHANGE）が付いていて、変更の印と食い違っている。ほかにローカルのパスワードポリシー（最小有効期間・履歴）も考えられる。
+  - SSM で読めないので確かめられない。alphacdk-80 に 1（access denied）と 2（SSM に登録されない）の原因調べを依頼した。旧アカウントの操作はユーザーの承認を得てから。
+- ユーザーの返事: 変更画面の「古いパスワード」にはメールのパスワードを入れていた。入れ間違いではないので、yohira のフラグ（UF_PASSWD_CANT_CHANGE 等）かローカルのパスワードポリシーの線が有力。alphacdk に補足した。
+- alphacdk の途中経過（staging の client-yohira を SSM で読んだだけ、旧アカウントには触れていない）:
+  - SSM: Agent は 09:03:40 に保存されていた旧機のインスタンス ID との違いを検知して登録し直し、成功していた。今は Online（ComputerName は旧機のまま）。reset -c とは関係なく、直すものは無い。alphasystem の確認で出てこなかった理由は分からない。
+  - access denied: alphasystem の見立て（UF_PASSWD_CANT_CHANGE）は**外れ**。yohira は PASSWORD_EXPIRED だけで、変更可・「無期限」も外れている。ローカルのパスワードポリシーは既定値で、フィルターも無い。09:21 の RDP ログオンは「期限切れ」で、メールのパスワードは受け付けられていた。
+  - 違い: 旧機は Windows Server 2025、新規の Windows は Server 2022（11/01 に RDP での初回変更を確かめ済み）。Server 2025 で期限切れのパスワードを変更できないという報告はあるが、決め手ではない。
+  - 次: alphacdk が staging のこのインスタンスで再現の試し（仮のローカルユーザーを作り、変更を必須にして変更 API の結果を見る）をしたいとして、alphacdk のセッションでユーザーの承認を求めている。
+- alphacdk の途中経過 2（ユーザー承認、staging の client-yohira で仮のユーザーを作って試し、済んだら消した）: パスワード変更 API は、ドメインにコンピューター名を渡すと変更必須のユーザーでも成功し、"." を渡すとアクセス拒否（5）になった。見立て: RDP のログオン画面での変更がコンピューター名以外のドメインとして呼ばれて拒否されている。記録は alphacdk #47（Draft）。
+- alphasystem の補足: 09:07 の RDP の画面ではユーザー名が「BETASITE01\yohira」だった（BETASITE01 はインスタンスの名前ではなく、ユーザーの PC 側で覚えていた名前とみられる）。試しの結果と合う。次はユーザーに、ユーザー名を「EC2AMAZ-ULR47B8\yohira」にして変更できるか試してもらう。結果によって直し方（メールの案内でユーザー名の形を指定する等）を alphacdk がユーザーに示す。
+- ユーザーの報告: RDP のユーザー名を「EC2AMAZ-ULR47B8\yohira」（インスタンスのコンピューター名）にすると、パスワードを変更できた。**原因は RDP のユーザー名に付いていたドメイン**（ユーザーの PC 側で覚えていた名前）で、テンプレート・UserData は正しく動いていた。
+- 次: alphacdk が直し方（メールの案内でユーザー名の形を指定する等。コンピューター名をどこから取るかも）をユーザーに示す。変更後の後片付け（「無期限」・RestoreRdpSecurity・NLA が戻ったか）の確かめと、新規の Server 2022 でも同じことが起きるかも alphacdk に依頼した。
+- alphacdk の結果（SSM で読んだだけ）: 09:35:52 に変更成功、09:35:59 に「無期限」が戻り、RestoreRdpSecurity は消え、NLA も元に戻った。**alphacdk #45 の修正は正しく動いている**。
+- 直し方の案（alphacdk がユーザーに提示中、承認待ち）: メールの案内でユーザー名を「.\<ユーザー名>」で入れてもらう（コンピューター名が要らず、移した機にも新規の機にも使える）。ユーザーに試してもらってから決める。
+  - alphasystem から alphacdk への注意: 途中経過 2 では、変更 API にドメイン "." を渡すと拒否（5）だった。「.\」で通らない見込みもあるので、その場合の案（メールにコンピューター名を書く、値の出所）も用意してもらう。
+- alphacdk の段取り: ユーザーの承認を得て yohira を「次のログオンで変更が必要」に戻し、ユーザー名「.\yohira」と「yohira」（PC が覚えている名前を消し、ドメインを付けない）で試してもらう。11/01 に新規の Server 2022 で変更できたときは「yohira」の形だったと見ている。
+  - どちらも通らなかったときの案 B: UserData の最初で $env:COMPUTERNAME を SSM の /ssh-keys/<UserId>/computer-name に書き（権限の追加は不要）、alphaexapi がスタック完成の後に更新日時を確かめて読み、メールに <コンピューター名>\<ユーザー名> を書く。記録は alphacdk #47。
+
+## 2026-12-10 初回のパスワード変更の直し方が決まった（ユーザー承認、alphacdk のセッション）
+
+- 試しの結果（staging の client-yohira、ユーザーが RDP で）: 「BETASITE01\yohira」（PC が覚えていた名前）→ 拒否、「.\yohira」→ 拒否、「EC2AMAZ-ULR47B8\yohira」→ 変更できた、「yohira」（何も付けない）→ 変更できた（09:44:48）。
+- **ユーザー承認**: alphaexapi の Windows の作成完了メールに、「RDP のユーザー名はユーザー名だけを入れる（コンピューター名や .\ を付けない）」「PC が別の名前を覚えていたら『別のアカウントを使用』で入れ直す」を書く。alphacdk・テンプレートの変更は要らない。メールにコンピューター名を書く案 B は要らなくなった。新規の Server 2022 にも同じ案内。
+- alphaexapi-ca に取り次いだ（文言は alphaexapi のセッションでユーザーの了承、Draft PR・base staging、版は 1.0.19 の想定）。画面（alphasys）に同じ案内を出すかは決めておらず、要りそうなら案を返してもらう。
+- 補足（alphacdk）: 2 回目の試しは既存セッションへの再接続で、ログオンのトリガーが動かず RestoreRdpSecurity が動かなかったため、SSM で後片付けした（「無期限」・NLA は戻り、タスクは消えた）。本当の初回は新しいセッションなので動く（09:35 に確認済み）。
+- 移した Windows の確かめ ① は、メールの案内を除いて通った。② の AMI を指定しない新規 Windows はまだ。
+- AMI の片付け: staging の ami-041cdf9690576cdc9 は ② が済むまで残す。reset 前の 2 つはいつ消してもよい。
+- alphaexapi から: ユーザーが alphaexapi のセッションで文言と版を了承し、Draft PR alphaexapi #341（base staging、**1.0.19**、この件の PR はこれだけ）を作った。Windows のメールに「■ リモートデスクトップのユーザー名の入れ方」（ユーザー名だけを入れる、コンピューター名や .\ を付けると拒否されることがある、以前の名前が出たら「その他」→「別のアカウントを使用」）を足した。Linux のメールは変えない。typecheck と jest 1163 件が通った。記録の #340 はマージ済み。
+- 画面（alphasys）の案（alphaexapi）: おすすめは「今回は出さない」（ユーザー名・パスワードはメールで知らせ、画面には出ないため）。ユーザー判断待ち。
+- **ユーザー決定**（「推奨どおりでお願いします」）: ① #341 がマージされたら alphaexapi 1.0.19 を staging にリリースする。② 画面（alphasys）には案内を出さない（ユーザー名・パスワードはメールで知らせ、画面には出ないため）。
+- 段取り: #341 マージ → ECR に 1.0.19 ができたのを確かめて alphasysdeploy の Draft PR → ユーザーがマージ → staging で ②（AMI を指定しない新規 Windows を、メールの案内どおりユーザー名だけで入れて初回変更）を確かめる → 通れば staging の ami-041cdf9690576cdc9 を alphacdk が片付ける → 本番へ。
+- #341 は 10:02 にマージ済み、ECR に 1.0.19 があるのを確かめ（10:05）、alphasysdeploy #35（Draft、base staging、alphasys 1.0.12 のまま）を作った。
+- ユーザーが alphasysdeploy #35 をマージ → StagingEcsDeployPipeline が 10:07〜10:13 に Succeeded。staging-alphasys-unified:120（COMPLETED 1/1）、イメージは alphasys 1.0.12・alphaexapi 1.0.19（alphasystem が読んだ）。次はユーザーが確かめ ②。
+- ユーザーの報告（確かめ ②）: AMI を指定しない新規 Windows を作った（作り方は段取りとやや違う）。作成完了メールに案内が載っているのを確かめた。次は、RDP にユーザー名だけを入れて初回のパスワード変更ができるか。
+- ユーザーの報告: AMI で移した client-yohira を削除してから、標準のインスタンスを複数作った。
+- alphasystem が staging を読んだ（12:21）: client-yohira-stack は 11:52 作成・12:19 削除完了、client-katos-stack は 10:20 作成・11:51 削除完了。研修の Windows・作成中のスタック・training-* の IAM ユーザーはどれも残っていない（後片付けは正しい）。「複数作った」標準のインスタンスは staging に見当たらないため、作った環境（本番か）と、ユーザー名だけでの初回変更の結果をユーザーに確認中。本番を読むのはユーザーの承認待ち。
+- **ユーザー承認**（「はい、本番を読んで確かめてください」）で本番を読んだ（読むだけ）: 研修のスタックは client-yohira-stack（12/9 18:20 作成）だけで、今日作られたものはない。EC2 は client-yohira（ami-056a20d6a45391d0a）が停止中、training-yohira の IAM ユーザーがある。
+- staging の backend のログ（直近 2 時間）では、作成の依頼は 11:52 の 1 回、削除の依頼は 12:19 の 1 回だけ。「複数作った」形跡は staging・本番のどちらにもない。ユーザーに、作った方法、11:52 の client-yohira が標準の Windows だったかとユーザー名だけでの初回変更の結果、本番の停止中の client-yohira を残すかを確認中。
+- **確かめ ② は通った**（ユーザーの報告）: staging で 11:52 に AMI を指定しない標準の Windows（client-yohira）を作り、メールの案内どおりユーザー名だけで RDP に入って初回のパスワード変更ができ、12:19 に削除した。前の報告の「複数」は、この 1 台のことだった。
+- alphacdk-80 に AMI の片付けを依頼した: 対象は staging の ami-041cdf9690576cdc9 と、reset 前の 2 つ（旧アカウントの ami-0f284bb3a33e89acc、staging の ami-04288a4105f6bebce）、それぞれのスナップショット。reset の元にした ami-037dee41f7f943477 は本番に移すまで残す。削除は alphacdk のセッションでユーザーの承認を得てから行う。
+- 本番の段取りの案（ユーザー承認待ち）: alphaexapi の staging→main の PR（#337・#339・#341、1.0.19）→ ユーザーがマージ → release-prod.sh で alphasysdeploy main（alphaexapi 1.0.19、alphasys 1.0.12 のまま）→ MainEcsDeployPipeline → 本番で標準の Windows を 1 台作って初回変更を確かめる → 旧アカウントの Windows を alphacdk の手順書（移す直前に reset）で本番へ移す。alphacdk は main まで反映済み（#48）で、テンプレートは alphaexapi に取り込み済みのため cdk deploy は要らない。
+- **ユーザー承認**（「お願いします」×2）: ① staging の AMI の片付け（対象は上のとおり、ami-037dee41f7f943477 は残す）→ alphacdk-80 に承認を取り次いだ（alphacdk のセッションで確認が要る決まりならそちらで確認）。② 本番の段取りの 1 → alphaexapi の staging→main の Draft PR **#342**（1.0.19、#336〜#341）を作った。次はユーザーが #342 をマージ → prod の ecr-build → release-prod.sh → alphasysdeploy main → MainEcsDeployPipeline。
+- 本番で停止中の client-yohira（12/9 18:20 作成）を残すかは、まだ回答がない。
+- alphacdk から: AMI の片付けは alphacdk のセッションでユーザーの承認を待つ（取り次ぎは承認として扱わない）。reset 前の 2 つ（ami-0f284bb3a33e89acc・ami-04288a4105f6bebce）とスナップショットは既に無い。今回消すのは staging の ami-041cdf9690576cdc9 / snap-01ed7d74cf106304b の 1 組だけ（使用・共有なし）。旧アカウントの ami-037dee41f7f943477 / snap-0ac1d5182d7d18d6e は残す。
+- alphacdk から: AMI の片付けが済んだ（alphacdk のセッションでユーザー承認、12:29 頃）。消したのは staging の ami-041cdf9690576cdc9 / snap-01ed7d74cf106304b（消えたことを確認済み）。旧アカウントの ami-037dee41f7f943477 / snap-0ac1d5182d7d18d6e は本番移行まで残す。記録は alphacdk #49（Draft、base staging）。
+- 12:30 ユーザーが alphaexapi #342 をマージした。release-prod.sh で alphasysdeploy main が alphaexapi 1.0.19 になるのを GitHub で待っている（本番の AWS を読むのはユーザー承認の後）。
+- **ユーザー決定**: 本番で停止中の client-yohira（12/9 18:20 作成）は片付ける（ユーザーが削除する）。
+- 12:31:31 release-prod.sh のコミットで alphasysdeploy main の version.json が alphaexapi 1.0.19 になった（alphasys は 1.0.12 のまま。GitHub を読んで確かめた）。これで MainEcsDeployPipeline が動く。本番の反映を読むのはユーザーの承認の後。
+- **ユーザー承認**（「はい、本番を読んで確かめてください」）で本番を読んだ（12:38）: MainEcsDeployPipeline は 12:31〜12:38 に Succeeded。ECS は prod-alphasys-unified:26 が COMPLETED 2/2（12:37）、イメージは alphasys-frontend 1.0.12・alphasys-backend（alphaexapi）1.0.19。**alphaexapi 1.0.19 は本番に出た**。
+- client-yohira（本番）はまだ削除されていない（スタック CREATE_COMPLETE、EC2 停止中、training-yohira あり）。ユーザーが削除したら、消えたことを読んで確かめる（読むのはユーザー承認の後）。
+- 次（本番）: ユーザーが本番で標準の Windows を 1 台作り、メールの案内どおりユーザー名だけで初回のパスワード変更を確かめる → 旧アカウントの Windows を alphacdk の手順書（移す直前に reset）で本番へ移す。
+- ユーザーの報告: ① 本番の client-yohira を削除した ② 本番で標準の Windows を作り、ユーザー名だけで初回のパスワード変更ができた（どちらも OK）。
+- **新しい問題（ユーザーの報告）**: ② で本番に作った Windows からインターネットにつながらない（これまで気付いていなかった）。alphacdk の設計では研修のサブネットは NAT（既定は NAT インスタンス）経由で外に出る想定。原因の調べ方をユーザーに提案中（本番を読むのはユーザー承認の後）。
+
+## 2026-12-10 本番の研修 Windows からインターネットにつながらない件の調べ（ユーザー承認で本番を読んだ）
+
+- 読んだもの（読むだけ）: 経路表・NAT インスタンス・研修の Windows（client-yohira、10.100.2.127、alphacmc-prod-private-1）・セキュリティグループ・ネットワーク ACL・NAT の UserData・コンソール出力・NetworkOut。
+- AWS の設定は正しい: private-rt-1/2 は 0.0.0.0/0 → NAT インスタンス（active）、NAT の SourceDestCheck は False、NAT の SG は VPC 10.100.0.0/16 から全部を受け、外向きは全部可、Windows の SG の外向きも全部可、NACL は既定（全部可）。
+- **見立て（未確認）**: NAT インスタンスの中の MASQUERADE の規則が、再起動で消えている。UserData は iptables の規則を入れて `service iptables save` するだけで、iptables サービスを有効にしていない（`systemctl enable iptables` がない）ため、再起動すると規則が戻らない。NAT は 11/14 に起動したが、コンソール出力は nat-1 が 11/26、nat-2 が 11/21 のもので、起動中のカーネル（6.1.190）が AMI（2023.12.20261112）より新しいため、その後に更新・再起動されたとみられる。12:24〜の NAT の外向き通信は、ほぼ増えていない。staging の NAT も同じ UserData。
+- 確かめるには、NAT の中で読むだけのコマンド（iptables -t nat -S、sysctl net.ipv4.ip_forward、systemctl is-enabled iptables、uptime）を SSM で動かす必要がある（ユーザー承認待ち）。
+- **ユーザー承認**（「はい、SSM で NAT を読んで確かめてください」）で、本番の NAT 2 台の中を SSM で読んだ（読むだけ）。
+- **見立ては外れ、原因が分かった**: NAT は 11/14 の起動から一度も再起動していない。IP 転送は 1 だが、**iptables が入っておらず（nft もない）、MASQUERADE の規則が最初から無い**。cloud-init のログでは、UserData の `dnf -y install iptables iptables-services` が **Killed**（t3.nano でメモリ不足とみられる）、続く `iptables` が command not found で、スクリプトが止まっていた（`|| true` で dnf の失敗を見逃している）。つまり本番の NAT は 11/14 から外へ変換できていない。
+- staging の NAT も t3.nano・同じ UserData（AMI は別）。staging で動いているかは未確認（中を読むには承認が要る）。
+- 直し方の案（ユーザー承認待ち）: ① 当座の復旧として SSM で NAT 2 台に iptables（iptables-services）を入れ、MASQUERADE の規則を入れて保存し、サービスを有効にする（dnf がまた落ちないよう、一時的なスワップを作るか、メモリを抑えたオプションで入れる）。② alphacdk の UserData を直す（入れる手段の見直し、失敗を見逃さない、サービスを有効にする）。方式案は alphacdk のセッションで示して承認を得る。
+- **ユーザー承認**（「はい、両方お願いします」）: ① 当座の復旧 ② alphacdk への UserData の直しの依頼。
+- ① 実施（alphasystem、SSM、nat-1 → 確かめ → nat-2 の順）: 一時スワップ 1 GB を作る → `dnf -y install iptables-services`（iptables-nft も入った）→ `iptables -t nat -A POSTROUTING -o ens5 -j MASQUERADE` → `iptables-save > /etc/sysconfig/iptables` → `systemctl enable --now iptables` → スワップを外す。2 台とも、規則あり・FORWARD は ACCEPT・サービスは enabled/active、NAT 自身から外へ 200 を確認。これで再起動しても規則は残る。
+- ② alphacdk-80 に依頼した（方式案は alphacdk のセッションでユーザー承認。dnf がメモリ不足で落ちない入れ方、|| true をやめる、サービスを有効にして保存、インターフェース名を決め打ちしない、staging の NAT も確かめる、UserData を変えると NAT が作り直される可能性があるので本番の段取りも示す）。
+- 次: ユーザーが本番の研修 Windows からインターネットにつながるか確かめる。
+- alphacdk から: NAT の UserData の直しを Draft PR alphacdk **#50** にした（alphacdk のセッションでユーザー承認）。dnf の間だけ 1 GB のスワップを足して 3 回まで試す、|| true をやめて set -euxo pipefail、インターフェースは既定経路のデバイスから取る、規則を保存してから systemctl enable --now iptables。
+  - staging の NAT 2 台（読んだだけ）: 8/1 の起動時に dnf は成功し MASQUERADE も保存済みだが、iptables のサービスが無効なので、停止・起動で規則が消える状態。
+  - cdk diff（staging）: 変わるのは NAT 2 台の UserData だけ。反映すると NAT が停止・起動し直される（数分止まる）。
+  - 次（alphacdk のセッションでユーザー承認待ち）: ① staging の NAT で iptables のサービスを有効にする ② staging で仮の t3.nano を立て、最初の起動で新しい UserData を試す ③ staging のデプロイ ④ 研修の無い時間に本番のデプロイ（本番の 2 台はサービスが有効なことを確かめてから）。本番の 2 台は 12/10 に alphasystem がサービスを有効にした。
+- alphacdk から（alphacdk のセッションでユーザー承認）: NAT の ① と ② が済んだ（記録は #50）。① staging の NAT 2 台で iptables のサービスを有効にした（規則は変わらず、外へ 200）。② staging に仮の t3.nano を立て、古い UserData では dnf が OOM で強制終了（本番と同じ、再現した）、新しい UserData では dnf が 1 回目で成功し 76 秒で完了、MASQUERADE（ens5 を自動で取得）が入って保存され、サービスは enabled・active、再起動後も規則が残った。仮の 2 台は消した（terminated を確認）。
+- 次: ユーザーが #50 をマージ → ③ staging のデプロイ（ユーザーが実行、NAT が数分止まる）→ ④ 研修の無い時間に本番のデプロイ。
+- alphacdk から: NAT の ③ staging のデプロイが済んだ（ユーザーが #50 をマージし 13:50 に実行）。**NAT 2 台は停止・起動ではなく作り直された**（alphacdk の見込み違い）。見立て: UserData の変更でリソースが更新されたとき、ImageId の動的参照（resolve:ssm）が新しい AL2023 の AMI に解決し直された（ami-03107d83a97af3820 → ami-0afec8750126194ee）。
+  - 新しい nat-1 は i-09f04a710355cbb77、nat-2 は i-033cf81322824c944。新しい UserData は 2 台とも 80 秒で完了し、MASQUERADE・サービス（enabled・active）・ip_forward を確認、外へ 200。EIP は同じものが付き、経路も新しい 2 台を向いている。
+  - 経路の切り替え（13:50:18）から UserData の完了（13:51:27）までの約 70 秒は通信が止まっていたとみられる。研修の Windows から NAT を通る確かめは、staging に研修のインスタンスが無いので未。
+  - 本番でも作り直される見込みで、手で直した本番の NAT は消える（新しい NAT は新しい UserData で正しく作られる）。④ の段取りは alphacdk がユーザーに示し直している。記録は alphacdk #52。
+- ユーザーの報告: staging で研修の Windows から外に出られることを確かめた（作り直された NAT を研修の通信で確認）。残りは研修の無い時間の本番デプロイ（段取りは alphacdk のセッション）と、本番の client-yohira から外に出られるかの確かめ。
+- ユーザーの報告: **本番の client-yohira からインターネットにつながった**（手で直した NAT で復旧を確認）。残りは研修の無い時間の本番の NAT のデプロイ（alphacdk #50 の反映、NAT は作り直される見込み、段取りは alphacdk のセッション）。
+- alphacdk から: NAT の ④ 本番のデプロイが済んだ（ユーザーが 12/10 14:28 に実行）。NAT 2 台は作り直された: nat-1 i-00a4d25ea765b75c8（EIP 52.69.131.151）、nat-2 i-0763a6d78099fb8f4（EIP 54.65.208.211）、AMI ami-0afec8750126194ee、経路は新しい 2 台を向いている。UserData は 2 台とも最後まで動き OOM なし（nat-2 14:30:09、nat-1 14:30:48 に完了。nat-1 は dnf に約 100 秒、スワップ約 330 MB）。MASQUERADE（-o ens5）・サービス（enabled・active）・ip_forward=1、NAT 自身から外へ 200（SSM で読んだだけ）。止まっていたのは 14:28:53 から約 75〜115 秒。手で直した古い 2 台は 14:29:38 に消えた。記録は alphacdk #54。
+- 残り: ユーザーが本番の研修 Windows から外に出られることを確かめる。
+- alphacdk から: ユーザーが、本番の client-yohira から作り直された NAT を通ってインターネットにつながることを確かめた（12/10）。**NAT の UserData の直しは staging・本番とも完了**。記録は alphacdk #54。
+
+## 2026-12-10 旧アカウントの Windows の本番移行の段取りの案（ユーザーの回答待ち）
+
+- ユーザーが段取りを尋ねた。alphacdk の手順書（docs/runbook/2026-12-09-旧アカウントの研修Windowsを移す手順.md）に沿って案を示した。1 台ごと: ① 旧機を起動し SSM を待つ ② EC2Launch の設定を読み reset -c ③ 再起動せず停止 ④ AMI（約 1 時間）⑤ 本番へ共有・コピー（約 1 時間）⑥ ユーザーが本番の画面で AMI・ユーザー名を指定して作る ⑦ 確かめ（ユーザー名だけで初回変更、データ、インターネット、鍵と IAM ユーザー）⑧ 片付け。旧アカウント・本番の操作は alphacdk のセッションでユーザー承認。1 台目が通ってから残りを進める案。
+- 12/9 の ami-037dee41f7f943477 は、その後の旧機のデータが入らないため、使わない方がよいと提案（旧機をその後使っていなければ使える）。
+- ユーザーに聞いていること: 移す台数と各機のユーザー名（12/8 から未回答）、移す時期（1 台 2〜3 時間、旧機は止まる）、本番の標準の client-yohira を先に削除するか（同じ名前で移すため）。
+
+## 2026-12-10 債務支払 CSV の取り込みエラー: 支払先の列は空で出す（ユーザー承認）
+
+- 起きたこと: 2026/11 の債務支払 CSV を MF クラウド債務支払に取り込むと「3行目: 存在しない支払先名称です（項目: 支払先）」で失敗した（顧客 74 の B－Hive の行）。
+- 原因: 新システムは支払先の列に顧客名を入れている（alphaexapi `payable-csv-row.ts`）。旧システム（alphaofficesystem `findBillPaymentCsv`）は顧客番号と略称しか取得せず、**支払先の列は空**で出していた。設計書（alphaexapi `2026-10-16-payable-csv-io-design.md` 3.1章）が列名から「支払先＝customerName」と書いた誤り。旧システムとの差で、新システム側の不具合。
+  - MF は支払先の名前も照合する。MF の登録名「株式会社Ｂ−ＨＩＶＥ」の「−」はマイナス記号（U+2212）で、SJIS（CP932）に存在しないため、CSV では一致させようがない。
+  - 取引先照合・設定の「連携済み」はコードの一致だけで判定しているので、名前の違いは見えない。
+- 決定（ユーザー承認）:
+  1. alphaexapi を直す: 支払先の列を空で出す。テスト・設計書も直し、版を上げる。修正は alphaexapi のセッションに依頼する。PR → staging 確認 → 本番。
+  2. 今日の取り込みは、ダウンロード済みの CSV の支払依頼行の支払先の列を空にした別ファイル `MFクラウド債務支払_202611_支払先空.csv`（Downloads）で行う。
+- 取り下げた案: MF と社内システムの名前を揃える・CSV の名前を手で直す（根本原因ではないため）。
+- 残る論点（別件）: 顧客名・略称の入力チェックが「・」などを弾く（[edit-customer.schema.ts](../../../alphasys/src/app/sales/customer/edit/[customerNo]/_schema/edit-customer.schema.ts)）。緩めるかは未決定。
+- 確認中: 15:08 にダウンロードし直した CSV では、顧客 74 の略称がマイナス記号入りになっていて、タイトル列が `74_株式会社Ｂ?ＨＩＶＥ_20270101` に化けている。
+- **追記（15:40 頃）: 上の 2 は使わない。** 新システムの債務支払 CSV は金額が誤っている（明細 77 件中 61 件、金額（税抜）の合計は旧 51,233,750 円・新 150,244,500 円）。旧システムは契約期間 30 日以上の契約を月で割っていたが、新システムは契約全体の額を出している（alphaexapi が見つけ、alphasystem も CSV の比較で確かめた）。今日の取り込みは旧システムの CSV（`MFクラウド債務支払_20261130.csv`）で行うよう提案中。#344 は月割りの修正と同じリリースにまとめる案をユーザーに確認中。請求書側に同じ漏れがあるかは alphaexapi が調査中。
+
+## 2026-12-10 月割りの差は緊急の対応をしない・方式案は保留（ユーザー判断、alphaexapi のセッション）
+
+- ユーザーの説明（alphaexapi のセッションで）: ほとんどの契約は実働で請求する。システムが出す金額は想定金額で、すべての契約について、実際の請求書を添付して MF の上で数字を直している。作り込みすぎて融通が利かなくなる（今回の会社名のように）のは避けたい。少し考えたい。
+- 決定: 12/3 に API で MF に作った 11 月分の請求書と、今日取り込んだ債務支払の金額は、手で直す運用の中にあるので、緊急の対応（MF の請求書の削除・送り直し、送信の停止）はしない。
+- 保留: 月割りを旧システムに合わせる方式案（alphaexapi #345 の docs/design）には着手しない。ユーザーが考えてから決める。
+- 変わらないこと: #344（支払先を空にする、alphaexapi 1.0.20）は月割りと関係なく、そのままリリースできる。上の「#344 を月割りの修正と同じリリースにまとめる」案は取り下げる。
+- 記録: alphaexapi の docs/conversations/2026-12-10.md（#345）。
+
+## 2026-12-10 月割りは簡単な式で直す（ユーザー決定、alphaexapi のセッション。上の「保留」を置き換える）
+
+- 決定: 請求の実績（BillRecipt）が無い契約は、契約金額 ÷ 月数にする。月数は「契約日数 ÷ 30」を四捨五入し、最低 1。円未満は切り捨て。
+  - 請求書と債務支払の両方（CSV と API）に当てる。1・3 か月以外の契約も割る。
+  - 対象にする契約の条件（月末時点で有効）、支払期日のゼロ埋め、並び順は変えない。
+  - 旧システムの式（月数を切り捨て）に細かく合わせることはしない。MF の金額は想定額で、経理が直すため。
+  - 終了日が空の契約は、本番の全 6,406 件中 0 件（alphaexapi、16:05 に読み取りだけで確認）。空でも月数 1 として扱い、止めない。
+- PR: alphaexapi #346（Draft、base staging、1.0.21）。#344（支払先を空にする、1.0.20）は staging にマージ済み。
+- リリース: #344 と #346 を 1.0.21 として 1 回で出す。
+- staging での確かめ: 2026-11 の債務支払 CSV を旧システムのファイルと比べる。月数の丸め方が旧（切り捨て）と違うので、差は「日数 ÷ 30 の端数が 0.5 以上の契約」だけになるはず。差 0 件を合格にはしない。
+- 16:14 ユーザーが alphaexapi #346 を staging にマージした（#344 はそれより前にマージ済み）。staging の ecr-build が 16:14 に開始。alphasys 側は alphasysdeploy のブランチ `feature/alphaexapi-1.0.21`（alphaexapi 1.0.21、alphasys 1.0.12 のまま）を用意し、ECR に 1.0.21 ができてから push して Draft PR を作る。
+- staging での確かめ: 2026-11 の債務支払・請求書の CSV を落とし、alphaexapi が作った期待値（staging の DB、16:10 読み取り）と契約ごとに一致することを判定の道具で見る。合格の表示は債務支払「一致 77 件」、請求書「品目の一致 59 件」。契約 6337 は 850,000 円（旧 1,275,000 円、四捨五入による正しい差）。
+- 16:18 ECR に alphasys-backend:1.0.21 ができた（staging の ecr-build は SUCCEEDED）。alphasysdeploy **#36**（Draft、base staging、alphaexapi 1.0.19 → 1.0.21）を作った。次はユーザーが #36 をマージ → alphasystem がパイプラインと ECS を確かめる → ユーザーが staging から 2026-11 の CSV を 2 つ落とす → alphasystem が判定する。
+- 16:19 ユーザーが alphasysdeploy #36 をマージ → StagingEcsDeployPipeline が 16:19〜16:25 に Succeeded。staging-alphasys-unified:121（COMPLETED 1/1）、イメージは alphasys-frontend 1.0.12・alphasys-backend（alphaexapi）1.0.21（alphasystem が読んだ）。**alphaexapi 1.0.21 は staging に出た**。次はユーザーが staging から 2026-11 の CSV を 2 つ落とす → alphasystem が判定する。
+- 16:30 頃 staging の確かめ（alphasystem）: ユーザーが 16:26 に staging から落とした 2026-11 の CSV を、alphaexapi の判定の道具（読むだけと確かめてから実行）で判定した。**両方とも合格**。
+  - 債務支払: 一致 77 件、不一致 0 件。支払依頼 53 件すべてで支払先が空、支払先コード（S＋10 桁）あり。列数 32。
+  - 請求書: 品目の一致 59 件、不一致 0 件（小計・消費税・合計も一致）。契約 6337 は 850,000 円（旧 1,275,000 円）。
+  - 次は本番（ユーザー承認が要る）: alphaexapi の staging→main の PR（1.0.21）→ ユーザーがマージ → prod の ecr-build → alphasysdeploy main → MainEcsDeployPipeline。
+- 本番のデータで残ること: 顧客 74 の略称が、今日の変更でマイナス記号（U+2212）入りになっている。本番で CSV を出すと、タイトル列が `74_株式会社Ｂ?ＨＩＶＥ_…` に化ける（staging のデータは変更前なので化けない）。
+- **ユーザー承認**（「本番に出してください」）: alphaexapi 1.0.21 を本番に出す。段取り: alphasystem が alphaexapi の staging→main の PR を作る → ユーザーがマージ → prod の ecr-build で 1.0.21 ができたのを確かめる → alphasystem が alphasysdeploy main の PR を作る → ユーザーがマージ → MainEcsDeployPipeline と ECS を alphasystem が確かめる。
+- 本番の PR: alphaexapi **#347**（Draft、release/1.0.21 → main、1.0.21）を alphaexapi が作った。main に #343（記録だけ）が入っていて記録のファイルが衝突するため、staging から release/1.0.21 を切って main を取り込み、staging 側の内容で直した（staging ブランチには push していない）。alphasystem が release/1.0.21 と origin/staging のファイルの差が 0 であることを確かめた。次はユーザーが #347 をマージ。
+- 16:32 ユーザーが alphaexapi #347 をマージ → prod の ecr-build が 16:32 に開始・SUCCEEDED → release-prod.sh が alphasysdeploy main を `release(prod): alphaexapi 1.0.19 → 1.0.21 (alphaexapi@699ed89)` にした（alphasys 1.0.12 のまま）。MainEcsDeployPipeline が動く。
+  - 注意: alphasystem は ecr-build の状態を本番の AWS で読んだ（CodeBuild の状態だけ、読み取り）。「本番の AWS を読むのはユーザー承認の後」の決まりに反していたので、ユーザーに伝えた。パイプラインと ECS の確かめは、承認を得てから読む。
+- 訂正（ユーザーの説明）: 顧客 74（B－Hive）の社内システムのデータは何も変えていない。15:08 の CSV は、ユーザーが CSV を直接直したファイルだった。上の「顧客 74 の略称がマイナス記号入りになっている」は誤りで、名前を戻す必要は無い。
+- **ユーザー承認**（「はい、本番を読んで確かめてください」）で本番を読んだ（16:34〜16:38、読み取りだけ）: MainEcsDeployPipeline は 16:33〜16:38 に Succeeded。ECS は prod-alphasys-unified:27 が COMPLETED 2/2、イメージは alphasys-frontend 1.0.12・alphasys-backend（alphaexapi）1.0.21。**alphaexapi 1.0.21 は本番に出た**（債務支払 CSV の支払先を空にする #344、月割り #346）。
+- ユーザーの説明: 今日 MF に取り込んだ 11 月分の債務支払は、MF から消してある。1.0.21 の本番から CSV を落として取り込み直す。alphasystem は、取り込む前に、支払先が空であることと、旧システムの CSV（`MFクラウド債務支払_20261130.csv`）と金額が一致することを確かめると申し出た。
+- 16:41 ユーザーが本番（1.0.21）から 2026-11 の債務支払 CSV を落とした。取り込む前に alphasystem が確かめた: 列数 32、支払依頼 53 件すべてで支払先が空・支払先コードあり、明細 77 件の金額（税抜）・消費税額は旧システムの CSV（20261130）と差 0 件、税抜の合計は新旧とも 51,233,750 円、化けた文字（?）は 0 行。→ 取り込んでよい。
+- ユーザーが本番（1.0.21）の 2026-11 の債務支払 CSV を MF クラウド債務支払に取り込めた。**今日の取り込みエラーの件は完了**。残りは、顧客名の入力チェックを緩めるかどうか（docs/PENDING.md の回答待ち）。
+
+## 2026-12-10 顧客名・略称の入力チェックを早めに直す（ユーザー決定）
+
+- ユーザー: 「顧客名チェックは早々に修正してください」。
+- 今の問題: alphasys の add/edit-customer.schema.ts は、ひらがな・カタカナ・漢字・英字・半角数字・空白・4 種類の横棒しか許さない。「・」（U+30FB）、「−」（U+2212）、全角数字、「＆」「．」などを弾く。今の顧客のうち少なくとも 5 社（データ・マネージメント、ハイミン・エンタープライズ、ラディアント・ソリューションズ、コンピュータ・マネージメント、スピリッツ・ワン）は、今の名前のまま編集画面で保存できない。
+- 方式の案（alphasystem が出した。alphasys のセッションで方式案として固めてユーザーの了承を得てから着手）: 許す文字を並べる形をやめ、困る文字だけを弾く。弾くのは、CSV が壊れる文字（改行・ダブルクォート）と、SJIS（CP932）に無い文字（MF の CSV は SJIS で、U+2212 のように ? に化けるため）。新規・編集の 2 画面、名前・略称の両方。旧システム（alphaofficesystem）の入力チェックも確かめる。
+- 依頼先: alphasys のセッション。
+- **ユーザー決定**（alphasys の方式案〔1.0.13〕に対して）: 方式案で進める。加えて ① ダブルクォート（"）とシングルクォート（'）も弾く（「災いの元なので。通常の名称にはあり得ない」）② 代表者・銀行名・支店名にも同じチェックを当てる。弾くのは、制御文字・SJIS に無い文字・" ・ '。alphasys-b0 に伝えた。
+- alphasys **#404**（Draft、base staging、1.0.13）ができた。弾くのは制御文字・半角の " ' ・SJIS に無い文字（外字を含む）、5 項目・新規と編集の両方。全角の ＂ ＇ ‘ ’ “ ” は通す。jest 1328 件通過。本番イメージ（distroless nodejs22）で TextDecoder("shift_jis") が動くかは未確認 → 動かないと取引先を保存できなくなるので staging で必ず確かめる。
+- 段取りの案（ユーザーへ提示）: ユーザーが #404 をマージ → ECR に alphasys 1.0.13 → alphasystem が alphasysdeploy staging の PR（alphasys 1.0.13、alphaexapi 1.0.21）→ ユーザーがマージ → staging でユーザーが「・」を含む取引先を保存でき、「−」「'」がエラーになることを確かめる → ユーザー承認で本番。
+- 17:01 ユーザーが alphasys #404 を staging にマージ → staging の frontend の ecr-build が 17:04 に SUCCEEDED（alphasys-frontend:1.0.13）→ alphasysdeploy **#37**（Draft、base staging、alphasys 1.0.12 → 1.0.13、alphaexapi 1.0.21 のまま）を作った。次はユーザーが #37 をマージ。
+- 17:05 ユーザーが alphasysdeploy #37 をマージ → StagingEcsDeployPipeline が 17:05〜17:11 に Succeeded。staging-alphasys-unified:122（COMPLETED 1/1）、イメージは alphasys-frontend 1.0.13・alphasys-backend 1.0.21（alphasystem が読んだ）。**alphasys 1.0.13 は staging に出た**。次はユーザーが staging の画面で確かめる（「・」を含む取引先を保存できる／「−」「'」がエラーになる）。
+- 17:12〜17:15 staging でユーザーが顧客 74（B－Hive）を編集画面で保存 →「バリデーションエラーが発生しました」で保存されない。staging-alphasys-frontend のログでは、弾かれたのは email だけ（「メールの形式が正しくありません」「メールアドレスに日本語を含めないでください」×6）。名前の 5 項目は通った。
+  - 原因: edit/add-customer.schema.ts の email が必須（空欄で .email() と正規表現の両方に落ちる）。2025-10 から変わっていない、#404 とは別の前からある不具合。旧システム（CustomerForm.java）は `^{0}|…` で空欄を許していた。本番でも、メールアドレスが空の取引先は保存できない。
+  - 案（ユーザーの回答待ち）: email は空欄を許し、入力されたときだけ形式を確かめる（旧と同じ）。画面のエラーにどの項目かを出す。alphasys 1.0.14 として 1.0.13 と一緒に本番へ。
+- **ユーザー決定**（「両方とも頼んでください」）: ① 取引先のメールアドレスは空欄を許し、入力されたときだけ形式を確かめる（旧と同じ）② 保存のときのエラーに、どの項目かを画面に出す。alphasys に 1.0.14 として依頼し、1.0.13 と一緒に本番へ出す。
+- alphasys **#405**（Draft、base staging、1.0.14）ができた: 連絡メールは空欄を許し（空は null）、入力時だけ形式を確かめる／保存で弾かれたら項目ごとのエラーを出す／保存の前に全項目をサーバーと同じスキーマで確かめる（画面は触った項目しか見ておらず、サーバーとの食い違いの原因だった）。jest 1341 件通過。alphasystem が確かめた: alp_customer.email は String?（null 可）、email を使うのは MF の取引先連携だけで、値があるときだけ送る。次はユーザーが #405 をマージ → 1.0.14 を staging へ → 顧客 74 を何も変えずに保存できる／メールに info@ でその欄にエラー、を確かめる → 1.0.13 と一緒に本番。
+- 17:27 ユーザーが alphasys #405 を staging にマージ → staging の frontend の ecr-build が SUCCEEDED（alphasys-frontend:1.0.14、17:30）→ alphasysdeploy **#38**（Draft、base staging、alphasys 1.0.13 → 1.0.14、alphaexapi 1.0.21 のまま）を作った。次はユーザーが #38 をマージ。
+- 17:32 ユーザーが alphasysdeploy #38 をマージ → StagingEcsDeployPipeline が 17:32〜17:38 に Succeeded。staging-alphasys-unified:123（COMPLETED 1/1）、イメージは alphasys-frontend 1.0.14・alphasys-backend 1.0.21（alphasystem が読んだ）。**alphasys 1.0.14 は staging に出た**。次はユーザーが staging で確かめる。
+- 17:40 頃 ユーザーが staging（alphasys 1.0.14）で確かめ、すべて通った: 顧客 74 を何も変えずに保存できる／メールに info@ でその欄にエラー・保存されない／「・」を含む取引先を保存できる／「−」「'」でエラー。（本番と同じイメージで TextDecoder("shift_jis") が動くことも、これで確かめられた）
+- 本番に出す中身（alphasys の main..staging）: #404（1.0.13）・#405（1.0.14）、ほかは #402（記録）・#403（テストだけ）。本番は 1.0.12 → 1.0.14。ユーザーの承認待ち。
+- **ユーザー承認**（「本番に出してください」）: alphasys 1.0.14 を本番に出す。alphasystem が alphasys の staging→main の PR を作る → ユーザーがマージ → prod の ecr-build → release-prod.sh → MainEcsDeployPipeline。進み具合は GitHub で見て、本番の AWS を読むときは改めて承認を得る。
+- 17:52 ユーザーが alphasys **#406**（staging→main、1.0.14）をマージ → prod の ecr-build → release-prod.sh で alphasysdeploy main が alphasys 1.0.14 になった（GitHub で確かめた。本番の AWS は読んでいない）。MainEcsDeployPipeline が動く。パイプラインと ECS の確かめは、ユーザーの承認を得てから本番を読む。
+- **ユーザー承認**（「はい、本番を読んで確かめてください」）で本番を読んだ（17:53〜17:59、読み取りだけ）: MainEcsDeployPipeline は 17:52〜17:59 に Succeeded。ECS は prod-alphasys-unified:28 が COMPLETED 2/2、イメージは alphasys-frontend 1.0.14・alphasys-backend（alphaexapi）1.0.21。**alphasys 1.0.14 は本番に出た**（取引先の名前の入力チェック #404、連絡メールの空欄と項目ごとのエラー #405）。今日の一連の件（債務支払 CSV の取り込みエラーから）は、これで全部本番まで終わった。
+- **ユーザーの回答**: 移すのは yohira・katos・fukuiy・kodamay・nagamatsuh の 5 人分。**12/14 からは新環境**にする。yohira はいつでも移せる。ほかの 4 人は **12/11 18:00 以降**。
+- 段取りの案（ユーザー承認待ち）: ① yohira を先に（本番の標準の client-yohira を削除してから、旧 client-yohira を移して確かめる。12/10〜12/11 日中）② 12/11 18:00 から残り 4 台をまとめて reset → 停止 → AMI → 本番へ共有・コピー（並べて動かして 2〜3 時間）③ ユーザーが本番の画面で 4 台を作って確かめる（12/11 夜〜12/12）④ 12/12〜12/13 は直しの予備 ⑤ 12/14 から新環境。下準備として、旧アカウントの 5 台（インスタンス ID・OS・ディスクの暗号化・ユーザー名）を alphacdk が読んで確かめる（alphacdk のセッションで承認）。
+- **ユーザー決定**（「本番、ステージング全て削除します」）: 本番・staging の今の研修インスタンスは、ユーザーがすべて削除する（本番の標準の client-yohira を含む。旧 client-yohira を同じ名前で移せるようにする）。削除の後、スタック・training-* の IAM ユーザーが残っていないかを alphasystem が読んで確かめる（本番を読むのはユーザー承認の後）。
+- **ユーザー承認**（「はい、その段取りでお願いします」）: 旧 Windows 5 台の本番移行の段取りを確定した。
+  1. 今〜12/11 日中: ユーザーが本番・staging の研修インスタンスをすべて削除 → alphasystem が残りを読んで確かめる（本番はユーザー承認の後）。alphacdk が旧アカウントの 5 台（インスタンス ID・OS・暗号化・ユーザー名・パスワードの印）を読んで確かめる。
+  2. 12/11 日中: yohira を先に移す（reset → 停止 → AMI → 本番へ共有・コピー → ユーザーが本番の画面で作る → 確かめる）。12/9 の AMI は、旧機をその後使っていない確証がなければ作り直す。
+  3. 12/11 18:00〜: 残り 4 台（katos・fukuiy・kodamay・nagamatsuh）を並べて reset → 停止 → AMI → 本番へコピー（2〜3 時間）。
+  4. 12/11 夜〜12/12: ユーザーが本番の画面で 4 台を作り、確かめる（ユーザー名だけでの初回変更・データ・インターネット・鍵と IAM ユーザー）。
+  5. 12/12〜12/13: 直しの予備日、済んだら AMI・スナップショット・コピーを片付ける。
+  6. 12/14: 新環境で運用開始。4 人には 12/11 18:00 から旧機が止まることと、作成完了メールが届くことを前もって伝える。
+  - 旧アカウント・本番での操作は alphacdk のセッションで 1 つずつユーザー承認。alphacdk-80 に依頼し、まず 1 の結果と yohira の作業時刻の案を返してもらう。
+- alphacdk から（段取り 1、インスタンスの情報だけ読んだ。中はユーザー承認待ち。記録は alphacdk #56）: 5 台とも Windows Server 2025、ディスクの暗号化なし（KMS の共有は要らない）。yohira は停止中・128 GiB gp2、katos 起動中・**50 GiB** gp2、fukuiy・kodamay 起動中・128 GiB gp2、nagamatsuh 起動中・128 GiB gp3。起動中の 4 台は SSM で Online。
+  - katos だけルートが起動テンプレート（60 GiB）より小さい。alphaexapi 1.0.17 は AMI の大きさを渡すので作れる見込み。
+  - yohira は 12/9 13:06:22 UTC に停止してから一度も起動しておらず、ami-037dee41f7f943477 は 13:06:55 に作ったもの → 作り直さない案を alphacdk がユーザーに提示中。時刻の案は 12/11 9:00 に本番へ共有・コピー開始（約 1 時間）→ ユーザーが本番の画面で作る（今日のうちに始める案もある）。
+  - 旧アカウントに Linux の server-yohira・server-kodamay・server-katos もある。移す対象に入れるかを alphacdk がユーザーに確認中。
+- ユーザーの報告: 本番・staging の研修インスタンスをすべて削除した。staging は alphasystem が読んで、研修のスタック・EC2・training-* の IAM ユーザーが残っていないことを確かめた（18:24）。本番を読むのはユーザー承認の後。
+- **ユーザー決定**: 旧アカウントの **Linux（server-yohira・server-kodamay・server-katos）も移す対象**。alphacdk-80 に伝え、Linux の移し方（cloud-init、ec2-user の鍵、ルートの大きさ等の Windows との違い）と時刻の案をユーザーに示してもらう。
+- **ユーザー承認**（「はい、本番を読んで確かめてください」）で本番を読んだ（18:25）: 研修のスタックは残っていない（client-yohira-stack は 18:18 に DELETE_COMPLETE）、研修の EC2 も training-* の IAM ユーザーも無い。動いているのは NAT 2 台と Bastion だけ。**本番・staging とも、移行の前の後片付けは済んだ**。
+- alphacdk から（Linux の移し方の案をユーザーに提示中、記録は alphacdk #56）: server-yohira（9/14 から停止、AL2023 2023.0）、server-kodamay・server-katos（起動中、AL2023 2023.11）。3 台ともルート 8 GiB と追加のディスク（10 GiB、yohira は 5 GiB も）、暗号化なし、キーペア studyaws。cloud-init はインスタンス ID が変わると初回の処理をやり直すので reset は要らない。旧の studyaws の鍵の行は残る（残すかはユーザー判断）。追加のディスクを、インスタンスと一緒に消す設定に変える案。プライベート IP と SSH のホスト鍵が変わるので、研修生の Windows の接続先は直す必要がある。時刻の案: server-yohira は 12/11 9:00 に client-yohira と一緒に、kodamay・katos は 12/11 18:00 以降に Windows と並べて。
+- alphasystem が alphaexapi のコードを読んで alphacdk に返した: ImageIdParam は OS を問わず渡す（Linux も AMI 指定で作れる）。RootVolumeGiBParam は AMI のルートが 60 GiB より大きいときだけ渡すので、Linux（8 GiB）と katos（50 GiB）はルートが 60 GiB になる（広がるかは確かめが要る）。インスタンスの種類は画面で選ぶ（既定 t3.small、旧は t3.micro）。追加のディスクのデバイス名の重なりは確かめが要る。
+- 作業の誤り: コードを読むとき alphaexapi の作業ツリーを誤って detached HEAD に切り替え、すぐ feature/record-2026-12-10-5 に戻した（変更・コミットの損失なし、alphaexapi-ca に連絡済み）。
+- alphacdk の補足: 本番の起動テンプレートでは alphacmc-linux のルートは /dev/xvda の **30 GiB**（暗号化あり）。60 GiB は alphacmc-windows。移した Linux のルートは 8 → 30 GiB、katos の Windows は 50 → 60 GiB の見込み。Linux の起動テンプレートは /dev/xvda だけなので、追加のディスク（/dev/sda1・/dev/sdc）とデバイス名はぶつからない。この内容で案をユーザーに示し直した（承認待ち）。
+- alphasystem から alphaexapi に知らせた（直すかは alphaexapi のセッションでユーザー判断）: alphaexapi の LAUNCH_TEMPLATE_ROOT_GIB は OS 共通で 60 のため、Linux の AMI のルートが 31〜60 GiB だと RootVolumeGiBParam を渡さず作成が失敗するはず。今回の Linux（8 GiB）には影響しない。
+- **取り決め（alphaexapi からの依頼）**: 他セッションの作業フォルダーでは checkout・switch・reset・fetch を動かさない。読むのは `git -C <repo> show origin/staging:<パス>` か `git grep <語> origin/staging`、まとめて見るなら自分の scratchpad に `git worktree add --detach`。切り替えが要るときは先に知らせる。今日は alphasystem-a9（16:45）と alphasystem-26（夕方）の 2 回、alphaexapi の作業ツリーを切り替えてしまった。alphasystem の他のセッションもこれに従う。
+- alphacdk から（alphacdk のセッションでユーザー承認、記録は alphacdk #56）: yohira の AMI を本番へコピーした。client-yohira は本番 **ami-0c886ac927009de2e**（旧 ami-037dee41f7f943477、12/9 に reset 済み、その後旧機は起動していないので作り直していない）。server-yohira は本番 **ami-0823fb0e114ec4b44**（旧 ami-06b16e4a0c36b797c、/dev/xvda 8 GiB・/dev/sda1 10 GiB・/dev/sdc 5 GiB、3 つとも「インスタンスと一緒に消す」）。
+  - **ユーザー決定**（alphacdk のセッション）: studyaws の鍵は残す。nagamatsuh は 12/11 に本人に確かめてから移し方を決める（研修生のユーザーが無く Administrator だけ）。
+  - 中を読んだ結果: Windows の 4 台はどれも「パスワードを無期限にする」印なし。katos には katosk（リモートデスクトップのユーザー）もいる。Linux の kodamay・katos の追加の 10 GiB は未フォーマットで未使用。
+- 次: ユーザーが本番の画面で client-yohira（ami-0c886ac927009de2e、ユーザー名 yohira）と server-yohira（ami-0823fb0e114ec4b44）を作り、確かめる。
+- alphacdk から（記録は alphacdk #56）: **yohira の 2 台を本番に移し終えた**。ユーザーが本番の画面で作り「全て OK」と確かめた（Linux には古い studyaws の鍵でも入れる）。client-yohira は i-03311b46985760a10（t3.large）、server-yohira は i-0a9ddda8f62c42889（t3.micro）。alphacdk が読んで確かめた: server のルートは 30 GiB に広がった、追加のディスク（10・5 GiB）は付いているが旧機と同じくマウントされていない、3 つともインスタンスと一緒に消える設定、鍵を取り込むタイマーは enabled、鍵は studyaws・linux-admin・training-key-from-ssm の 3 つ。
+- 次（12/11）: nagamatsuh の移し方を決める → 18:00 以降に katos・fukuiy・kodamay（決まれば nagamatsuh）の Windows と server-kodamay・server-katos を移す。katos の画面のユーザー名（katos か katosk か）も決める。
