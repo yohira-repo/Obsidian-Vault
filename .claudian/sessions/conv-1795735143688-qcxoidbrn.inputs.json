@@ -132,6 +132,20 @@
       "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
       "providerUserMessageId": "9ff28b00-6c32-40b1-af28-51aa4c6fc4b5",
       "providerAssistantMessageId": "90f38b77-fc16-4afc-8670-a63cda37a9ad"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1796942673004-ea7itp1",
+      "userTurnOrdinal": 10,
+      "state": "accepted",
+      "localMessageId": "msg-1796942672945-jpt6j2e",
+      "timestamp": 1796942672945,
+      "rawDisplayText": "git pull するとconfictがありますので確認・解消してください。",
+      "canonicalText": "git pull するとconfictがありますので確認・解消してください。",
+      "images": [],
+      "contentDigest": "05f074312a85e263b44f2edf237718fca952920bf93708cb7d09673f9e243eda",
+      "providerUserMessageId": "a41d6e60-8c17-48eb-bbd0-78a204098ee7",
+      "providerAssistantMessageId": "dc6c63d1-95fd-479c-8f42-a452157129c4"
     }
   ]
 }
