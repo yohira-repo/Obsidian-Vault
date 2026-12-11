@@ -9018,3 +9018,94 @@ Parameter Store のシークレットは `scripts/register-secret-parameters.py`
 - ユーザーが alphasys #408 をマージした。release-prod.sh で alphasysdeploy main が alphasys 1.0.15 になるのを GitHub で待っている（本番の AWS を読むのはユーザー承認の後）。
 - 21:29:26 release-prod.sh のコミットで alphasysdeploy main の version.json が alphasys 1.0.15 になった（alphaexapi は 1.0.21 のまま。GitHub を読んで確かめた）。MainEcsDeployPipeline が動く。本番の反映を読むのはユーザー承認の後。
 - **ユーザー承認**（「はい、本番を読んで確かめてください」）で本番を読んだ: MainEcsDeployPipeline は 21:29〜21:35 に Succeeded。ECS は prod-alphasys-unified:29 が COMPLETED 2/2（21:35）、イメージは alphasys-frontend 1.0.15・alphasys-backend（alphaexapi）1.0.21。**alphasys 1.0.15（定時起動の設定の画面）は本番に出た**。次はユーザーが本番で画面を開いて確かめる（保存すると本番の設定が変わる）。
+- 23:10 ユーザーの報告: **本番で定時起動の設定の画面を確かめて OK**。起動の側の画面はこれで完了。終了の側（終了チェック間隔）は回答待ち（docs/PENDING.md）に残す。研修生のインスタンスを毎朝起動したいときは、この画面で起動の対象に入れて有効にする（いまは対象が空）。
+
+## 2026-12-11 Remote Control とセッションの名前を自動にする（ユーザー承認、③ ドキュメント・Claude 管理のセッション）
+
+- **経緯**: 12/8 の決まり（`/remote-control` と `/rename` を起動のたびに手で行う）は、作業途中のセッションもあって守られていなかった。12/10 には、開き直したセッションの名前が会話の題名になり、alphasys のセッションを見分けられなかった（[2026-12-10.md](2026-12-10.md)）。ユーザーの質問「`/remote-control` や `/rename` を自動的におこなう方法はありませんか？」
+- **調べた結果（公式ドキュメント）**:
+  - Remote Control: `~/.claude/settings.json` の `"remoteControlAtStartup": true` で自動でつながる（VS Code 拡張・CLI の **Enable Remote Control for all sessions** と同じ）。プロジェクトの `.claude/settings.json` に書いた `true` は無視される。この PC はまだオンになっていなかった。
+  - 名前: SessionStart フックの出力 `hookSpecificOutput.sessionTitle` で、`/rename` と同じ効果の名前を付けられる（`source` が startup・resume・fork のとき）。入力の `session_title` で、すでに名前があるかが分かる。VS Code 拡張には起動時に名前を指定する手段がない。`CLAUDE_REMOTE_CONTROL_SESSION_NAME_PREFIX` は自動名の先頭を変えるだけで使えない。
+- **ユーザー承認（「1> OK 2> OK」）**:
+  1. この PC（コンピューター名 BETASITE01）は `win2`。
+  2. 方式案で進める: `~/.claude/settings.json` の SessionStart に名前を付けるフックを足し、`remoteControlAtStartup` を `true` にする。CLAUDE.md の「`/rename` は毎回要る」を書き換える。
+- **実施**:
+  - `~/.claude/hooks/session-name/session-title.sh`: 作業フォルダが `~/git/<リポジトリ>` なら `<リポジトリ>-<PC>`、`~/git/alphasystem` なら `alphasystem-coord-<PC>`、`~/git/alphasystem-wt/<役割>/…` なら `alphasystem-<役割>-<PC>`。すでに名前があれば何もしない。`clear`・`compact` では何もしない。
+  - `~/.claude/hooks/session-name/pc-names.txt`: ALPHA133 → `win1`、BETASITE01 → `win2`。Mac は yohira-air → `mac`（同日、ユーザーから。表に無い PC はコンピューター名の小文字になる）。
+  - `~/.claude/settings.json`: 上のフックを SessionStart に追加し、`"remoteControlAtStartup": true` を追加。
+  - 手で入力を与えた試験: 6 通り（alphasystem・子リポジトリの下のフォルダ・worktree の役割・名前あり・clear・Mac のパス）が期待どおり。
+  - CLAUDE.md の「別の PC のセッションとの連携」と「役割分担」の worktree の置き場所（`~/git/alphasystem-wt/<役割>`）を書き換えた。
+  - このセッション（③）の作業ツリーは `~/git/alphasystem-wt/docs` に分けた（11/30 の決まり）。
+- **残り**:
+  - 実機での確かめ: VS Code でセッションを開き直し、`ListAgents` に自動の名前が出るか（VS Code 拡張で `sessionTitle` が効くかはドキュメントに明記が無い）。効かなければ方式を見直す。
+  - 他の PC への配布: claude-config の `sync` で pull → push（ユーザー）。claude-config にはこの件と別の未コミットの変更（`lib.sh`・`stop-record-decisions.sh`・`settings.json`）がステージされている。
+
+## 2026-12-11 自動の名前の確認と design の作業ツリー作成（ユーザー指示、③ ドキュメント・Claude 管理のセッション）
+
+- **実機での確かめ**: このセッション（`~/git/alphasystem-wt/docs`、BETASITE01）の名前が `alphasystem-docs-win2` になっていることを、ユーザーが確認した（「名前は正しいです」）。VS Code 拡張でも SessionStart フックの `sessionTitle` が効く。
+- **ユーザー指示「docs以外もworktreeにしてください」**: ① 設計・結合試験の作業ツリー `~/git/alphasystem-wt/design` を作った（`git worktree add --detach`、origin/main 20106ab から。`main` を占有しないようブランチは付けず、作業はそこで feature ブランチを切る）。
+- ② 調整は 11/30 の決まりどおり `~/git/alphasystem`（元の作業ツリー）のまま。
+
+## 2026-12-11 coord も作業ツリーへ移すと決定（ユーザー指示、③ ドキュメント・Claude 管理のセッション）
+
+- **方針変更（ユーザー「coordもworktreeに移してください」）**: 11/30 の決まり（② 調整は元の作業ツリー `~/git/alphasystem`）を改め、coord も `~/git/alphasystem-wt/coord` に移す。
+- **方式案（承認待ち）**: `alphasystem-wt/coord` を origin/main から作る（ブランチは付けない）。元の `~/git/alphasystem` はリポジトリ本体とパネルの読み込み先（`CLAUDE_CODE_PLUGIN_DIRS`）として残し、`main` の最新に戻して、セッションは開かない。名前を付けるフックでは `~/git/alphasystem` を `alphasystem-<PC>` にする（coord と重ならないように）。CLAUDE.md を書き換える。ほかの PC は claude-config を配った後に同じことをする。
+- **注意として伝えたこと**: 会話の履歴はフォルダごとに保存されるため、今の coord の会話は新しいフォルダでは再開の一覧に出ない（元の場所なら再開できる）。メモリーは作業ツリー間で共有されている。
+- **前の記録の訂正**: 自動の名前は画面の題名には付くが、`ListAgents`・`SendMessage` の宛先名にはならない（このセッションは `docs-1c` と出る）。上の「VS Code 拡張でも `sessionTitle` が効く」は題名についてだけ正しい。宛先名をそろえる方法は別に調べる。
+- **claude-config**: 名前を付けるフックと `remoteControlAtStartup` は claude-config に入っておらず、PR も作っていなかった（ユーザーの指摘）。`main` に記録フックの変更（`lib.sh`・`stop-record-decisions.sh`・`settings.json`）がステージされたまま残っている。方式案（承認待ち）: `feature/session-auto-name` で `sync.sh pull`、コミットを2つに分けて base `main` の Draft PR にする。
+
+## 2026-12-11 coord の作業ツリー移動と claude-config の PR を実施（ユーザー承認「両方その方式で進めてください」）
+
+- **coord の作業ツリー（BETASITE01 で実施）**:
+  - `~/git/alphasystem-wt/coord` を作った（origin/main 20106ab、ブランチなし）。
+  - 元の `~/git/alphasystem` は `main` に戻した（origin/main まで進めた）。マージ済みの `docs/1210-records-5` は削除した。ここではセッションを開かない。
+  - 名前を付けるフック: `~/git/alphasystem` は `alphasystem-<PC>`、`alphasystem-wt/coord` は `alphasystem-coord-<PC>` になる。手で入力を与えて確かめた。
+  - CLAUDE.md の「別の PC のセッションとの連携」と「役割分担」を書き換えた。
+- **claude-config**: Draft PR [#18](https://github.com/yohira-repo/claude-config/pull/18)（base `main`）。コミット1は記録フック（ステージ済みの分）、コミット2はセッション名の自動付与と `remoteControlAtStartup`。取り込み元の settings.json に `"model": "sonnet"` が無いため、この PR で消える（PR に注意として書いた）。
+- **残り**:
+  - PR #18 のマージ（ユーザー）の後、各 PC で `sync push`。
+  - win1・mac で、coord の作業ツリーを作り、元の作業ツリーを `main` に戻す。
+  - 今動いている coord のセッションは、`alphasystem-wt/coord` で開き直す。
+  - 宛先名（`ListAgents`）をそろえる方法を調べる。
+
+## 2026-12-11 Claude のモデルはデフォルトにする（ユーザー決定）
+
+- **ユーザー「modelはOpus でお願いします。またはデフォルトがあればデフォルトで」**: `~/.claude/settings.json` に `model` を書かず、デフォルトにする。指定が無いとき、このアカウントでは Opus になる（BETASITE01 のこのセッションは指定なしで Opus 5.5 で動いている）。
+- claude-config の旧 `"model": "sonnet"` は PR [#18](https://github.com/yohira-repo/claude-config/pull/18) で消える。マージ後に各 PC で `sync push` すると、win1・mac も Sonnet の指定が外れてデフォルト（Opus）になる。PR の説明も書き換えた。
+
+## 2026-12-11 win1 にも役割別の作業ツリーを作った（win1 の alphasystem-main からの報告）
+
+- win1 でも `~/git/alphasystem-wt/coord`・`design`・`docs` を作った（いずれも origin/main 20106ab から、ブランチなし）。元の `~/git/alphasystem` は `main` に戻した。マージ済みの `docs/1207-session-split`・`docs/system-phase2-appendix` と、古い作業ツリー `wt-appx` は削除した。
+- 作業ツリーの残り: mac。名前を付けるフックは、claude-config PR #18 のマージ後に各 PC で `sync push` してから効く。
+
+## 2026-12-11 win1 にも alphasystem の役割別 worktree を作った
+
+- **ユーザーの依頼**: 「別の PC で alphasystem の役割別に worktree を作成した。こちらの PC（win1）でも同様に作成したい。alphasystem-wt の配下に coord・design・docs」。
+- 作り方は win2 のセッション（alphasystem-docs-win2）に SendMessage で聞き、同じ形にした: `git worktree add --detach ~/git/alphasystem-wt/{coord,design,docs} origin/main`（役割ごとの専用ブランチは作らない。作業するときに各 worktree でブランチを切る）。
+- 元の `~/git/alphasystem` は main に戻し、ここではセッションを開かない（パネルの読み込み先はここのまま）。マージ済みの `docs/1207-session-split`・`docs/system-phase2-appendix` と、古い scratchpad の worktree `wt-appx` は削除した。
+- 次: win1 の調整セッションは `~/git/alphasystem-wt/coord` で開き直す。名前を自動で付けるフック（claude-config Draft PR #18）が win1 に届くまでは `/rename alphasystem-coord-win1` を手で打つ。
+
+## 2026-12-11 win1 の ListAgents の名前が自動の名前になる件と、名前フックを毎回付け直す方式（B 案）に変更（ユーザー決定）
+
+- **事象**: win1 の ListAgents で、同じ PC のセッションが `coord-1b`・`design-24`・`alphadb-1b`・`alphasys-9e` になった（作業フォルダ名＋短い ID）。タブの名前と、win2 から見た名前（Remote Control 経由）は規則どおりだった。win2 の同じ PC のセッションは規則どおり（alphaexapi-win2 に SendMessage で確認）。
+- **調べた結果**: claude-config の同期漏れではない。win1 の `~/.claude/settings.json` とフックは claude-config と差分なし。win1・win2 とも VS Code 拡張 2.1.341 で動いていた。
+  - 同じ PC のセッションの一覧（`~/.claude/sessions/<pid>.json`）の `nameSource` が、studySession だけ `auto`（フックが付けた名前）で、他は `derived`（作業フォルダから作った名前）だった。
+  - 原因: `session-title.sh` は「すでに名前があれば何もしない」作りのため、以前に名前を付けた会話を開き直すと、フックが名前を出さない。会話の名前はタブとサーバー側には残るが、同じ PC の一覧は起動のたびに作り直されて `derived` のままになる。
+  - 確かめ: alphadb で `/rename alphadb-win1` を打ち直すと、一覧が `alphadb-win1`（`nameSource: user`）に変わった。
+- **ユーザー決定「Bでお願いします」**: フックの「すでに名前があれば何もしない」をやめ、startup・resume・fork のたびに規則の名前を付け直す（B 案）。手で `/rename` した独自の名前は、開き直すと規則の名前に戻る（承知のうえ）。案 A（残っている名前をそのまま付け直す）は採らない。
+- **段取り**: claude-config に feature ブランチを作って修正 → Draft PR（[claude-config#19](https://github.com/yohira-repo/claude-config/pull/19)、win1 には sync push 済み） → win1 で sync push して、開き直したセッションで ListAgents を確かめる → マージ後に win2・mac も sync。
+- **実機での確かめ（同日）**: claude-config#19 を win1 に sync push した後、design を VS Code で開き直すと、ListAgents が `design-24` → `alphasystem-design-win1`（`nameSource: auto`）になった。修正が効くことを確認。alphasys・coord は開き直すまで古い名前のまま。残り: PR #19 のマージと、win2・mac での sync（ユーザー）。
+- **claude-config#19 をマージ（10:10、ユーザー）**: win1 の claude-config は main に更新済み、`~/.claude` とも差分なし。win2 も sync 済み（alphaexapi-win2 が確認: HEAD b1af551、フックに名前ありで抜ける行が無い、hooks の差分なし）。残り: mac での sync（ユーザー）。
+
+## 2026-12-11 Modsパネル（alpha-projects）を役割分担に合わせる（ユーザー指示・決定）
+
+- **ユーザー指示**: 「alphasystem の coord は全体を把握したいので、今までの alphasystem と同様に出してほしい。その他は自分自身の情報のみで OK」。
+- **今の作り**: 作業フォルダ名が子リポジトリ名なら、そのリポジトリだけ。それ以外は alphasystem 扱いで全体のダイジェスト。worktree の coord・design・docs は 3 つとも全体のダイジェストになっていた。alphasystem の回答待ちは、元の作業ツリー `~/git/alphasystem/docs/PENDING.md` から読むため古い（12/11 時点で origin/main より 3 コミット遅れ）。
+- **方式案（回答待ち）**: coord は今と同じ全体（alphasystem 分は自分の作業ツリーの docs/PENDING.md から読む）。docs は `alphadocs/docs/PENDING.md` と alphasystem の PR・マージだけ。design は回答待ちなし、alphasystem の PR・マージだけ。確認中: design の回答待ちのファイルを決めるか、design・docs の PR は alphasystem の全部でよいか。
+- 反映: パネルは `~/git/alphasystem/tools/...` から読み込まれるので、マージ後に元の作業ツリーで pull し、VS Code を開き直す（win1・win2）。
+- **ユーザー回答「1> docs/design/PENDING.md のような design 用のファイルを決めたい。2> PR名の前に識別を入れてください」**:
+  1. design の回答待ちのファイルは `docs/design/PENDING.md`（新規）。
+  2. alphasystem の PR 名の先頭に役割を付ける: `[coord]`・`[design]`・`[docs]`。パネルは design・docs でこれを見て、自分の PR とマージだけを出す（付いていない PR は coord にだけ出る）。CLAUDE.md の役割分担の節に書いた。
+- **実施**: パネルの修正・`docs/design/PENDING.md`・CLAUDE.md を Draft PR #239（`[coord] feat: パネルを alphasystem の役割ごとに出し分ける`）に出した。記録の PR #238 の名前にも `[coord]` を付けた。
+- **段取り**: #239 のマージ後、各 PC（win1・win2・mac）で元の作業ツリー `~/git/alphasystem` を `git pull` → VS Code を開き直し、coord・design・docs のパネルを確かめる。
+- **ユーザー追加指示「docs/design とも他プロジェクトのように出してほしい。回答待ちには coord のもののみとしてください」**（coord のパネル）。受け取り方（確認中）: 「他プロジェクト」に `alphasystem-design`（docs/design/PENDING.md）・`alphasystem-docs`（alphadocs/docs/PENDING.md）を件数だけの 1 行で足す。「回答待ち（alphasystem）」の中身は coord の docs/PENDING.md だけ。PR とマージの通知は、PR 名の先頭の識別で `alphasystem-design`・`alphasystem-docs` と表示を分ける。design・docs の回答待ちは各作業ツリーから読み、無ければ coord の作業ツリーの同じファイル。**ユーザー了承「はい、その案で進めてください」**。#239 は先にマージ済みだったため、Draft PR #241（`[coord] feat: coord のパネルに design・docs を他プロジェクトと同じ形で出す`）に出した。あわせて、ステータス行の「回答待ち N」を自分の分だけの件数にした（以前は全リポジトリの合計）。マージ後の段取りは #239 と同じ（各 PC で元の作業ツリーを pull → VS Code を開き直して確かめる）。

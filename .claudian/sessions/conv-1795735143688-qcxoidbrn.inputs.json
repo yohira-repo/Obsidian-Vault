@@ -216,6 +216,19 @@
       "contentDigest": "0173ee99ede50bb2b9f5594ff7122c594dba2b41c3b8e06fe04c1bc8551607aa",
       "providerUserMessageId": "ebdc8d12-936c-471d-9376-2e9e06027a27",
       "providerAssistantMessageId": "35f9d59b-f95b-4cf0-8643-2e6cf23519a2"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1796967697424-fb03n9x",
+      "userTurnOrdinal": 16,
+      "state": "accepted",
+      "localMessageId": "msg-1796967697397-6a6n900",
+      "timestamp": 1796967697398,
+      "rawDisplayText": "daily-sync ですが、alphasystemをサブ分割したので、その単位での表示にするように変更してください。",
+      "canonicalText": "daily-sync ですが、alphasystemをサブ分割したので、その単位での表示にするように変更してください。",
+      "images": [],
+      "contentDigest": "f22e85508cfe3bc8af95f89f205bd8b5f69c081c30407161216f9aa62a4d2cc0",
+      "providerUserMessageId": "13178d8d-403f-47b1-81be-c963340dd93e"
     }
   ]
 }
