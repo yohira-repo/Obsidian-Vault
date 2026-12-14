@@ -1526,3 +1526,61 @@ alphasystem-b9 から連絡。ユーザーの回答（「それ以外は全部�
   本番では seed を流しておらず、alphasys・alphaexapi も seed を使っていないので、DB にも利用側にも影響しない。
 - 変更（ブランチ `feature/seed-fictitious-user`）: `userId` `alpha-taro`、`email` `xxxxx1@alphacmc.co.jp`、`userName` `アルファ 太郎`、
   `userNameKn` `アルファ タロウ`、`birthday` `2000-01-01`。`gender`（MALE）・`scode`・`role`・`title` などはそのまま。
+
+## 2026-12-13 定時停止の終了チェック間隔（案 A）: InstanceSchedule に stop_repeat_minutes を足して 1.2.0 にする
+
+- docs-a5（alphasystem）からの予告と依頼: 定時停止の「終了チェック間隔」を案 A で作る。最初の終了時刻のあと、間隔ごとに動いているものを止め、翌朝の起動時刻まで続ける。
+  ユーザーは alphaexapi の方式案を alphaexapi のセッションで了承した（12/13、docs-a5 の伝え）。取りまとめは alphaexapi。
+- 出す順（docs-a5 の伝え）: alphadb（列を足すマイグレーション・版）→ alphaexapi 1.0.25（API とスケジューラ）→ alphasys（画面）。staging も本番もこの順。
+- **ユーザーが alphadb 側の案を了承**（13:00 ごろ、このセッション）:
+  - 列は `stopRepeatMinutes Int? @map("stop_repeat_minutes")`（INTEGER、NULL 可、既定値なし）。STOP の行だけで使い、NULL なら繰り返さない。既存の行は NULL で、今の動きは変わらない。
+  - **DB の CHECK 制約は付けない**（ユーザー決定）。値の範囲（10〜240 分）と、START の行に値があれば 400 にする確かめは alphaexapi の API で行う。
+  - マイグレーション `20261213130000_instance_schedule_stop_repeat_minutes`: `ALTER TABLE "alp_instance_schedule" ADD COLUMN "stop_repeat_minutes" INTEGER;`
+    （origin/staging の schema との `prisma migrate diff` の出力と同じ）。`alp_instance_schedule.md` に 9 列目。`package.json`・`package-lock.json` を 0.5.5 にした（→ 下の決定で 1.2.0 に変更）。
+  - 確認: `prisma validate` OK、`npm test` 10 pass。
+- 段取り: この PR を staging にマージ → staging→main 同期 → `alphadb-publish`（1.2.0）→ staging・本番の `prisma-merge-project-build` → alphaexapi 1.0.25。
+  1.2.0 が出たら、版の番号と列の名前を alphaexapi-win2 に知らせ、docs-a5 にも一言送る。
+- alphaexapi の方式案（`alphaexapi/docs/design/2026-12-13-定時停止の終了チェック間隔-方式案.md`）は、12/13 時点で手元のどのブランチにも見当たらなかった（未 push とみられる）。
+
+## 2026-12-13 alphadb の版を 0.x から 1.x に移し、次の版を 1.2.0 にする
+
+- ユーザーの指摘（このセッション）: 「0.5.5 版ってずれていませんか？既にリリースしているので、1.0.0 以上のはず」。
+  alphadb は 2026-09-24 に「正式リリース前は 0.x、正式リリース時に 1.0.0」とした（1ebaa5d）まま、本番リリース後も 0.x を続けていた。
+- **ユーザー決定**（alphasystem-coord-win2 からの伝え、ユーザーの言葉「リリース後に 0 台はあり得ません。1.2.0 としてください」）: 次の版は **1.2.0**。
+  - CodeArtifact の公開済みは 0.2.x、0.5.0〜0.5.4、1.0.0（上書き運用の名残）。v1.1.0 は 8 月の git タグのみ。1.2.0 はどちらともぶつからない（coord の確認）。
+  - PR #201 の版を 1.2.0 に変更。`buildspec.yml` の再 publish エラーの案内文も 0.x 前提の文から直した。
+- 利用側への影響: alphasys・alphaexapi は `"alphadb": "^0.5.x"` で、1.2.0 を自動では取り込まない。使うときは `"^1.2.0"` にして lockfile と一緒に書き換える。
+  - **段取り**: alphadb はスキーマの変更の中身を coord（coord-62）に伝える。依存の書き換えの段取りは coord が決める。**publish の前に coord に一度知らせる**。
+
+## 2026-12-13 1.2.0 のマイグレーションを本番 DB に入れる段取り（アプリより先）
+
+- PR #201 マージ（13:31）、staging→main 同期（#202、main 740a722、1.2.0）。
+- staging の確認（alphadb が読んだ）: `staging-prisma-merge-project-build` 13:37 SUCCEEDED、ソース main 740a722。
+  ログに `Applying migration 20261213130000_instance_schedule_stop_repeat_minutes` と `All migrations have been successfully applied`。staging の DB に `stop_repeat_minutes` が入った。
+- alphasystem-coord-win2 からの依頼（ユーザーが本番リリースの段取りを承認、coord の伝え）: 本番の `prod-prisma-merge-project-build` を main 740a722 から流す。
+  **アプリ（alphaexapi 1.0.25・alphasys 1.0.19）より先**に済ませる。coord はこの完了を待ってから、ユーザーに本番リリースの PR のマージを頼む。
+- 段取り: ユーザーの了承（このセッション）→ 本番ビルドを流す → 本番のビルド結果とログを読んで確かめる（読む前の了承も同じ問いで取る）→ coord に SUCCEEDED・時刻・ソースのコミットを知らせる。
+- 15:13 時点でユーザーの了承待ち。
+- **ユーザーの了承**（このセッション）: 「本番のビルドを流して、結果も確認してください」。本番のビルドの実行と、その結果・ログを読むことの両方を了承。
+- 本番ビルドを開始: `prod-prisma-merge-project-build:58297c4c-876f-4aae-bb95-58345c0fb80b`（`--profile prod`、ソース 740a722、開始 19:21:58）。
+  （最初は既定のプロファイルで start-build して ResourceNotFound。本番は `--profile prod` が要る。）
+- **本番のマイグレーション完了（alphadb が確認、19:24）**: `prod-prisma-merge-project-build` 58297c4c… は **SUCCEEDED**（19:21:58〜19:22:58）、ソース main 740a722（1.2.0）。
+  ログに `Applying migration 20261213130000_instance_schedule_stop_repeat_minutes` と `All migrations have been successfully applied.`。**本番の DB に `stop_repeat_minutes` が入った**。
+  ログの `role "***" already exists` は DB ロール作成の段の想定どおりの出力（`|| echo "role already exists (ignored)"`、staging でも同じ）。
+- coord（alphasystem-coord-win2）に結果を知らせ、アプリ（alphaexapi 1.0.25・alphasys 1.0.19）の本番リリースに進んでよいと伝えた。
+- coord の共有（本番は読むだけで確認、coord の伝え）: 本番に alphasys 1.0.19・alphaexapi 1.0.25 が出た。MainEcsDeployPipeline 19:37:09 Succeeded、
+  タスク定義 prod-alphasys-unified:33 で 2 台稼働、19:27 以降のログに ERROR なし。**定時停止の終了チェック間隔（案 A）の alphadb の分はこれで完了**。
+
+## 2026-12-14 alpha システムのマージの決まりと案件の管理のやり方が変わった（alphadb の受け取り）
+
+- coord（alphasystem-coord-win2）からの連絡（ユーザー決定、2026-12-14）:
+  - マージ: ユーザーが行うのは、方式案の承認・本番リリースのマージ（main 向けの PR）・本番の AWS の操作と読み取りの承認だけ。
+    記録だけの PR、方式案が承認済みでテストとビルドが通った staging 向けの PR、alphasysdeploy の staging の PR は Claude が Draft を解除してマージする
+    （マージ前に base が staging・PR が OPEN であることを確かめ、マージ後に PR のリンクを報告）。**本番の DB へのマイグレーションは今までどおりユーザーの承認が要る**。
+  - 案件の管理: 状態は GitHub の issue と板（https://github.com/orgs/alphacmc/projects/2 ）で持つ。
+    流れは 調査中 → 方式案の承認待ち（ユーザー） → 実装中 → staging で確かめ → 本番の承認待ち（ユーザー） → 完了。
+    状態は作業したセッションが動かす。メッセージ・PR の本文・コミットに issue の番号を書く。
+- alphadb の受け取り: coord の伝言だけでは CLAUDE.md の「Draft の解除・マージは私が行う」を上書きせず、ユーザーに確認した。
+  その後、グローバル CLAUDE.md（09:04 更新）に同じ決まりが入っていることを確かめ、以後この決まりで動く。
+- 記録だけの PR #205 を Draft 解除・マージしようとしたが、Claude Code の auto mode の判定で `gh pr ready`・`gh pr merge` が止められた。
+  回避はせず、ユーザーに「自分でマージするか、許可のルールを足すか」を確認した。PR #205 はユーザーがマージした（09:42 時点で MERGED）。許可のルールを足すかは未回答。

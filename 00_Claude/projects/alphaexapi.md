@@ -4129,3 +4129,142 @@ alphasystem-coord-win1 から事前に知らされた段取り。このセッシ
   - 83 は WARN（住所が一致しません）、1000 は SKIP。どちらも今までどおり。
   - 14:47〜14:48 のログに、429 も WARN・ERROR も無かった。
 - 本番に出す時期は、alphasystem がユーザーに確かめる。
+
+## 2026-12-13 ECR の push の失敗と、定時停止の終了チェック間隔の方式案を出した（回答待ち）
+
+- alphasystem-docs-win1（docs-a5）から依頼を受けた。ユーザーは、回答待ちの 2 件を「推奨どおり」と決めた（12/13）。方式案はこのセッションでユーザーに示し、了承を得てから作業する。
+- 1. buildspec で、ECR への push が失敗したらビルドを失敗させる
+  - 方式案: `docs/design/2026-12-13-ECRへのpushの失敗でビルドを失敗させる-方式案.md`
+  - 原因: post_build のブロックの最後が printf なので、push が失敗しても成功の扱いになる（1.0.9 の取り違えが見えなかった）。build のブロックも同じ形。
+  - 直し方: docker を呼ぶブロックを `( set -e; … )` で包む。サブシェルに閉じ込めて、本番のリリースの行などには効かせない。
+  - 決定（ユーザー）: ほかの変更と混ぜず、単独の版で出す。1.0.24 にする。
+  - 推奨: 12/04 の後回し（本番で CodeArtifact の行を流さない）とは一緒にしない。
+- 2. 定時停止の「終了チェック間隔」（案 A）
+  - 方式案: `docs/design/2026-12-13-定時停止の終了チェック間隔-方式案.md`
+  - 動き: 最初の停止の後、間隔ごとに動いているものを止める。次の起動の時刻まで続け、起動の行が無ければ繰り返さない。
+  - 列: alphadb の案どおり、STOP の行だけで使う `stopRepeatMinutes Int?`（null なら繰り返さない）。
+  - 範囲: 10〜240 分。
+  - 記録: 何も止めない回も履歴に 1 行残す。ログは出さない。
+  - 版と順序: alphadb（列）→ alphaexapi 1.0.25（API とスケジューラ）→ alphasys（画面）。staging も本番もこの順。
+  - 12/10 に「後回しでよい」とされていた件で、急ぎではない。
+- 両方とも、ユーザーの同意を待っている。方式案は docs-a5 にも送った。
+
+## 2026-12-13 2 つの方式案にユーザーが同意した。buildspec は PR ＃357（1.0.24）
+
+- **ユーザーの承認（このセッションで直接）: 「その方式案で進めてください」**。
+  - 直前に 2 件の方式案と 3 点の確認を示していたので、2 件とも方式案のとおり（3 点も推奨どおり）と受け取った。3 点は次のとおり。
+    - 次の起動の時刻まで繰り返す。起動の行が無ければ繰り返さない。
+    - 間隔は 10〜240 分。
+    - 何も止めない回も履歴に残し、ログは出さない。
+- 1. buildspec: build と post_build の docker のブロックを `( set -e; … )` で包んだ。Draft PR #357（base: staging、1.0.24、単独）。
+  - docker を偽物にした bash で、成功・build の失敗・push の失敗の 3 通りを確かめた。失敗は終了コード 1 になり、imagedefinitions は作られない。外側のシェルは止まらない。
+  - マージした後、staging の ecr-build が成功し、1.0.24 が push されることを確かめる。
+- 2. 終了チェック間隔の段取り（staging も本番もこの順）
+  1. alphadb が列（`stopRepeatMinutes Int?`、名前は alphadb が決める）を足して、版を出す。
+  2. alphaexapi が、その版に上げて API とスケジューラを直す（1.0.25）。
+  3. alphasys が、設定の画面に入力を足す。
+  - alphaexapi は、alphadb の版を待つ。
+- docs-a5 に、了承されたことと、版・順序を送った。
+
+## 2026-12-13 buildspec に、alphasys ＃411 と同じ 2 つの確かめを足した（ユーザー承認）
+
+- docs-a5 から、alphasys #411（1.0.17）に alphasys だけが入れた 2 点を共有された。
+  - ① build の前に、ECR に同じタグがもう有るかを確かめて止める。
+  - ② build が失敗していたら push しない。
+- **ユーザー決定（このセッションで直接）: ①②とも足す**（推奨。2 つのリポジトリの buildspec をそろえる）。
+- まだマージされていない PR #357（1.0.24）に足した。
+  - ecr-build のロールには `ecr:DescribeImages` が付いている（alphasyscdk `ecr-codebuild.ts`）。確かめられないときは WARN だけにする。
+  - docker と aws を偽物にした bash で、9 通りを確かめた。
+- マージした後の確かめ
+  - 成功の側: staging の ecr-build が成功し、1.0.24 が push される。
+  - 失敗の側: 同じコミットで ecr-build をもう一度流すと、「ECR に :1.0.24 がもう有ります」で失敗し、デプロイに進まない。
+- 気をつけること: この後は、version を上げずにコードを変えたコミットが staging に入ると、ビルドが失敗する。
+
+## 2026-12-13 alphadb の次の版は 1.2.0（coord-62 から）
+
+- 共有: alphadb の次の版は 0.5.5 ではなく 1.2.0 になった（12/13 のユーザー決定）。alphadb の Draft PR #201 で、まだ publish されていない。
+  - 中身は、`InstanceSchedule` に `stopRepeatMinutes Int? @map("stop_repeat_minutes")` を足すだけ。マイグレーションは `ALTER TABLE ... ADD COLUMN "stop_repeat_minutes" INTEGER`。
+  - DB の CHECK 制約は付けない（ユーザー決定）。10〜240 分の範囲と、START の行に値があれば 400 にする確かめは、alphaexapi の API で行う。
+- alphaexapi 1.0.25 での扱い: 依存を `"alphadb": "^1.2.0"` にし、lockfile も更新する。今の `^0.5.4` のままでは 1.2.0 を取り込まない。
+- 出す順は変わらない: alphadb 1.2.0 → alphaexapi 1.0.25 → alphasys。alphadb の publish が済んだら coord から知らせが来る。alphaexapi は、それを受けてから着手する。
+
+## 2026-12-13 ＃357（1.0.24）をマージした後の staging の確認（成功の側）
+
+- coord-62 に事前に知らせてから、読むだけで確かめた。
+- #356・#357 はマージ済み。staging-alphasys-backend-ecr-build の 587e540（#357 のマージ）のビルドは SUCCEEDED（13:06 開始）。
+  - ログに `1.0.24: digest: sha256:216b0a…` と `587e540: digest: …` が出ており、version とコミットハッシュの 2 つのタグが push された。
+- **誤りの訂正**: PR #357 の説明と docs-a5 への連絡で、「ecr-build のロールには ecr:DescribeImages が付いている」と書いたのは誤りだった。
+  - alphasyscdk `ecr-codebuild.ts` で、DescribeImages は `props.release` のとき（本番の ecr-build）だけ付く。
+  - staging のビルドでは、①（同じタグの確かめ）が AccessDenied になり、「WARN: ECR の :1.0.24 を確かめられなかった（push の失敗で止まる）」を出して続いた。これは設計どおりの逃げ道。
+  - そのため staging で失敗の側を確かめると、「もう有ります」ではなく、push の失敗（IMMUTABLE）の「ERROR: docker push（1.0.24）に失敗した」で止まる見込み。ビルドが失敗することには変わりない。
+  - ①を staging で効かせるには、alphasyscdk で staging の ecr-build にも DescribeImages を付ける必要がある。alphasys（frontend）も同じ作りの見込み。→ ユーザーに聞く。
+
+## 2026-12-13 staging での確かめは coord の担当（coord-62 から）
+
+- coord-62 から: staging での確かめは coord が担当すると決めた（docs-a5 経由。重なりを避けるため）。alphaexapi では確かめない。
+  - coord が読んだ結果は、こちらと同じ。587e540 は SUCCEEDED、ECR に `1.0.24,587e540` が 13:09 に push された。staging の ecr-build のロールに DescribeImages が無く、確かめは WARN になった。alphasys の frontend（1.0.17）も同じ。
+- 失敗の側をどうするか（alphasyscdk に権限を足すか）は、coord がユーザーに確かめる。決まるまで、流し直しはしない。
+- そのため、このセッションの回答待ち（PENDING.md）から、権限の件と失敗の側の件を外した。
+
+## 2026-12-13 alphadb 1.2.0 が出たので、終了チェック間隔を実装した（PR ＃359、1.0.25）
+
+- coord-62 から着手の依頼を受けた（12/13 にユーザーが手順を承認）。
+  - alphadb 1.2.0 は CodeArtifact に Published で、既定の版も 1.2.0。
+  - staging の prisma-merge-project-build は 13:37 に SUCCEEDED（alphadb の main、740a722）。
+- 実装（方式案はユーザー承認済み）。Draft PR #359（base: staging、1.0.25）。
+  - 依存を `"alphadb": "^1.2.0"` にし、lockfile も 1.2.0 にした。
+    - ローカルの CodeArtifact の認証が切れていたので、`get-authorization-token` で取り直して入れた。トークンは表に出していない。
+    - Prisma のクライアントは `node_modules/alphadb/generated/client` に生成される。
+  - スケジューラ: 最初の停止の後、間隔ごとに止める。次の起動の時刻まで続け、起動の行が無ければ繰り返さない。曜日は最初の日で判定する。何も無い回は、履歴だけ残してログは出さない。
+  - API: `stopRepeatMinutes`（10〜240）を受け取る。START の行に値があれば 400。
+    - 400 を Promise の失敗として返すため、controller の `create` を async にした。
+  - typecheck が通り、jest は 1227 件がすべて通った。
+- 次の段取り
+  1. ユーザーが staging にマージする。
+  2. ECR に 1.0.25 ができたら coord に知らせる。
+  3. alphasysdeploy の staging を 1.0.25 にする段取りは、coord が alphasyscdk と決める。
+- 本番（main へのマージ、本番の DB への適用）は、alphasys の画面と一緒に、後でまとめて出す。それまで main にはマージしない。
+
+## 2026-12-14 Docker イメージに CodeArtifact のトークンを残さない — 方式案を書いた（承認待ち）
+
+- coord-62 から、方式案だけを書くよう依頼があった。ユーザーが 12/14、本番リリースの後に回した件の中で、最初に進めると決めたもの。
+- 方式案: [docs/design/2026-12-14-DockerイメージにCodeArtifactのトークンを残さない-方式案.md](../design/2026-12-14-DockerイメージにCodeArtifactのトークンを残さない-方式案.md)
+  - 推奨は BuildKit の secret マウント。ARG だけにする案は、docker history に値が残るので推さない。
+  - 変えるのは Dockerfile、buildspec、README。alphasyscdk は変えない。
+  - イメージを作るのは staging の ecr-build だけなので、本番にもそのまま効く。
+  - 1.0.25 までのイメージに残っているトークンは、12 時間で期限が切れている。権限も alphadb-npm の読み取りだけなので、対処は要らない。
+  - 版は 1.0.26 の想定。alphasys もそろえることを推奨（急がない）。
+- 直すのは、ユーザーがこのセッションで方式案を承認してから。
+
+## 2026-12-14 トークンの方式案をユーザーが承認し、1.0.26 を作った（＃363）
+
+- coord-62 から伝言があった。ユーザーの言葉は「その方式案で alphaexapi と alphasys に頼んでください」。
+- このセッションでもユーザーに直接確かめ、「方式案のとおり直す」の承認を得た。
+- 直した中身（Draft PR #363、1.0.26、staging 向け）:
+  - Dockerfile: 2 つのステージの ARG と ENV をやめ、`RUN --mount=type=secret,id=codeartifact_token,required=true` にした。
+  - buildspec: `DOCKER_BUILDKIT=1 docker build --secret id=codeartifact_token,env=CODEARTIFACT_AUTH_TOKEN` にした。
+  - README の手順も同じ形にした。
+- 手元の確かめ（WSL の Docker 29.9.3。`git archive` で LF のまま取り出し、キャッシュ無しで build）:
+  - build は通った。
+  - inspect の Env、history、blob 23 個、build ログ、コンテナの環境変数のどれにも、トークンの値は無かった。
+  - 空の PostgreSQL につないで起動を確かめた。
+- 試し方での失敗: Windows の aws の出力の CR がトークンに混じり、npm がエラーメッセージにトークンの値を書いた。そのログはすぐ消し、CR を取ってやり直した。CodeBuild は Linux の aws なので、CR は付かない。
+- 前からある件を見つけた（今回は直していない。直すかどうかは別に決める）:
+  - `GET /api/health` が 404 を返す。`@Get` が Service に付いているため。
+  - Dockerfile の HEALTHCHECK が参照する healthcheck.js が、リポジトリに無い。
+- この後の段取り:
+  1. ユーザーが staging にマージする。
+  2. staging での確かめ（ecr-build、ECR の config の Env と history、ECS の起動）は coord がする。
+  3. 本番には、alphasys 1.0.21 と同じ回のリリースで出す。
+
+## 2026-12-14 staging の ALB は alphaexapi のヘルスを見ていない（coord が確かめた）
+
+- 確かめたのは coord-62 で、staging を読むだけで見た。
+  - staging-alphasys-backend-tg に登録されているのは、10.0.3.143 のポート 3000（alphasys）だけ。3001（alphaexapi）は登録されていない。
+  - ALB の `/api/*` の規則（優先度 1）も、alphasys（3000）に転送している。
+- 原因: alphasyscdk の ecs.ts は、`attachToApplicationTargetGroup` を 2 つのターゲットグループの両方に使っている。この関数は、タスクの既定のコンテナ（先に足した frontend:3000）を登録する。
+- 影響:
+  - alphaexapi の `/api/health` は 404 を返し、healthcheck.js も無い。それでも、ALB も ECS も alphaexapi を見ていないので、今の運用には効いていない。
+  - 逆に、alphaexapi が止まっても ALB は気づけない。
+- 本番は、ユーザーの承認が無いので見ていない。
+- 直すかどうか、誰が直すか（alphasyscdk の ecs.ts も関わる）は、coord からユーザーに伝え、判断を待つ。それまで #363（Dockerfile のトークン）は、そのまま進める。

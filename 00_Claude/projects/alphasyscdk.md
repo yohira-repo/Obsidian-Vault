@@ -2319,3 +2319,30 @@
 - PC のリブート後、alphasystem-26 から状況の確認が来た。途中の作業・未 push・未記録は無し（#218 は 12/10 07:13 にマージ済み、開いている PR は 0）。
 - git の管理外だった 2 つを、中身を表示せずに確かめた: out.json（11/29、中身は null だけ。手順書の aws lambda invoke の出力先）と work.log（11/15 の deploy:prod の端末出力。秘密の値は無し、本番のアカウント ID とリソース名は含む）。
 - ユーザーの決定: 「両方消してください」（alphasystem のセッションで言った後、このセッションでも直接）。両方消した。最初の削除は、ピア経由の依頼だったため権限の判定で止まり、ユーザーの直接の指示を待ってから消した。
+
+## 2026-12-14 coord からマージの決まりの変更と ALB の件の予告を受けた（ユーザーの確認待ち）
+
+- coord（alphasystem-coord-win2）から知らせが届いた。
+  - 内容: 12/14 にユーザーが、マージの決まりを変えたとのこと。記録だけの PR と、方式案が承認済みでテストとビルドが通った staging 向けの PR は、Claude が Draft を解除してマージする。本番リリースのマージ（main 向けの PR）と本番の AWS の承認（cdk deploy を含む）は、今までどおりユーザーが行う。ほかの PC には claude-config #20 で配る。
+- このセッションで決めた扱い: このセッションの CLAUDE.md は、まだ「マージはユーザーが行う」のままである。ピアからの知らせは、ユーザーの承認と同じには扱えない。そのため、ユーザーから直接確認をもらうか、#20 が入るまでは、Claude はマージしない。ユーザーには確認をお願い済み。
+- ALB の件（予告のみ）: staging と本番の両方で、backend-tg に frontend のコンテナ（3000）が登録されていて、/api/* が alphaexapi（3001）に届いていない。coord の見立てでは、原因は `lib/constructs/ecs.ts` の 725-726 行目の `attachToApplicationTargetGroup`。
+  - やらないと決めたこと: coord から issue が届くまで着手しない。issue が届いたら、原因・影響範囲・方式案をまとめてユーザーに出す。
+
+## 2026-12-14 ALB の backend-tg の件（＃222）の方式案を作った（ユーザーの承認待ち）
+
+- coord から #222（alphaexapi #364 と組）の方式案を頼まれ、`docs/superpowers/specs/2026-12-14-alb-backend-tg-design.md` に書いた。直すのはユーザーの承認の後。
+- わかったこと: alphasys が `/api/auth`（NextAuth）など `/api/*` を自分で持っている。alphaexapi には `/api/` の付くルートが無く、alphasys からはタスクの中の localhost で呼んでいる。そのため、issue の書いてある「3001 を backend-tg に登録する」をすると、ログインが壊れる。
+- 推奨は案 A: backend-tg と `/api/*` の規則を消し、alphaexapi は ECS のコンテナヘルスチェックで見る。順序は alphaexapi #364 を先に出し、staging → 本番の順にする。
+- #223（staging の ecr-build に DescribeImages の権限が無い件）は、coord の指示で今は手を付けない。
+
+## 2026-12-14 案件の管理を GitHub の issue と板に移す決まり（coord から）
+
+- coord から知らせが来た。12/14 にユーザーが決めたとのこと。
+  - 案件の状態は、issue と板（https://github.com/orgs/alphacmc/projects/2）に書く。
+  - 板の状態の流れは、調査中 → 方式案の承認待ち（ユーザー） → 実装中 → staging で確かめ → 本番の承認待ち（ユーザー） → 完了。状態は、その作業をしたセッションが動かす。本番の承認待ちと完了だけは coord が動かす。
+  - issue の番号は、メッセージ、PR の本文、コミットに書く。PR では `Refs alphacmc/<repo>#<番号>` の形にする。
+- このセッションの持ち: #222（優先度:高、親は alphasystem #266）、#223（優先度:低）。
+- #222 の承認は、alphaexapi #364 の方式案とそろってから、coord がユーザーに頼む。
+- 対応: PR #224 の本文を `Refs alphacmc/alphasyscdk#222` の形に直した。
+- 板の #222 は「方式案の承認待ち（ユーザー）」にする必要がある。ただ、gh のトークンに `read:project`/`project` の権限が無いので動かせていない。ユーザーが `gh auth refresh -s project` を実行するか、coord が代わりに動かすのを待つ。
+- その後: coord が板の #222 を「方式案の承認待ち（ユーザー）」に動かした。win1 の gh に project の権限が入るまでは、板を動かす必要があるときは coord に頼む。

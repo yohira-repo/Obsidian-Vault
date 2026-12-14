@@ -9363,3 +9363,443 @@ Parameter Store のシークレットは `scripts/register-secret-parameters.py`
   - MainEcsDeployPipeline は Source 15:01 → ImageBuild 15:02 → Deploy 15:12:23 で、すべて成功した。
   - prod-alphasys-unified-service はタスク定義 :31（alphasys-frontend:1.0.16・alphasys-backend:1.0.23）で COMPLETED、2/2 が動いている。
   - 15:08 以降の本番の alphaexapi のログ 369 行に、ERROR は 0 だった。
+
+## 2026-12-13 旧研修機 6 台の移行の進みと 12/14 9:00 の確かめの段取り（alphacdk から聞いた）
+
+- alphasystem の docs セッションが、PENDING.md の「旧研修機の移行」の行を残りの作業だけに書き直した（ユーザー指示、alphasystem #245）。12/11・12/12 の進みが alphasystem の記録に無かったため、ユーザー指示で alphacdk と alphasystem-coord-win1 に問い合わせた。
+- alphacdk の回答（alphacdk の conversations.md の 12/12 11:28 の記録、#58 のブランチのコミット 35bf405 より）:
+  - **12/12 にユーザーが本番の画面で 6 台を作った**（client-katos・client-fukuiy・client-kodamay・client-nagamatsuh・server-kodamay・server-katos）。alphasystem-coord-win1 が読み取りだけで確かめた: 6 台とも running、状態チェック ok、katos のルートは 60 GiB、Windows 4 台は「Windows is Ready to use」で EC2Launch のエラーなし。AMI は alphacdk #58 の表のとおり。インスタンス ID は alphacdk に記録が無く、coord-win1 に問い合わせ中。
+  - **段取り（ユーザー決定）: 12/14 9:00 から各自が RDP で確かめる。12/12〜12/13 は確かめない。**
+    - katos・fukuiy・kodamay: 作られたユーザーで入れるか、初回のパスワード変更が出るか。
+    - nagamatsuh: Administrator と今のパスワードで入れて、アプリとファイルが残っているか。
+    - server-katos・server-kodamay: 中身が旧機と同じか。
+    - 問題があれば alphasystem から alphacdk に連絡する。
+  - 片付け: 旧機 6 台と nagamatsuh の AMI（本番 ami-045355eaf93848486、旧アカウント ami-0a807cd5464b60ed2）は 12/14 の確かめが済むまで残す。ほかの 5 台の AMI・スナップショットの片付けは確かめの後の見込みで、日時は未定。yohira の分の staging への共有を外すのもまだ。
+  - 未定: Linux の接続先の直し（IP とホスト鍵が変わったので、研修生の Windows に保存してある接続先を直す）を誰がいつやるか。PENDING.md に「決めること」として載せた。
+- 12/11 の決定（katos のユーザー名は katos・katosk は練習用、nagamatsuh は案 B で AMI は確認まで残す、17:57 の夜の作業の開始）は alphacdk の記録にはあるが alphasystem の記録に無い。誰が書くかを coord-win1・coord-win2 に問い合わせた。coord-win2 の回答（文脈が無いので docs-a5 が書く）により、docs-a5 が alphacdk の記録をもとに 2026-12-11.md・2026-12-12.md へ書き写したが、coord-win1 の記録がマージ前の #243 に既にあったため、後で外した（下の「#243 と #245 の記録の重なりを整理する」）。新しい 6 台のインスタンス ID は、coord-win2 がユーザー承認のうえ本番を読むだけで確かめた（12/13、下の節）。読んだ時点で 6 台とも stopped（12/12 11:21 JST 作成）。
+
+## 2026-12-13 Linux の接続先の直しは alphacdk に頼む（ユーザー決定）
+
+- **ユーザー決定**（「Linux の接続先の直しは alphacdk に頼んで」）: 移した server-katos・server-kodamay の IP とホスト鍵が変わった。そのため研修生の Windows に保存してある接続先を直す作業を、alphacdk に頼む。
+- alphacdk-78 に依頼した（12/13）。方式案（直す設定、手か SSM か、12/14 9:00 の確かめに間に合わせるか）を alphacdk のセッションでユーザーに示し、承認を得てから作業する。本番での操作は 1 つずつユーザーの承認を取る。結果は docs-a5 に返してもらう。
+
+## 2026-12-13 移した 6 台のインスタンス ID を本番で読み取った
+
+- **ユーザーの承認（2026-12-13）**: 新しい 6 台のインスタンス ID を知るために、本番の AWS を読むだけで確かめることを、ユーザーが承認した。きっかけは docs-a5 の問い合わせ。coord（alphasystem-coord-win2）が `--profile prod`（938812705475）で、本番の AMI の ID を使って絞り込んだ。
+- 結果: 6 台とも 2026-12-12 11:21（JST）に作られていて、読んだときは stopped だった。
+  - client-katos: i-0781f00e648e5727e（10.100.2.188）
+  - client-fukuiy: i-00140a964f6c99454（10.100.2.21）
+  - client-kodamay: i-07a364defe973fa0a（10.100.2.96）
+  - client-nagamatsuh: i-089e2325af7852500（10.100.2.137）
+  - server-kodamay: i-09d93e7a124f53302（10.100.2.92）
+  - server-katos: i-0dd3f5079f09af3ae（10.100.2.62）
+- 注意: alphacdk の記録にある i-0de0bae0456e028c9・i-054546fb491eae31a は旧アカウント（525459588860）の機械の ID。
+- docs-a5 が ID とプライベート IP を alphacdk-78 に伝えた（Linux の接続先の直しに使う。SSM で読むには起動が要るので、起動の前にユーザーに確かめるよう添えた）。
+- ユーザーの確認（2026-12-13、coord-win2 から伝えられた）: 6 台は自動起動の対象になっているので、12/14 9:00 には各自が接続を確かめられる。確かめる前に起動の承認は要らない。確認の日は 12/14 9:00 のまま変わらない。
+  - docs-a5 は alphacdk-78 に、12/14 の確かめのための起動の承認は要らないことを伝えた。12/13 のうちに SSM で読むために前もって起動するかどうかは、これまでどおり alphacdk のセッションでユーザーに確かめる、と添えた（ユーザーの確認は 12/14 の自動起動についてのもので、前もって起動することまでは含まないと読んだため）。
+
+## 2026-12-13 旧研修機の移行の窓口を design に移す（ユーザー指示、design-win2 から）
+
+- design-win2 から: ユーザーの指示で、旧研修機の移行の窓口を alphasystem-design-win2 が引き継いだ（coord 了承済み）。
+  - alphacdk の Linux の接続先の直しの結果と、12/14 9:00 からの確かめの結果は design に返す。
+  - #245 はそのままマージを待つ。マージの後、docs/PENDING.md の該当行を docs/design/PENDING.md へ移すのは design が行う。
+- docs-a5 は、alphacdk-78 に「今後の結果は design-win2 に返す」と伝えた。design-win2 には、記録の状況を返した。まだ alphasystem に書いていないのは、alphacdk の方式案（承認待ち）だけ。
+
+## 2026-12-13 ＃243 と ＃245 の記録の重なりを整理する（ユーザー決定）
+
+- 経緯:
+  - coord-win1 が書いた 12/11・12/12 の記録（2026-12-11.md +54 行・2026-12-12.md +201 行。katos・nagamatsuh の決定、17:57 の承認、AMI、6 台のインスタンス ID、12/14 の段取りまで）は、マージ前の #243（docs/1211-training-migration、Draft）にあった。staging に入っていなかったため見つからなかった。
+  - coord が最初に「12/11〜12/12 の記録は alphasystem に無い」と誤って答えた。
+  - docs-a5 は開いている PR を確かめずに、alphacdk の記録から 12/11・12/12 を #245 に書き写した。そのため #243 と #245 が、2026-12-11.md・2026-12-12.md・PENDING.md で同じ場所を変えて衝突した。
+- **ユーザー決定（coord-win2 から伝えられた）**:
+  - #243 は全部残し、先にマージする（マージはユーザー）。
+  - #245 からは 2026-12-11.md・2026-12-12.md の変更を外す。
+  - 2026-12-13.md と PENDING.md の書き直しは残す。PENDING.md の「旧研修機の移行」の行は、#243 の版が 12/11 時点で古いので、#245 の内容にそろえる。
+- 手順:
+  1. 今のうちに、#245 から 2026-12-11.md・2026-12-12.md の変更を外して push する（12/13 に実施）。
+  2. #243 が staging にマージされたら、#245 を staging の上に作り直し（rebase か merge）、PENDING.md の衝突を #245 の行の内容で解く。その行の中の記録のリンクが #243 の 2026-12-12.md を指してよいかを見直す（#243 の 2026-12-12.md には 6 台のインスタンス ID がある。12/13 に確かめた）。
+  3. この決定をここに記録する（この節）。
+
+## 2026-12-13 旧研修機の移行の引き継ぎの詳細（design から）
+
+- **ユーザー指示**（design のセッションで「旧研修機の移行を引き継いでください」）: alphasystem 側の窓口を、docs-a5・coord から ① 設計・結合試験（design、`~/git/alphasystem-wt/design`、win2）に移した。coord-62（coord-win2）・docs-a5（alphasystem-docs-win1）・alphacdk-win1 が了承した。alphacdk は、承認が出たとき、または作業が終わったときに design に知らせる。
+- 回答待ちの行: #245 のマージの後に、#245 で書き直した版を元にして、design が docs/PENDING.md から docs/design/PENDING.md へ移す（coord の依頼）。#245 は 12/13 にマージされたので、#246 で移した。
+- #246 は #245 の上に作ったため、#245 のマージ後に staging を merge して作り直した（force push を避ける。coord の勧め）。
+- Linux の接続先の直しの方式案（alphacdk の記録は #58 の「## 2026-12-13 移した Linux の接続先の直し」。**ユーザー承認待ち**）:
+  - 対象は client-katos → server-katos、client-kodamay → server-kodamay だけ。
+  - ① 読むだけ: Windows 2 台を起動し、SSM で旧 IP と古いホスト鍵を探す。新しい Linux のホスト鍵は、起動せずにコンソール出力から読む。読み終えたら Windows 2 台を止める。
+  - ② 結果と直し方をユーザーに示す。
+  - ③ SSM で直す（1 台ずつ承認）。
+  - alphacdk は、12/13 のうちに前もって起動して直す案 A を推す。12/14 9:00 の自動起動の後に直す案 B は、研修生の確かめと重なるので推さない。前もっての起動も、まだ承認されていない。
+
+## 2026-12-13 回答待ちの 2 件は推奨どおり（ユーザー決定）
+
+- **ユーザー決定**（「回答待ち 1> 推奨通り 2> 推奨通り」）: その時点の docs/PENDING.md の回答待ち 2 件。「旧研修機の移行」は design へ移った後だったので、1 = buildspec、2 = 終了チェック間隔と読んだ。
+  1. **buildspec**: alphasys・alphaexapi の buildspec で、ECR への push が失敗したらビルドも失敗させる。post_build に set -e が無いため、今は push が失敗してもビルドが成功になる（1.0.9 の取り違えが見えなかった原因）。両方に方式案を頼み、ほかの変更と混ぜずに小さな版で単独で出す。確かめを増やさないため。
+  2. **定時停止の「終了チェック間隔」**: 案 A で作る。最初の終了時刻のあと、間隔ごとに、動いているものを止める。これを翌朝の起動時刻まで続ける。夜に起動し忘れても確実に止まり、設定は停止の行に 1 項目で済む見込み。案 B（停止の設定を間隔ぶん並べる）と案 C は採らない。12/10 に後回しでよいとした件で、急ぎではない。
+- 依頼（docs-a5、12/13）:
+  - alphaexapi-win2: buildspec の方式案と、終了チェック間隔の方式案の取りまとめ（alphadb・alphasys の分、版と順序を含む）。
+  - alphasys-win1: buildspec の方式案。終了チェック間隔の画面（/manager/aws-instance/schedules の停止の行を変えられるように）は alphaexapi の方式案の後。
+  - alphadb-win1: InstanceSchedule に間隔の列を足す見込みと予告。
+  - 方式案の了承は、それぞれのセッションでユーザーから得る。返事は docs-a5 宛て。
+- PENDING.md: 2 件を回答待ちから外し、「予定・後回し」に進行中として書いた。
+- 読み違えの確認: この回答は coord の回答待ち（docs/PENDING.md）に対するものとして扱ったが、docs セッションの回答待ちは別（alphadocs/docs/PENDING.md）にあるとユーザーが気づいた。**ユーザーの回答「coord の回答待ちのつもりなので、そのまま進めて」**: 上の扱いのまま進める。alphadocs の回答待ちは変えない。
+- 方式案の状況（12/13）:
+  - alphasys: buildspec の方式案（post_build と build のブロックに set -e、push の前に同じタグが有れば失敗、1.0.17 で単独）をユーザーに示し、了承待ち。
+  - alphaexapi: buildspec の方式案（docker を呼ぶブロックを `( set -e; … )` で包む、1.0.24 で単独、CodeArtifact の件は混ぜない）をユーザーに示し、了承待ち。
+  - alphaexapi: 終了チェック間隔の方式案をユーザーに示し、了承待ち。中身は次のとおり。
+    - STOP の行だけの列 `stopRepeatMinutes Int?`（null なら繰り返さない）。値は 10〜240 分。
+    - 繰り返すのは、次の起動の時刻まで。
+    - 止めるものが無い回も、履歴に残す。
+    - 出す順は alphadb の列 → alphaexapi 1.0.25 → alphasys。
+  - alphadb: alphaexapi の方式案の了承が出てから着手する。
+
+## 2026-12-13 alphaexapi の 2 つの方式案が了承された（ユーザー承認、alphaexapi のセッション）
+
+- **buildspec**: ユーザーが方式案のとおり了承した。
+  - Draft PR は alphaexapi #357（base staging、1.0.24、単独で出す）。
+  - build と post_build の docker のブロックを `( set -e; … )` で包んだ。CodeBuild は全部のコマンドを 1 つのシェルで流すので、括弧なしの set -e は後のコマンドにも効いてしまうため。
+  - docker を偽物にした bash で、成功・build の失敗・push の失敗の 3 通りを確かめた。
+  - CodeArtifact の件（12/04 から後回し）は混ぜない。
+  - alphasys には、形をそろえるかどうかを alphasys のセッションで決めてもらうよう共有した。
+- **終了チェック間隔（案 A）**: ユーザーが方式案のとおり了承した。
+  - 次の起動の時刻（有効な START の行のうち最初に来る時刻）まで繰り返す。起動の行が無ければ繰り返さない。
+  - 間隔は 10〜240 分。START の行に値があれば 400 にする。
+  - 何も止めない回も履歴に残し、ログは出さない。
+  - **順序（staging・本番とも）**:
+    1. alphadb: STOP の行だけの列 `stopRepeatMinutes Int?`（null なら繰り返さない。名前は alphadb で決める）と、その版を出す。
+    2. alphaexapi 1.0.25: API とスケジューラ。alphadb の版と列の名前を受け取ってから着手する。
+    3. alphasys: 設定の画面の停止の行に入力を足す。
+  - docs-a5 が alphadb-win1 に着手を伝えた。alphadb の列の中身は、alphadb のセッションでユーザーの了承を得る。版が出たら、alphadb から alphaexapi-win2 へ直接知らせる。
+
+## 2026-12-13 移した Linux の接続先の直しは研修生が自分で行う（ユーザー決定）
+
+- **ユーザー決定**（alphacdk のセッションで。alphacdk-win1 から design に伝えられた。alphacdk の記録は #58 のコミット ae30daa）: server-katos・server-kodamay の接続先の直しは、研修生が自分で行う。alphacdk は作業しない。
+  - 理由（ユーザー）: known_hosts の古い記録を消して、新しい IP に接続し直せば済む。研修生がやるべきこと。
+  - 方式案の ①〜③（前もっての起動・SSM での読み取り・SSM での直し）は、どれも行わない。12/13 に前もって起動することも無くなった。
+- 研修生が使う新しいプライベート IP: server-katos は 10.100.2.62、server-kodamay は 10.100.2.92。古い記録は `ssh-keygen -R <古い IP>`（または known_hosts の該当行を消す）で消せる。
+- docs/design/PENDING.md の「旧研修機の移行」の行から ③ を外した。研修生（katos・kodamay）への案内を出すかは、ユーザーに確かめる。
+
+## 2026-12-13 alphasys の buildspec の直しが了承され、staging で失敗する側も確かめる（ユーザー承認、alphasys のセッション）
+
+- ユーザーが alphasys のセッションで了承した。Draft PR は alphasys #411（1.0.17、base staging、単独で出す）。
+- 形は alphaexapi #357 にそろえた。build・post_build の docker のブロックを `( set -e; … )` で包み、失敗ごとに ERROR を出す。
+- alphasys だけの追加:
+  - ① build の前に describe-images で同じタグを確かめ、あれば「version を上げてください」で止める（確かめられないときは WARN だけ）。
+  - ② post_build の先頭で、build が失敗していたら（CODEBUILD_BUILD_SUCCEEDING≠1）push しない。
+  - docs-a5 が alphaexapi-win2 に共有した。alphaexapi にも入れるかは、alphaexapi のセッションで決める。
+- 確かめ: 偽の docker・aws で 8 通りを確かめた（成功、タグ既存、権限なし、build 失敗、push 失敗、build 失敗後、ドキュメントだけ、本番。set -e が外に漏れないことも）。
+- **ユーザー承認（「念のためお願いします」）: 失敗する側も staging で確かめる。** 段取り:
+  1. #411 をマージする（ユーザー）。
+  2. ECR に alphasys-app:1.0.17 ができたかを確かめる。
+  3. 同じコミットで staging-alphasys-frontend-ecr-build をもう一度流し、「ECR に :1.0.17 がもう有ります」で失敗することを確かめる。
+  - AWS の操作をどちらがするかは、マージの後に決める（環境の確かめなので、alphasystem が担当を 1 つに決める運用）。
+
+## 2026-12-13 Google ログインのドメインの確かめと、旧 conversations.md のマージの跡（ユーザー決定）
+
+docs-a5 から、ドキュメント統合の回答待ちのうち 2 件を調整セッションで扱うよう頼まれた（12/13 にユーザーが「推奨どおり」と決めたもの）。coord が調べて、進め方をユーザーに確かめた。
+
+- **ログインのドメインの確かめ（④の疑い (5)）**: ユーザー決定は推奨どおり「確認と方式案の両方」。
+  - 調べた結果（alphasys の staging）: `src/lib/auth.ts` には signIn のコールバックが無く、メールアドレスのドメインを確かめていない。`/api/get-role` は、`alp_users` に無いメールアドレスにも USER を返す。OAuth の同意画面が「外部」なら、社外の Google アカウントでも USER としてログインできる。alphasys の過去の PR に、直した形跡は無い。
+  - ユーザーが Google Cloud の画面で、同意画面のユーザーの種類（内部か外部か）を確かめる。どのリポジトリにも書かれていないため。
+  - それとは別に、alphasys が「alphacmc.co.jp 以外は止める」処理の方式案を出す。「内部」でも、設定が変わったときの守りにするため。方式案はユーザーの承認を得てから直す。coord が alphasys-win1 に頼んだ。結果は docs-a5 にも返す。
+- **旧 `docs/conversations.md` の 2026-10-08 の節**: ユーザー決定は推奨どおり「行を消し、注記を足す」。
+  - 10/8 のマージ（`663c27c`）で残った `=======` の行を消した。
+  - 確定する前の「仕様案（論点3点は未決）」に、「同じ日のうちに確定した。確定した内容は上の『仕様確定（2026-10-08）』を見ること」という注記を足した。当時の経緯は消さずに残す。
+  - 旧 `conversations.md` は読むだけのアーカイブとして扱うが、壊れた跡を直すことをユーザーが認めた。
+
+## 2026-12-13 alphaexapi の buildspec の直し（1.0.24）と、確かめる担当
+
+- docs-a5 から受け取った進み: alphaexapi #357（1.0.24）に、alphasys #411 と同じ 2 点を足した。ユーザーの承認は alphaexapi のセッションで得ている。
+  - ① build の前に、ECR に同じタグがあれば止める。
+  - ② build が失敗していたら push しない。
+  - 偽の docker・aws で 9 通りを確かめた。「ecr-build のロールには `ecr:DescribeImages` が付いている」とも聞いていたが、これは誤りだった（下の「staging で分かったこと」を参照。alphaexapi も後で訂正した）。
+- #357 は、coord が確かめた時点（13:10 ごろ）でマージ済みだった。
+- **staging での確かめの担当は coord に決めた**（alphasys #411 の分も同じ）。環境の確かめなので、alphasystem が担当を 1 つに決める運用に従った。
+  - 確かめる観点:
+    - 成功の側: ECR に新しい版（alphaexapi 1.0.24、alphasys 1.0.17）が push されたか。
+    - 失敗の側: 同じコミットで ecr-build を流し直し、「もう有ります」で止まるか。
+  - ecr-build を流し直すのは staging の AWS の操作なので、流す前にユーザーの承認を取る。
+- これまでの記録（alphaexapi・alphasys の了承、終了チェック間隔の段取り）は、#249 に入って staging にマージ済み。
+- **成功の側の確かめ（coord、13:10 ごろ。staging は読むだけ）**: 2 つとも、ECR に新しい版が入っていた。
+  - alphasys 1.0.17: `alphasys-frontend` に `1.0.17`（コミット 46346ef）が入っていた。push は 13:04。
+  - alphaexapi 1.0.24: `alphasys-backend` に `1.0.24`（コミット 587e540）が入っていた。push は 13:09。
+  - 失敗の側（同じコミットで ecr-build を流し直す）は、まだ行っていない。ユーザーの承認を待っている。
+
+## 2026-12-13 alphadb の次の版は 1.2.0 にする（ユーザー決定）
+
+- **きっかけ**: alphadb から、次の版を 0.5.5 にするという話があった。ユーザーは「本番に出したのだから 1.0.0 以上のはず」と考えていて、認識が大きくずれていたため、coord に確認を頼んだ（緊急として、ほかの作業を止めて対応）。
+- **調べた結果**: alphadb は、staging も main も 0.5.4 だった。alphasys・alphaexapi は `"alphadb": "^0.5.4"` で使っている。
+  - 11/15 に、3 つのリポジトリをそろって 0.5.0 にした。
+  - 11/30 に 1.0.0 にしたのは alphasys・alphaexapi・alphasysdeploy だけで、alphadb は対象外とされていた。
+- **ユーザー決定**: 「リリース後に 0 台はあり得ません。1.2.0 としてください」。alphadb の次の版は 1.2.0 にする。
+  - CodeArtifact（alphadb-npm）で公開済みの版は、0.2.x、0.5.0〜0.5.4、1.0.0（上書き運用の名残）。1.1.0 と 1.2.0 は無く、ぶつからない。v1.1.0 は、8 月の git のタグだけ。
+  - coord が alphadb-win1 に伝えた。あわせて、スキーマの変更の中身を知らせることと、publish の前に知らせることを頼んだ。
+  - alphasys・alphaexapi の依存は `^0.5.4` のままでは 1.2.0 を取り込まない。依存を `^1.2.0` に書き換える段取りは、中身を聞いてから coord が決める。
+- **11/30 に見直しが出なかった理由（coord の見立て）**:
+  - ユーザーの要望は「全て 1.0.0」だった。方式案の側が、対象をアプリだけに絞った。
+  - 絞った理由は「alphadb（npm パッケージ v1.1.0）は別物」だった。実際には、11/15 に alphadb を 0.5.0 にしていた。8 月の古いタグを見て、事実と違う前提で外していた。
+  - 外すことを、方式案の最後の一文にしか書かなかった。ユーザーの意図とずれるかもしれない論点として、別に聞いていなかった。
+- **alphadb の受け取り（alphadb-win1）**: 版上げの PR を 1.2.0 に直した（alphadb #201、Draft、base は staging。マージも publish もまだ）。coord が PR で確かめた。
+  - スキーマの変更は 1 か所だけ。`InstanceSchedule` に `stopRepeatMinutes`（`stop_repeat_minutes`、INTEGER、NULL 可）を足す。定時停止の終了チェック間隔に使う。マイグレーションは `ADD COLUMN` の 1 文だけ。
+  - NULL 可で足すだけなので、マイグレーションを適用しても、`^0.5.4` のままのアプリはそのまま動く。
+  - **出す順: alphadb 1.2.0 → alphaexapi 1.0.25 → alphasys。**
+    - alphaexapi・alphasys は、依存を `^1.2.0` にして lockfile も更新する。coord が両方のセッションに伝えた。
+    - alphadb は、publish の前に coord に知らせる。
+  - 受け取り: alphaexapi-win2・alphasys-win1 が受け取った。
+    - alphaexapi: alphadb の publish を待ってから 1.0.25 に着手する。
+    - alphasys の版の割り振り: 1.0.17 は buildspec（#411）、1.0.18 は社外のアカウントの件（承認待ち）。定時停止の画面は、その次の空いている番号にする。
+  - alphasys の PC は CodeArtifact の認証が切れている。lockfile を更新する前に、ユーザーがログインし直す。
+
+## 2026-12-13 staging で分かったこと: 同じタグの確かめが効いていない（ecr:DescribeImages が無い）
+
+- coord が、staging のビルドのログを読んで確かめた（読むだけ）。
+  - alphaexapi 1.0.24（backend、5dfcfad5）・alphasys 1.0.17（frontend、cf3b9cb4）とも、同じタグの確かめが AccessDenied になった。どちらも「WARN: ECR の :… を確かめられなかった（push の失敗で止まる）」を出して、先に進んでいた。
+  - 原因: alphasyscdk の `lib/constructs/codebuild/ecr-codebuild.ts` は、`ecr:DescribeImages` を `props.release`（本番の ecr-build）のときにしか付けていない。staging の ecr-build には付いていない。
+  - 2 つの ECR リポジトリは IMMUTABLE だった。そのため、同じ版を出しても push で失敗し、二重には出ない。違いは止まる場所だけ（ビルドの前か、push のときか）。
+  - alphaexapi-win2 も同じ結果を確かめ、docs-a5 経由で訂正を送ってきた。失敗の側を流し直しても、「もう有ります」では止まらない。「ERROR: docker push に失敗した」で止まる見込み。
+- staging の ecr-build にも権限を付けるか（A: 付けてから失敗の側を確かめる、推奨 / B: 付けずに push の失敗を確かめる / C: 失敗の側は確かめない）を、coord がユーザーに聞いている。alphaexapi のセッションでも同じことを聞いているので、答えはどちらか一方で足りる。
+
+## 2026-12-13 alphadb 1.2.0 からの作業を先にし、docs-a5 からの直しの案は後に回す（ユーザー指示）
+
+- **ユーザー指示**: 「作業が輻輳しているので、まず alphadb のバージョンアップ以降の作業手順を提示してください。doc からの修正案はその後の作業としてください」。
+- 調べた状態（13:40 ごろ）:
+  - alphadb 1.2.0 は、#201 で staging に、#202 で main にマージ済み。CodeArtifact への publish はまだ。DB への適用もまだ。
+  - alphasysdeploy は、staging・main とも alphasys 1.0.16 / alphaexapi 1.0.23。staging の ECR には alphasys 1.0.17・alphaexapi 1.0.24 がある。
+- **coord が出した手順の案（ユーザーの承認待ち）**:
+  1. alphadb: `alphadb-publish` で 1.2.0 を publish する。`staging-prisma-merge-project-build`（alphadb の main から）で、staging の DB に列を足す。済んだら coord に知らせ、coord が alphaexapi に知らせる。
+  2. alphaexapi 1.0.25: 依存を `^1.2.0` にして lockfile も更新し、Draft PR を作ってユーザーの承認を得る。staging にマージし、alphasysdeploy の staging を 1.0.25 にして確かめる。
+  3. alphasys（定時停止の画面）: ユーザーが alphasys の PC で CodeArtifact にログインし直す。依存を `^1.2.0` にし、承認を得て staging で確かめる。版は 1.0.18 になり、社外アカウントの件は 1.0.19 以降になる。
+  4. 本番に一度に出す（操作ごとにユーザーの承認を取る）: 本番の `prisma-merge-project-build` で DB に列を足す。alphasys・alphaexapi を main にマージする。alphasysdeploy の main の version.json を新しい版にする。
+  5. その後に回すもの:
+     - 社外の Google アカウントのログインを止める件（alphasys の方式案は承認待ちのまま止める）と、同意画面の確認。
+     - 旧 `conversations.md` のマージの跡（#251 をマージするだけ）。
+     - staging の ecr-build の権限（A・B・C）。
+- **ユーザー承認**: 「その手順で進めてください。1 は済んでいます」。上の案 1〜5 で確定した。
+  - coord が 1 を確かめた: CodeArtifact に alphadb 1.2.0 が Published（既定の版も 1.2.0）。`staging-prisma-merge-project-build` は 13:37 に SUCCEEDED（alphadb の main、740a722）。
+  - coord が alphaexapi-win2 に、2（1.0.25）に取りかかるよう頼んだ。main へのマージは 4 まで待つよう添えた。
+  - coord が alphasys-win1 に、順番を伝えた。画面は 2 の後で 1.0.18 にし、社外アカウントの件は 4 の後に回す。
+- **進み（14:00 ごろ）**:
+  - alphasys: #411 は 13:01 に staging へマージ済みだった（alphasys は Draft のままと思っていたので、coord が訂正した）。
+    - alphasys は、自分のセッションでユーザーの了承を得て、失敗の側を確かめた。同じコミットで `staging-alphasys-frontend-ecr-build` を流し直した（8f2f077a）。push が「already exists … immutable」で失敗し、ビルドは FAILED になった。imagedefinitions は作られず、ECS は変わっていない。これで、権限の件の B（push の失敗で止まる）は、frontend で確かめ済みになった。
+    - 権限の件は、alphasys・alphaexapi・coord の 3 か所で同じことをユーザーに聞いていた。答えは coord で受けることにし、2 つのセッションの回答待ちから外してもらった。
+    - alphasys は「alphaexapi には同じ確かめが無い」と書いていた。これは誤りなので、coord が訂正した（backend の 5dfcfad5 のログにも AccessDenied → WARN が出ている）。
+    - 記録のコミットは、alphasys の Draft PR #412（ドキュメントだけ）にある。
+  - **新しく見つかったこと（手順 5 に足す）**: alphasys・alphaexapi の Dockerfile は、`CODEARTIFACT_AUTH_TOKEN` を ARG だけでなく ENV でも受けている（alphasys 14-15・41-42 行目、alphaexapi 9-10・47-48 行目）。そのため docker が SecretsUsedInArgOrEnv を警告していて、トークンがイメージに残るおそれがある。alphasys が見つけ、coord が alphaexapi も同じだと確かめた。まだ何もしていない。
+  - alphaexapi 1.0.25: Draft PR #359（base は staging）ができた。依存は `^1.2.0` で、lockfile も 1.2.0。typecheck が通り、jest は 1227 件すべて通った。ユーザーの承認とマージを待っている。
+
+## 2026-12-13 alphasys の依存の変更は待たずに先に出す（ユーザーの指摘を受けて手順を変更）
+
+- **ユーザーの指摘**: 「いつになったら alphasys/alphaexapi は alphadb のバージョンを変更してくれるのか。最優先とお願いしたはずだが、他の作業を優先していないか」。
+- **coord の振り返り**:
+  - alphasys には「alphaexapi 1.0.25 が staging に出てから」という、要らない待ちを付けていた。
+  - その間、後回しでよい件（buildspec の確かめ、権限、Dockerfile）のやり取りと記録に時間を使っていた。
+- **手順の変更**: 手順 3 を変えた。
+  - alphasys は待たずに、依存を `^1.2.0` にするだけの Draft PR（1.0.18、base は staging）を今すぐ作る。
+  - 定時停止の画面は、その後に別の版で作る。
+  - ほかの作業は、すべて後にする。
+  - coord が alphasys-win1 に頼んだ。
+- **ユーザーにお願いしていること**: alphaexapi #359（1.0.25、依存は `^1.2.0`）を staging にマージする。alphasys の PC で CodeArtifact にログインし直す。
+- 13:52: ユーザーが alphaexapi #359（1.0.25）を staging にマージした。alphaexapi の依存は `^1.2.0` になった。
+  - CodeArtifact のログインは、ユーザーが前に済ませている。alphasys には、まず alphadb 1.2.0 のインストールを試し、失敗したときだけエラーを添えてユーザーに頼むよう伝えた。
+- alphasys: 依存を `^1.2.0` にする Draft PR #413（1.0.18、base は staging）ができた。変わるのは package.json と package-lock.json だけ。tsc・jest 1393 件・next build が通った。CodeArtifact は、alphasys が AWS の認証からその場でトークンを取って使った。ユーザーがログインし直す必要はなかった。ユーザーのマージを待っている。
+- 13:56: ユーザーが alphasys #413 を staging にマージした。これで alphasys・alphaexapi の両方が alphadb `^1.2.0` になった。
+  - staging の ECR: alphaexapi 1.0.25（d266e15）は 13:55 にできた。alphasys 1.0.18 は 13:56 からビルド中。
+  - 次は、alphasysdeploy の staging を alphasys 1.0.18・alphaexapi 1.0.25 にする。
+- **ユーザー指示「alphasysdeploy の staging の版を上げてください」**: coord が alphasysdeploy の Draft PR #42（base は staging）を作った。`version.json` を alphasys 1.0.18・alphaexapi 1.0.25 にする。
+  - マージは、staging の ECR に alphasys-frontend:1.0.18 ができてから（13:59 時点でビルド中）。できたら coord がユーザーに知らせる。
+  - 14:00: staging の ECR に alphasys-frontend:1.0.18（98cdddd、13:59）ができた。alphasys-backend:1.0.25 とあわせて 2 つがそろったので、#42 をマージしてよいとユーザーに知らせた。
+- 14:02: ユーザーが alphasysdeploy #42 をマージした。14:08 に StagingEcsDeployPipeline が成功した。staging-alphasys-unified-service はタスク定義 127（alphasys-frontend:1.0.18・alphasys-backend:1.0.25）で COMPLETED、1/1 で動いている（coord が読むだけで確かめた）。
+- **ユーザー指示「定時停止の画面を alphasys に頼んでください」**: coord が alphasys-win1 に、手順 3（定時停止の画面）に取りかかるよう頼んだ。
+  - 版は 1.0.19（1.0.18 は依存の変更で使った）。社外の Google アカウントの件は 1.0.20 以降になる。
+  - alphaexapi 1.0.25 の API の形も伝えた。最優先とし、ほかの件は後にする。
+- alphasys: 定時停止の画面の Draft PR #415（1.0.19、base は staging、alphadb `^1.2.0`）ができた。方式案は、alphasys のセッションでユーザーが承認した。
+  - 中身: 停止の行に「変更」を付け、終了チェック間隔（繰り返さない、または 10〜240 分）を変えられるようにした。一覧の停止の行にも間隔を出す。
+  - 確かめ: jest 1422 件、tsc、next build が通った。
+  - 前提: 先に alphaexapi 1.0.25 が出ていること。staging はもう 1.0.25。本番は手順 4 で一緒に出す。
+  - マージの後に、alphasys が staging で確かめる。間隔 30 で保存し、一覧と、alphaexapi の実行履歴に繰り返しの回が出るかを見る。
+- 14:22: ユーザーが alphasys #415 を staging にマージした。coord が alphasysdeploy の Draft PR #43（staging を alphasys 1.0.19 に。alphaexapi は 1.0.25 のまま）を先に作った。マージは、staging の ECR に alphasys-frontend:1.0.19 ができてから。
+- 14:26: ユーザーが alphasysdeploy #43 をマージした。14:32 に StagingEcsDeployPipeline が成功した。staging はタスク定義 128（alphasys-frontend:1.0.19・alphasys-backend:1.0.25）で COMPLETED、1/1 で動いている。coord が alphasys-win1 に、staging の画面で確かめるよう頼んだ（間隔 30 で保存し、一覧と実行の履歴を見る）。
+- **staging の定時停止の確かめ（alphasys、本番リリースの手順 0）**: 終了チェック間隔の繰り返しが動いた。
+  - 対象: ユーザーが staging の研修用 VPC に作った server-yohira だけ。研修機の本番には触っていない。
+  - 設定: 停止の行（id 1）を 14:40・毎日・間隔 30 分で画面から保存した。一覧に出ることは、ユーザーが確かめた。
+  - 履歴（Bastion から SELECT だけで読んだ）:
+    - run 14: 14:40 に server-yohira を止めた（最初の停止）。
+    - run 15: 15:10 に、14:41 に起動し直した server-yohira を止めた（1 回目の繰り返し）。
+  - 気づき: 繰り返しの回の target_time は、設定の時刻（14:40）で記録される。実行時刻で見分けられる。直すかは alphaexapi の判断で、本番リリースの後に回す。
+  - この後、ユーザーが停止の行を元の時刻と「繰り返さない」に戻す。
+- **本番リリースの段取り（案、ユーザーの承認待ち）**:
+  - 1: 本番の DB に列を足す。本番の prisma-merge-project-build を、alphadb の main（740a722）から流す。アプリより先に行う。
+  - 2: coord が、alphaexapi・alphasys の main ← staging の Draft PR を作る。
+  - 3: ユーザーが alphaexapi → alphasys の順にマージする。prod の ecr-build が alphasysdeploy の main の version.json を書き換え、MainEcsDeployPipeline が動く。
+  - 4: coord が本番を読むだけで確かめる（ユーザーの承認が要る）。
+  - 5: ユーザーが本番の画面を確かめる。
+- **ユーザー承認「その段取りで本番リリースを進めてください」**: 上の 1〜5 で確定した。
+  - 1: coord が alphadb-win1 に、本番の prisma-merge-project-build（alphadb の main、740a722）を流すよう頼んだ。流す前にユーザーの了承を一度取る。
+  - 2: coord が本番リリースの Draft PR を作った（どちらも head は staging、base は main。main とのマージは衝突しない）。
+    - alphaexapi #361（1.0.23 → 1.0.25。コードは #357・#359 だけ）
+    - alphasys #417（1.0.16 → 1.0.19。コードは #411・#413・#415 だけ）
+  - 3 のマージは、1 の完了を coord が確かめてからユーザーに頼む。順は alphaexapi #361 → alphasys #417。
+- **本番の DB に alphadb 1.2.0 が入った（alphadb-win1 の報告、coord が本番を読むだけで確かめた）**: `prod-prisma-merge-project-build:58297c4c` は SUCCEEDED。19:21:58〜19:22:58、ソースは alphadb main 740a722（1.2.0）。マイグレーション `20261213130000_instance_schedule_stop_repeat_minutes` が入った（alphadb はユーザーの了承を得て流した）。
+  - 次: ユーザーが alphaexapi #361、次に alphasys #417 をマージする。その後 coord が本番のパイプラインとタスク定義を読むだけで確かめる。
+- **ユーザーが本番リリースの PR をマージした**: alphaexapi #361（19:26:02）と alphasys #417（19:26:05）。coord は本番を読むだけで、次を追っている: ecr-build の 2 つ → alphasysdeploy main の version.json（1.0.19・1.0.25）→ MainEcsDeployPipeline。そのあと、タスク定義のイメージとログを確かめる。
+- **本番に alphasys 1.0.19・alphaexapi 1.0.25 が出た（coord が本番を読むだけで確かめた）**:
+  - alphasysdeploy main の version.json は 19:26:41 に `{"alphasys":"1.0.19","alphaexapi":"1.0.25"}` になった。
+  - MainEcsDeployPipeline は 19:37:09 に 3 段とも Succeeded。
+  - `prod-alphasys-unified-service` は COMPLETED、2/2 が動いている。タスク定義 `prod-alphasys-unified:33` のイメージは alphasys-frontend:1.0.19・alphasys-backend:1.0.25。
+  - 19:27 以降の `prod-alphasys-backend`・`prod-alphasys-frontend` のログに ERROR は無い。backend は起動の行（Nest application successfully started）が出ている。
+  - 次: ユーザーが本番の画面（定時停止の画面の終了チェック間隔）を確かめる。
+
+## 2026-12-14 本番の画面の確かめ（本番リリース alphasys 1.0.19・alphaexapi 1.0.25 の段取り 5）
+
+- **ユーザーが本番の画面で確かめた**: 「本番の画面で確認しました」。12/13 の本番リリース（alphasys 1.0.19・alphaexapi 1.0.25・alphadb 1.2.0）の段取り 1〜5 が、すべて終わった。
+  - 経緯は [2026-12-13.md](2026-12-13.md) の本番リリースの記録を見ること。
+- 次: リリースの後に回した件に移る。最初は Google ログインのドメインの確かめ（alphasys の方式案の承認と、Google Cloud の OAuth 同意画面の種類の確認）。
+
+## 2026-12-14 Google ログインのドメインの確かめを alphasys に頼んだ
+
+- **ユーザー承認**: 「その方式案で alphasys に頼んでください」。対象は、12/13 に alphasys が出した方式案。
+- **方式案の中身**: `src/lib/auth.ts` に signIn と jwt の確かめを足す。ドメインは alphacmc.co.jp に固定し、`email_verified` と `hd` を見る。
+- **coord から alphasys-win1 に頼んだ**: alphasys 1.0.20 として、staging 向けの Draft PR を作ってもらう。PR ができたら番号を知らせてもらう。
+- **待たずに進める**: Google Cloud の OAuth 同意画面の種類（内部か外部か）はユーザーが別に見る。答えが出るまで待たない。外部だったときに要ることは、PR に書いてもらう。
+- **alphasys が Draft PR #418 を作った**（alphasys 1.0.20、base は staging）。https://github.com/alphacmc/alphasys/pull/418
+  - 中身: signIn は email_verified・ドメイン・hd がすべて alphacmc.co.jp のときだけ通す。jwt はドメインが違うセッションを捨てる。認可のパラメーターに hd を付ける。pages.error=/login にし、日本語の文言を出す。ログはドメインと理由だけにする。
+  - jest 全体と next build は通った。security-reviewer の指摘は CRITICAL・HIGH とも無し。LOW の 2 件は直した。
+  - 同意画面が「外部」だったときに Google Cloud の側で要るかもしれないこと（公開ステータス、機密スコープの検証、「内部」に変える選択肢）は、PR の本文に書いてある。アプリの側に追加で要るものは無い。
+  - 段取り: ユーザーがマージ → staging の ecr-build で 1.0.20 → alphasysdeploy の staging を 1.0.20 にする → staging で手で確かめる（社外のアカウントで入れないことを含む）→ 本番リリースは別に決める。
+- **ユーザーが alphasys #418 をマージした**（07:17）。coord は staging の ECR に alphasys-frontend:1.0.20 が出るのを待ち、出たら alphasysdeploy の staging を 1.0.20 にする Draft PR を作る。
+- **ユーザーの問い「社外のアカウントで入れないことを、なぜ確かめるのか」**: #418 の目的は、社外のアカウントを止めることそのものだから。jest は Google の応答を作り物にして確かめているので、本物の Google から来た値で止まることは staging でしか確かめられない。ただし、同意画面が「内部」なら、社外のアカウントは Google が先に止め、アプリまで来ない。そのときは確かめてもアプリの直しの確かめにならないので、同意画面の種類を見てから、やるかを決める案をユーザーに出した。
+- **staging の ECR に alphasys-frontend:1.0.20 が出た**（07:20:15）。coord が alphasysdeploy の Draft PR #44 を作った（staging の alphasys を 1.0.19 → 1.0.20、alphaexapi は 1.0.25 のまま）。ユーザーがマージしたら、StagingEcsDeployPipeline を追う。
+- **ユーザーが alphasysdeploy #44 をマージした**。coord は StagingEcsDeployPipeline を追っている。
+- **同意画面の種類の見方をユーザーに伝えた**: Google Cloud コンソールで、alphasys のクライアント ID を持つプロジェクトを開く。「Google Auth Platform」の「対象」（旧画面は「API とサービス」の「OAuth 同意画面」）の「ユーザーの種類」が「内部」か「外部」かを見る。
+- **staging に alphasys 1.0.20 が出た**: #44 は 07:22 にマージされた。StagingEcsDeployPipeline は 07:28 に Succeeded。タスク定義 `staging-alphasys-unified:129`（alphasys-frontend:1.0.20・alphasys-backend:1.0.25）が COMPLETED、1/1。
+  - 次: ユーザーが staging で社内のアカウントのログインを確かめる。社外のアカウントを試すかは、同意画面の種類を見てから決める。
+- **ユーザーが staging で社内のアカウントのログインを確かめた**。
+- **同意画面は「内部」だった**（ユーザーが確かめた）。社外のアカウントは Google が先に止めるので、**staging で社外のアカウントを試す確かめはやらない**（7:19 ごろの整理どおり）。#418 の直しは、同意画面が将来「外部」に変わったときの守りになる。
+- **本番リリースの案を出した（承認待ち）**: alphasys 1.0.20 だけを出す。main..staging は #418 とその記録だけ。alphaexapi は main と staging に差が無いので出さない。
+  1. coord が alphasys の本番リリースの Draft PR（head staging → base main）を作る。
+  2. ユーザーがマージする → 本番の ecr-build → alphasysdeploy main → MainEcsDeployPipeline。DB の変更は無い。
+  3. coord が本番を読むだけで確かめる（パイプライン、タスク定義のイメージ 1.0.20、ログに ERROR が無いこと）。
+  4. ユーザーが本番で社内のアカウントのログインを確かめる。
+- **ユーザー承認「その段取りで本番リリースを進めてください」**: alphasys 1.0.20 の本番リリース（上の 1〜4）。coord が本番リリースの Draft PR alphasys #419（head staging → base main、main とのマージはぶつからない）を作った。次はユーザーのマージ。
+- **ユーザーが alphasys #419 をマージした**。coord は本番を読むだけで追っている（ecr-build → alphasysdeploy main の version.json 1.0.20 → MainEcsDeployPipeline → タスク定義のイメージとログ）。
+- **本番に alphasys 1.0.20 が出た（coord が本番を読むだけで確かめた）**: #419 は 07:31:59 にマージ。alphasysdeploy main の version.json は 07:32:38 に alphasys 1.0.20・alphaexapi 1.0.25。MainEcsDeployPipeline は 07:38:32 に Succeeded。`prod-alphasys-unified:34`（alphasys-frontend:1.0.20・alphasys-backend:1.0.25）が COMPLETED、2/2。backend のログに ERROR は無い。
+  - frontend のログに `Failed to find Server Action "4088…"`（"This request might be from an older or newer deployment"）が 07:35:29〜07:38:32 に 1 分おきに出た。新旧のタスクが入れ替わる間に、デプロイ前から開いていた画面が、古い版の Server Action を定期的に呼んだもの。07:38:40 以降は 0 件。12/13 の本番リリースの後には出ていない。開いていた画面を読み込み直せば消える種類のもので、直しは要らないと判断した。
+  - 次: ユーザーが本番で社内のアカウントのログインを確かめる。
+- **ユーザーが本番で社内のアカウントのログインを確かめた**。alphasys 1.0.20 の本番リリース（Google ログインのドメインの確かめ）の段取り 1〜4 が、すべて終わった。
+
+## 2026-12-14 Dockerfile の CodeArtifact 認証トークンの件に着手（方式案を頼んだ）
+
+- **ユーザーの決定**: 「Dockerfile の認証トークンの件から進めてください」。リリースの後に回した 3 件（Dockerfile のトークン、staging の ecr-build の DescribeImages の権限、繰り返し停止の target_time）のうち、これを最初にする。
+- **coord が origin/staging の Dockerfile を読んで分かったこと**:
+  - alphaexapi は最後のステージ（production）に `ARG` と `ENV CODEARTIFACT_AUTH_TOKEN` がある（47-48 行目）。push するイメージの設定と、動いているコンテナの環境変数にトークンが残る。今の本番（1.0.25）も同じ。
+  - alphasys は最後のステージ（distroless の runner）に ENV が無い。push するイメージには残らない（ENV は deps と prod_deps のステージだけ）。
+- **段取り**: 修正は方式案を承認してから。alphaexapi-win2 に方式案だけを頼んだ。中身は、直し方の候補と推すもの（BuildKit の secret マウント、ARG だけにする、など）、直す場所（Dockerfile・buildspec・alphasyscdk）、今の本番イメージの影響（トークンの期限は最大 12 時間）、版（1.0.26 の想定）と staging での確かめ。alphasys は、そろえるかを方式案を見てから決めるので、待ってもらうよう伝えた。
+- **alphasys が coord の見立てを確かめた**: alphasys の `ARG`・`ENV CODEARTIFACT_AUTH_TOKEN` は deps（14-15 行）と prod_deps（41-42 行）だけ。runner に COPY するのは package*・node_modules・public・.next/standalone と static で、.npmrc も入らない。push されるのは runner のレイヤーだけなので、docker history にもトークンは出ないはず。CodeBuild のビルドのキャッシュ（中間のステージ）には残るが、push はされない。ECR の実物は見ていない（要れば確かめる、とのこと）。alphasys は待機している。
+- **alphaexapi の方式案が届いた（承認待ち）**: alphaexapi の `docs/design/2026-12-14-DockerイメージにCodeArtifactのトークンを残さない-方式案.md`（Draft PR alphaexapi #362）。
+  - 推奨: BuildKit の secret マウント。npm ci の RUN の間だけ /run/secrets から読み、ARG と ENV はやめる。buildspec は `DOCKER_BUILDKIT=1 docker build --secret id=codeartifact_token,env=CODEARTIFACT_AUTH_TOKEN`。`# syntax=` 行は書かない（Docker Hub の回数制限を避ける）。ARG だけの案は、history に `|1 CODEARTIFACT_AUTH_TOKEN=<値>` が残るので推さない。
+  - 直す場所: Dockerfile（2 つのステージ）、buildspec の 1 行、README。alphasyscdk は変えない。本番の ecr-build は docker build をしないので、本番にもそのまま効く。
+  - 1.0.25 までのイメージのトークンは 12 時間で期限切れ。権限は alphadb-npm の読み取りだけ。対処は要らない。古いイメージはロールバック用に消さない。
+  - 版は 1.0.26。手元で build・inspect の Env・history・run を確かめてから PR。staging で coord が確かめるのは、ecr-build の成功（Docker の版と BuildKit）、ECR の 1.0.26 の config の Env と history にトークンが無いこと、ECS の起動。
+  - alphasys もそろえるのを推す（急ぎではない）。
+  - coord の推奨: alphasys も同じ形にして、alphaexapi 1.0.26 と同じ回の本番リリースで出す（リリースは小分けにしない）。
+- **ユーザー承認**: 「その方式案で alphaexapi と alphasys に頼んでください」。alphaexapi #362 の方式案（BuildKit の secret マウント）で、alphaexapi 1.0.26 と alphasys 1.0.21 の両方を直す。
+  - coord が alphaexapi-win2 と alphasys-win1 に頼んだ。どちらも staging 向けの Draft PR にし、PR の前に手元の docker で確かめる。secret の id などの書き方はそろえる。
+  - 段取り: 2 つの PR をユーザーがマージ → staging の ecr-build → alphasysdeploy の staging を 1.0.21・1.0.26 に → coord が staging で確かめる（ecr-build の成功、ECR の config の Env と history にトークンが無いこと、ECS の起動）→ 2 つを同じ回の本番リリースで出す。
+- **alphasys が Draft PR #421 を作った**（alphasys 1.0.21、base は staging）。https://github.com/alphacmc/alphasys/pull/421
+  - deps と prod_deps で ARG・ENV をやめ、npm の RUN を `--mount=type=secret,id=codeartifact_token` にした（`/run/secrets/codeartifact_token` から読む）。buildspec は `DOCKER_BUILDKIT=1 docker build --secret id=codeartifact_token,env=CODEARTIFACT_AUTH_TOKEN`。README にローカルのビルドの手順を足した。
+  - 手元（WSL、Docker 29.9.3）で、build が通る、history・inspect・全レイヤーにトークンの値が無い、run して Ready（/login 200、/ 307）、コンテナの環境変数に CODEARTIFACT のものが無い、を確かめた。
+  - alphaexapi 1.0.26 の PR を待って、2 つそろえてユーザーにマージを頼む。
+- **alphaexapi が Draft PR #363 を作った**（alphaexapi 1.0.26、base は staging）。https://github.com/alphacmc/alphaexapi/pull/363
+  - 書き方: ARG・ENV を消し、`RUN --mount=type=secret,id=codeartifact_token,required=true` で `$(cat /run/secrets/codeartifact_token)` を読む。buildspec は alphasys と同じ行。
+  - 手元（WSL、Docker 29.9.3、--no-cache）で、build、inspect の Env、history、docker save の blob、build ログ、コンテナの環境変数のどれにも値が無いことと、Nest の起動を確かめた。
+  - 注意: Windows の aws で取ったトークンには CR が付く。混じると npm がエラーを出し、ログに値が出る。CodeBuild では起きない。
+- **coord が 2 つの PR を見比べた**: 違いは、alphasys #421 に `required=true` が無いことだけ。alphasys に足すよう頼み、CR の注意も伝えた。
+- **alphaexapi から、前からある件の知らせ**: `GET /api/health` が 404 を返す。Dockerfile の HEALTHCHECK が使う healthcheck.js が無い。直すかどうかは alphaexapi がユーザーに聞いている。
+  - coord が staging の ALB を読むだけで見た: `staging-alphasys-backend-tg` は /api/health・200・3001 で、ターゲットは healthy。404 という見立ては実物と合っていないかもしれないので、もう一度確かめるよう alphaexapi に伝えた。
+- **/api/health の件を、alphaexapi が確かめ直した**:
+  - alphaexapi には `/api/health` のルートが無い。`@Get('api/health')` が Service（src/app.service.ts）に付いていて、Controller に無いため。手元の 1.0.26 でも 404 が返った。
+  - 見立て: alphasyscdk の ecs.ts 725-726 行目の `attachToApplicationTargetGroup` は、タスク定義の defaultContainer を登録する。それは最初に足した frontend（3000）なので、backend-tg にも frontend が登録されている。
+- **coord が staging を読むだけで確かめた（見立てどおり）**:
+  - `staging-alphasys-backend-tg` と `staging-alphasys-frontend-tg` の両方に、同じ 10.0.3.143 の **3000** が登録されていて、healthy。3001 はどちらにも無い。
+  - ALB の規則は、優先度 1 で `/api/*` を backend-tg に送り、既定は frontend-tg に送る。
+  - つまり、ALB から入る `/api/*` は、alphaexapi（3001）ではなく alphasys（3000）に届いている。ALB は alphaexapi を見ていないので、alphaexapi が止まっても ALB は気づけない。ECS も Dockerfile の HEALTHCHECK を見ない（タスク定義に healthCheck が無い）。
+  - 本番は承認が要るので、読んでいない。
+  - 直すかどうか、誰が直すか（alphasyscdk の ecs.ts、alphaexapi のルート）は、ユーザーの判断を待つ。Dockerfile の件（#363・#421）は止めずに進める。
+- **ユーザーが alphasys #421（08:16）と alphaexapi #363（08:33）をマージした**。staging の ECR には alphasys-frontend:1.0.21 が 08:19 に出た。backend の ecr-build（62064ccd）は 08:33 から動いていて、secret マウントで npm ci が通ったことはログで見えた。
+- **alphasys が Draft PR #422 を作った**（alphasys 1.0.22）。https://github.com/alphacmc/alphasys/pull/422
+  - 2 か所とも `required=true` を付けた。README の手元の手順に `| tr -d '\r\n'` を足し、CR のことを書いた。
+  - 1.0.21 は ECR に push 済みで、ECR は IMMUTABLE なので、版を 1.0.22 にした。**本番に出すのは alphasys 1.0.22・alphaexapi 1.0.26**。
+  - 手元で、secret があれば build が通り、history に値は無く、/login が 200。secret が無ければ「secret codeartifact_token: not found」で止まる。
+- **staging で alphaexapi 1.0.26 のイメージを確かめた（coord、staging を読むだけ）**: backend の ecr-build（62064ccd）は 08:36 に SUCCEEDED。ECR の alphasys-backend:1.0.26 は 08:36:18 に push された。
+  - ECR から config を取って見た。1.0.26 は Env に CODEARTIFACT が 0 件。history は `RUN … CODEARTIFACT_AUTH_TOKEN="$(cat /run/secrets/codeartifact_token)"` という式だけで、トークンの形（eyJ…）の文字列は 0 件。
+  - 比べるために 1.0.25 も見た。Env に 1 件あり、history の ARG・ENV・RUN の 5 か所に値があり、トークンの形の文字列は 6 件。直しの効き目を確かめられた。
+  - alphasys-frontend:1.0.21 の config も、Env・history とも CODEARTIFACT は 0 件。
+  - 取った config のファイルは、確かめたあと消した。
+  - 次: ユーザーが alphasys #422 をマージ → alphasys 1.0.22 → coord が alphasysdeploy の staging を alphasys 1.0.22・alphaexapi 1.0.26 にする Draft PR → ECS の起動を確かめる。
+
+## 2026-12-14 優先の付け方と、Claude セッションの管理方式の見直し（ユーザーの方針）
+
+- **ユーザーの方針**: 「まずは、これがないと重大なトラブルに発展するものと、管理方式（claude session）に関することを優先したい。急ぎでないものは issue に入れてほしい。」
+- **ユーザーの負担になっている 2 点**:
+  1. 調査・修正・新規追加などの案件が輻輳すると、管理が非常に難しい。Redmine などの管理ツールと連携できないか。
+  2. ユーザーの関与をどこまでにするか。GitHub のマージだけでも大変な作業量になる。
+- **coord が数えた量**: 12/12 からの 2 日半で、ユーザーがマージした PR は 53。そのうち md だけの PR（記録）が 30、本番（main 向け）が 10、alphasysdeploy の staging が 5。
+- coord が案を出した（下の 2 つの選択と、本番を読む承認を、ユーザーに聞いている）。
+  - 案件の管理: GitHub Issues と、組織で 1 つの GitHub Project を推す（全部のリポジトリが GitHub にあり、gh がどのセッションでも使え、PR のマージで issue が閉じる）。Redmine は、社内ですでに使っているなら REST API でつなげる。
+  - 関与の範囲: ユーザーは方式案の承認・本番リリースのマージ・本番の AWS の承認に絞る。記録の PR・方式案を承認したコードの staging へのマージ・alphasysdeploy の staging は Claude がマージする。53 のうち約 43 が減る。
+  - 急ぎでない件: `docs/PENDING.md` の「予定・後回し」（約 17 行）を、済んだかを PR で確かめながら見直し、残るものを issue にする。重大なものはユーザーに上げる。
+  - Dockerfile のトークンの件は、あと 1 つ（alphasys #422）のマージで staging がそろうので、続ける。
+- **ユーザーの決定（3 つ）**:
+  1. 案件の管理は **両方**: 作業は GitHub Issues（と組織の GitHub Project）で回し、社内向けの報告を Redmine に写す。
+  2. 関与の範囲は **本番だけに絞る**: ユーザーがするのは、方式案の承認・本番リリースのマージ（main 向け）・本番の AWS の操作と読み取りの承認だけ。記録だけの PR、方式案が承認済みでテスト・ビルドが通った staging 向けのコードの PR、alphasysdeploy の staging の PR は、Claude が Draft を解除してマージする。alphadb の本番の DB へのマイグレーションは、今までどおりユーザーの承認を得る。
+     - グローバルの `~/.claude/CLAUDE.md` に、alpha システムの 7 リポジトリの例外として書いた。ほかの PC に配るため、claude-config に Draft PR #20 を作った（claude-config は alpha システムの外なので、マージはユーザー）。
+  3. 本番の ALB を読んでよい。
+- **本番の ALB を読んだ（承認済み、読むだけ）**: 本番も staging と同じ作り。`prod-alphasys-backend-tg`（/api/health・200・3001 の設定）にも `prod-alphasys-frontend-tg` にも、10.0.3.184 と 10.0.2.169 の **3000** が登録されていて healthy。3001 はどちらにも無い。規則は、優先度 1 で `/api/*` を backend-tg、既定を frontend-tg に送る。
+  - 判断: いま止まっているものは無い（画面は動いている）。ただ、alphaexapi が止まったり固まったりしても、ALB も ECS も気づけない。外から `/api/*` で alphaexapi に直接届くつもりの呼び出しがあれば、届いていない。→ 優先度の高い issue にする（alphasyscdk の ecs.ts と alphaexapi の /api/health のルート）。
+- **新しい決まりで、coord が alphasys #422 をマージした**（08:45、base は staging）。方式案は承認済みで、手元のビルドと確かめが済んでいた。
+- **ほかのセッションに、決まりの変更を知らせた**: alphasys・alphaexapi・alphadb・alphasyscdk・alphacdk・docs・design。
+  - alphasyscdk の返事: ほかの PC の CLAUDE.md は claude-config #20 が入るまで古いままなので、それまでは Claude によるマージを控える。coord もそれでよいと返した。**ほかの PC で新しい決まりが効くのは、ユーザーが claude-config #20 をマージして同期した後**。
+- **issue を作った**（ラベル `優先度:高/中/低`・`種別:調査/修正/新規` を、alphasyscdk と alphaexapi に作った）:
+  - alphasyscdk #222（優先度:高）: ALB の backend-tg に alphaexapi（3001）が登録されていない。
+  - alphaexapi #364（優先度:高）: /api/health のルートが無い・healthcheck.js が無い。#222 と組。
+  - alphasyscdk #223（優先度:低）: staging の ecr-build に ecr:DescribeImages が無い。
+  - alphaexapi #365（優先度:低）: 繰り返しの回の target_time。
+  - #222・#364 は、alphasyscdk と alphaexapi に方式案を頼んだ（直す順序をそろえる）。
+- **GitHub Project（組織の板）**: 今の gh のトークンに `project` の権限が無いので、まだ作っていない。ユーザーが `gh auth refresh -s project` をすれば作れる。
+- **coord が記録の PR #258 をマージした**（08:47、新しい決まりで。md だけ・base は staging を確かめた）。
+- **このあとの段取り**:
+  1. staging の ECR に alphasys 1.0.22 が出たら、coord が alphasysdeploy の staging を alphasys 1.0.22・alphaexapi 1.0.26 にする PR を作ってマージし、ECS の起動を確かめる。その後、本番リリースの PR をユーザーに頼む。
+  2. `docs/PENDING.md` の「予定・後回し」（約 17 行）を 1 行ずつ、済んだかを PR で確かめる。重大なものはユーザーに上げ、残りは issue にする。
+  3. ユーザーに頼んでいること: claude-config #20 のマージ、`gh auth refresh -s project`（組織の GitHub Project を作るため）、Redmine の URL・写す先のプロジェクト・API キーの置き場所。
+- **alphasyscdk の方式案（#222）が届いた**: alphasyscdk PR #224 の `docs/superpowers/specs/2026-12-14-alb-backend-tg-design.md`。
+  - **issue に書いた直し方ではログインが壊れる**ことが分かった。/api/auth（NextAuth）・/api/health・/api/get-role・/api/money-forward/*・/api/remote/* は alphasys のルート。alphaexapi に /api/ のルートは無く、alphasys は alphaexapi を localhost:3001 で呼んでいる。外から alphaexapi に直接届く必要のある経路は無い。→ issue #222 にコメントで訂正を書いた。
+  - 推奨は案 A: backend-tg と /api/* の規則を消し、frontend-tg の登録は containerName を明示する。alphaexapi は ECS のコンテナのヘルスチェック（localhost:3001 の health）で見る。利用者から見た挙動は変わらない。cdk diff で置き換えにならないことを確かめる。
+  - 出す順序: alphaexapi #364 が先（backend は essential なので、ヘルスチェックが 404 だとタスクが入れ替わり続ける）。staging の exapi → staging の cdk → 本番の exapi → 本番の cdk（本番の cdk deploy はユーザーの承認の後）。戻し方は revert と cdk deploy。
+  - alphaexapi に、health のパスと起動の時間、HEALTHCHECK と healthcheck.js をどうするかを、方式案に書くよう伝えた。両方の方式案がそろったら、ユーザーに承認を頼む。
+- **staging を alphasys 1.0.22・alphaexapi 1.0.26 にした**: ECR に 1.0.22 が 08:48:30 に出た。coord が alphasysdeploy #45 を作って、新しい決まりでマージした（08:49）。StagingEcsDeployPipeline を追っている。
+- **staging に alphasys 1.0.22・alphaexapi 1.0.26 が出た**: StagingEcsDeployPipeline は 08:54:54 に Succeeded。タスク定義 `staging-alphasys-unified:130` が COMPLETED、1/1。backend は「Nest application successfully started」、frontend は「Ready」。
+- **本番リリースの Draft PR を作った**（マージはユーザー）: alphaexapi #366（1.0.25 → 1.0.26）、alphasys #424（1.0.20 → 1.0.22）。どちらも staging → main で、main とのマージはぶつからない。中身はビルドの直し（トークン）と記録だけ。DB の変更は無い。マージの順はどちらが先でもよい。マージの後、coord が本番を読むだけで確かめる。
+- **ユーザーが alphaexapi #366・alphasys #424 をマージした**。coord は本番を読むだけで追っている（ecr-build → alphasysdeploy main の version.json → MainEcsDeployPipeline → タスク定義のイメージとログ）。
+- **ユーザーが claude-config #20 をマージした**。この PC（win2）の `~/.claude/CLAUDE.md` は、すでに同じ中身になっている。
+  - ほかの PC（win1・mac）は、ユーザーがその PC で `~/git/claude-config` を pull して `sync.ps1 push`（mac は `sync.sh push`）をすると入る。CLAUDE.md は起動時に読まれるので、入れた後、セッションを開き直すと新しい決まりが効く。それまで、win1 のセッション（alphasys・alphadb・alphasyscdk・alphacdk・docs）は、マージを控える。
+  - ほかの PC の設定は、別のセッションに頼んで書き換えさせない（設定は、その PC のユーザーが入れる）。
+- **ユーザーが win1 で `sync.ps1 push` をした**。win1 のセッションは、開き直すと新しいマージの決まりが効く。mac はまだ。
+- **ユーザーの問い**: 「案件の管理方法について何か妙案はないか。案件ごとに coord セッションを分けた方がよいか。」→ coord が案を出した（承認待ち）。
+  - 推奨: coord は 1 つのまま、**案件の単位を issue にする**。案件ごとに alphasystem に親の issue を立て、各リポジトリの issue をその下にぶら下げる。段取り・決定・PR のリンクは issue に書き、セッションの文脈に持たない（文脈の要約で抜けても、issue を読めば戻れる）。
+  - 板の列: 調査中 → **方式案の承認待ち（ユーザー）** → 実装中 → staging で確かめ → **本番の承認待ち（ユーザー）** → 完了。ユーザーが見るのは 2 つの列だけ。PENDING.md の代わりにする。
+  - 案件ごとに coord を分けるのは推さない。リポジトリのセッションは 1 つずつなので、取り合いがそこに移る。リリースのまとめ方・ブランチ・記録がぶつかる。ユーザーが見るセッションも増える。何日も続く大きな調査だけ、別セッション（alphasystem-wt の作業ツリー）に出す。
+  - リリースは決まった時刻にまとめる（例: 毎日 17:00 に、staging で確かめ終わったものを一度に本番に出す）。ユーザーへの頼みごとを 1 日数回にまとめる。
+- **本番に alphasys 1.0.22・alphaexapi 1.0.26 が出た（coord が本番を読むだけで確かめた）**: #366 は 08:59:10、#424 は 08:59:23 にマージ。alphasysdeploy main の version.json は 09:00:14 に 1.0.22・1.0.26。MainEcsDeployPipeline は 09:14:33 に Succeeded。`prod-alphasys-unified:36`（alphasys-frontend:1.0.22・alphasys-backend:1.0.26）が COMPLETED、2/2。直近 25 分の backend・frontend のログに ERROR は無い。**Dockerfile の CodeArtifact のトークンの件は、本番まで終わった**。アプリの動きは変わらないので、ユーザーの画面の確かめは要らない。
+- **ユーザー承認「その案で進めてください」**: coord は 1 つ、案件の単位は issue、板、決まった時刻のリリース。ユーザーは `gh auth refresh -s project` を済ませた（project の権限が入ったことを確かめた）。
+  - 板を作った: https://github.com/orgs/alphacmc/projects/2 （alpha システム 案件）。欄は 状態・種別・優先度。alphasystem に `案件`・優先度・種別のラベルを作った。
+  - 親の issue: alphasystem #266（alphaexapi が止まっても気づけない。子は alphasyscdk #222・alphaexapi #364）、#267（案件の管理方式そのもの）、#268（PENDING.md の見直し）。alphasyscdk #223・alphaexapi #365 も板に載せた（優先度:低）。
+  - CLAUDE.md に「案件の管理（2026-12-14 決定）」の節を足した。
+  - リリースの時刻は、案の 17:00 をユーザーに確かめる（#267）。
+
+## 2026-12-14 旧研修機の移行を案件の issue にした（design）
+
+- coord から、案件の管理を issue と板（https://github.com/orgs/alphacmc/projects/2）に移すと知らされた（12/14 ユーザー決定、CLAUDE.md の「案件の管理」）。design の持つ案件も issue にする。
+- 旧研修機の移行を、alphasystem の親の issue **#271**（ラベル `案件`）にして板に載せた。状態は「実装中」（本番には作り終え、12/14 9:00 から研修生が確かめる段階。合う列が無いため）、種別は「運用」、優先度は「高」。
+- 残りの 3 つ（12/14 の確かめ、研修生への Linux の接続先の案内を出すか、確かめの後の片付け）を #271 に書いた。片付けの日時が決まったら、alphacdk に子の issue を立てる。
+- docs/design/PENDING.md の行に #271 を書き足した。行は #268（PENDING を板に置き換える）に合わせて後で外す。
