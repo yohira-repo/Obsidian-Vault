@@ -285,6 +285,20 @@
       "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
       "providerUserMessageId": "8e3064fa-b6b9-4518-b313-3998181884cf",
       "providerAssistantMessageId": "51dd3b3d-eabe-41d8-a764-2177da6b6ccc"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1797208882065-mhwdtt2",
+      "userTurnOrdinal": 19,
+      "state": "accepted",
+      "localMessageId": "msg-1797208882037-3zj4l5z",
+      "timestamp": 1797208882037,
+      "rawDisplayText": "git pullでうまくいっていないようです。確認できますか？",
+      "canonicalText": "git pullでうまくいっていないようです。確認できますか？",
+      "images": [],
+      "contentDigest": "05db83c79542b09785feb6c71b37d35a6e3bd6b1be31e0aa3a40e1d62a235c25",
+      "providerUserMessageId": "79d2efd6-7a67-4ad0-ac30-b7e2db24cd0f",
+      "providerAssistantMessageId": "0853ef41-0799-41a5-8128-7921ab800e24"
     }
   ]
 }

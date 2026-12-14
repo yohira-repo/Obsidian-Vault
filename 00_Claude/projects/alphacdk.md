@@ -460,3 +460,83 @@
     - 追加のディスク（10 GiB・5 GiB）は付いているが、暗号化は無い。旧機と同じく、どちらも `/etc/fstab` に無く、マウントされていない。
     - 3 つのディスクとも、インスタンスと一緒に消える設定。
     - 鍵を取り込むタイマーは enabled。ec2-user の鍵は `studyaws`、`linux-admin`（キーペア）、`training-key-from-ssm`（新しい環境の鍵）の 3 つ。
+
+## 2026-12-11 nagamatsuh を Administrator のまま移せるかの確かめ
+
+- **依頼（alphasystem-coord-win1 から、2026-12-11）**: nagamatsuh の旧機は業務でも使っていて、ユーザーを切り替えるのは大変。アプリとファイルが残るなら `Administrator` のまま使いたい（ユーザーの相談）。案 A（reset して、本番の画面でユーザー名を `Administrator` にする）と案 B（reset せずに写す）を比べ、推す案を返す。
+  - alphaexapi 側（alphasystem が読んだ）: ユーザー名の入力チェックは `^[A-Za-z0-9._-]{1,20}$` で、`Administrator` は通る。ただし、作成完了のメールの宛先は `<ユーザー名>@alphacmc.co.jp` なので、案 A だと administrator@ に送られる。
+- **旧 client-nagamatsuh を SSM で読んだ（ユーザー承認、2026-12-11、読むだけ）**: i-054546fb491eae31a は起動中で、09:09 から `Administrator` の RDP セッションが使われていた。
+  - EC2Launch は v2.5.0。`agent-config.yml` は、preReady に `setAdminAccount`（password: random）、postReady に `startSsm` だけ。`.run-once` は 2026-05-20。
+  - RDP は 3389 で待ち受けている。ファイアウォールは有効で、組み込みの規則が TCP/UDP 3389 を通す。NLA は有効（2/1）。新しい環境（EIC・SG とも 3389）とそのまま合う。
+  - ユーザーは `Administrator` だけ。UserFlags 0x800201（「無期限」なし）、パスワードの最終設定は 2026-05-21。`C:\Users\Administrator\.ssh` は無い。
+  - コンピューター名は EC2AMAZ-N1ONVJD。C: は 137 GB で、空きは 19.9 GB。
+- **alphacdk が推す案: 案 B（reset せずに写す）**。alphasystem に返した。
+  - reset しないので、`setAdminAccount` も UserData も Skip され、`Administrator` のパスワード・プロファイル・アプリは今のまま残る。RDP の設定がすでに新しい環境と合っているので、EIC 経由で入れる見込み。
+  - 本人への案内: ユーザー名は `Administrator` だけを入れ、パスワードは今のものを使う。作成完了メールのパスワードは使えない。
+  - 作られないもの: Windows のユーザー `nagamatsuh`、SSH 鍵（Linux が無いので影響なし）、初回のパスワード変更。
+  - 本番の画面では、インスタンス名 `client-nagamatsuh`、ユーザー名 `nagamatsuh` で作る（メールが本人に届くようにするため）。
+  - 案 A を推さない理由: `Administrator` のパスワードがメールのものに変わり、変更が必須になる。メールも本人に届かない。
+  - 途中で示した案 C（`setAdminAccount` を止めてから reset する）は取り下げた。UserData が NLA を止め、`nagamatsuh` で 1 回入るまで戻らないため。
+  - 段取り: 案 B なら reset が要らず、停止 → AMI → 共有 → コピーだけになる。今夜 18:00 からのほかの 3 台と同じ時間帯に収まる。停止の前に、本人に作業を保存して終えてもらう。
+  - 方針の決定は、ユーザーの返事を待つ。
+- **方針の決定（alphasystem-coord-win1 から、2026-12-11）**: ユーザーが alphasystem のセッションで「案Bで進めます、AMIは確認が済むまで残してください」と決めた。
+  - nagamatsuh は案 B（reset せずに写す）で、今夜 18:00 からのほかの 3 台と同じ時間帯に移す。
+  - nagamatsuh の AMI とスナップショット（旧アカウントのものも、本番へのコピーも）は、本人の確認が済むまで消さない。12/12〜13 の片付けの対象から外す。
+  - 停止の前に、本人に作業を保存して RDP を終えてもらう。本人への連絡はユーザーが行う想定。
+  - 旧アカウントと本番での操作は、alphacdk のセッションで 1 つずつユーザーの承認を取る（伝えられた決定は、操作の承認にはしない）。
+  - 参考（alphasystem が alphaexapi を読んだ）: 画面の開始・停止は Name タグ（`client-<ユーザー>`）と研修 VPC で探す。削除は DeleteStack なので、案 B でも使える。20:00 の定時停止の対象にもなる。
+
+## 2026-12-11 katos のユーザー名の決定
+
+- **決定（alphasystem-coord-win1 から、2026-12-11）**: ユーザーが alphasystem のセッションで「katos のユーザー名は katos で OK。katosk は練習用に作成したユーザー」と決めた。
+  - 本番の画面では、インスタンス名 `client-katos`、ユーザー名 `katos` で作る（メールは katos@ に届く）。
+  - `katosk` は旧機にそのまま残る。消さず、何もしない。
+  - katos は、今までどおり今夜 18:00 からの手順（reset → 停止 → AMI → コピー）で移す。
+
+## 2026-12-11 旧アカウントの 6 台の移行（夜の作業）
+
+- **開始の承認（ユーザー「始めて」、2026-12-11 17:57）**: 19:00 を待たずに今から始める。ユーザーは深夜まで戻れないので、AMI の作成など時間のかかる作業を終えておく。手順は alphasystem に示した ①〜⑦ のとおり。
+  - ① 6 台の状態と RDP のセッションを読む。セッションが残っている台は飛ばす。
+  - ② katos・fukuiy・kodamay を reset する。nagamatsuh は reset しない。
+  - ③ 停止する。④ 全ディスクを「一緒に消す」にして AMI を作る。
+  - ⑤ 本番へ共有してコピーする。⑥ 確かめる。⑦ 本番の AMI ID を alphasystem-coord-win1 に知らせて記録する。
+  - 何も消さない。nagamatsuh の AMI は、本人の確認が済むまで残す。
+- **① の結果（17:57）**: 6 台とも、すでに停止していた（RDP のセッションは無い）。reset の要る Windows 3 台（katos・fukuiy・kodamay）は、起動して reset してから止める。
+- **AMI の作成を始めた（旧アカウント、17:59）**:
+  - client-nagamatsuh: `ami-0a807cd5464b60ed2`（reset なし。/dev/sda1 を「一緒に消す」）
+  - server-kodamay: `ami-038ed6736165c6ba3`（/dev/xvda と /dev/sda1 を「一緒に消す」）
+  - server-katos: `ami-0b48eb1348e2845f1`（同上）
+- **reset と停止（2026-12-11 17:58〜18:00）**: katos・fukuiy・kodamay を起動し、SSM で `EC2Launch.exe reset -c` を実行した。3 台とも exit 0、RDP のセッションは無く、state は空になった（status の終了コードは 5）。止めた後、AMI を作り始めた（/dev/sda1 を「一緒に消す」）。
+  - client-katos: `ami-0f401b7fc9f0113d9`（reset 前の `.run-once` は 2026-11-04）
+  - client-fukuiy: `ami-0665812e9387dc232`（同 2026-12-03）
+  - client-kodamay: `ami-0e83c9fdc41adaca1`（同 2026-04-05）
+- 6 つの AMI は、できた順に本番へ共有（AMI と全スナップショット）し、本番でコピーする（名前は `migrate-<インスタンス名>`）。バックグラウンドで流している。
+
+## 2026-12-12 旧アカウントの 6 台の AMI の本番へのコピー
+
+- **12/11 夜の処理の失敗（2026-12-12 10:14 に気づいた）**: 本番への共有とコピーは、server-kodamay の 1 台（12/11 18:06 に完了）しか行われていなかった。
+  - 原因: AMI の ID の一覧ファイルを PowerShell（`Tee-Object` と `Add-Content`）で書いたため、ファイルの先頭に BOM、行の終わりに CR が付いた。それを Git Bash の `read` で読み、CR 付きの ID を AWS に渡した。
+    - server-katos・katos・fukuiy・kodamay の 4 台は、`InvalidAMIID.Malformed` になった。
+    - nagamatsuh は、名前の先頭に BOM が付き、19:38 の `copy-image` が `InvalidAMIName.Malformed` で止まった。
+  - 待つ処理がエラーを失敗とみなさず、時間の上限も無かったため、一晩中くり返した。途中で出力を確かめなかったので、気づけなかった。処理はセッションが終わったときに止まった。
+  - 次からの対策: Bash で読むファイルは Bash で書く（またはBOM と CR を取り除く）。待つ処理には上限を付け、エラーは失敗として止める。バックグラウンドに回した処理は、最初の数分で出力を確かめる。
+- **残り 5 台の共有とコピー（2026-12-12 10:15〜10:16）**: BOM と CR を取り除いた一覧で、AMI と全スナップショットを本番に共有し、本番でコピーした。6 台とも本番の AMI が available になった。ディスクはすべて「一緒に消す」設定。
+
+| インスタンス名 | 旧アカウントの AMI | 本番の AMI | ディスク |
+| --- | --- | --- | --- |
+| client-katos | `ami-0f401b7fc9f0113d9` | `ami-0f14a35a3581cb5ea` | /dev/sda1 50 GiB（LT の 60 GiB になる見込み） |
+| client-fukuiy | `ami-0665812e9387dc232` | `ami-068fdad1210aad3fa` | /dev/sda1 128 GiB |
+| client-kodamay | `ami-0e83c9fdc41adaca1` | `ami-09e753917beeb8771` | /dev/sda1 128 GiB |
+| client-nagamatsuh | `ami-0a807cd5464b60ed2` | `ami-045355eaf93848486` | /dev/sda1 128 GiB（reset なし。確認まで消さない） |
+| server-kodamay | `ami-038ed6736165c6ba3` | `ami-0907ac6a603f26f82` | /dev/xvda 8 GiB、/dev/sda1 10 GiB |
+| server-katos | `ami-0b48eb1348e2845f1` | `ami-099d0b73ed5341823` | /dev/xvda 8 GiB、/dev/sda1 10 GiB |
+
+- 次は、ユーザーが本番の画面で 6 台を AMI を指定して作る。client-nagamatsuh はユーザー名 `nagamatsuh` で作り、本人は `Administrator` と今のパスワードで入る。
+- **本番で 6 台を作った（alphasystem-coord-win1 から、2026-12-12）**: ユーザーが本番の画面で 6 台を作った。alphasystem が本番を読み取りだけで確かめた。
+  - 6 台とも running で、状態チェックはすべて ok。AMI は上の表のとおり。katos のルートは 60 GiB。
+  - Windows 4 台は「Windows is Ready to use」で、EC2Launch のエラーは無い。
+- **確認の段取り（ユーザー決定、2026-12-12）**: 12/14 9:00 から、各自が RDP で確かめる。12/12〜12/13 は確かめない。
+  - katos・fukuiy・kodamay: 作られたユーザーで入れるか、初回のパスワード変更があるか。
+  - nagamatsuh: `Administrator` と今のパスワードで入れて、アプリとファイルが残っているか。
+  - server-katos・server-kodamay: 中身が旧機と同じか。
+  - 旧機 6 台と、nagamatsuh の AMI（本番 `ami-045355eaf93848486`、旧アカウント `ami-0a807cd5464b60ed2`）は、12/14 の確認が済むまで残す。問題があれば、alphasystem から連絡が来る。
