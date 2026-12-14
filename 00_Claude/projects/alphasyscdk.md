@@ -2346,3 +2346,113 @@
 - 対応: PR #224 の本文を `Refs alphacmc/alphasyscdk#222` の形に直した。
 - 板の #222 は「方式案の承認待ち（ユーザー）」にする必要がある。ただ、gh のトークンに `read:project`/`project` の権限が無いので動かせていない。ユーザーが `gh auth refresh -s project` を実行するか、coord が代わりに動かすのを待つ。
 - その後: coord が板の #222 を「方式案の承認待ち（ユーザー）」に動かした。win1 の gh に project の権限が入るまでは、板を動かす必要があるときは coord に頼む。
+- その後: coord から「ユーザーが win1 で `gh auth refresh -s project` を実行したので、#222・#223 の板の状態は alphasyscdk で動かす」と連絡が来た。ただ、このセッションの gh の権限は gist / read:org / repo / workflow のままで、板はまだ読めなかった。ユーザーに、このセッションの PC でもう一度実行するよう頼んだ。入るまでは、引き続き coord に頼む。
+- その後: ALPHA133 の gh に project の権限が入り、このセッションでも板を読めるようになった。#222・#223 の状態は、これからは alphasyscdk で動かす。確かめた時点では、#222 が「方式案の承認待ち（ユーザー）」、#223 が「調査中」。Windows では、`gh project item-list --format json` の日本語の欄名が文字化けする。そのため、欄の値は `gh api graphql` で読む。
+
+## 2026-12-14 本番の WAF を Block に切り替える件（＃227）の方式案を頼まれた
+
+- coord から、#227（優先度:中。PENDING.md から移したもの）の方式案を頼まれた。12/6 に決めた「Count で 1 週間（12/13 ごろまで）様子を見る」期間は過ぎている。
+- 方式案に入れること: 日次レポートとアクセスログを読むだけで見て、誤検知が無いかを確かめる。どのルールを Block にするか（SizeRestrictions_BODY を overrides に入れることも含む）。出す順は staging → 本番。戻し方。
+- 本番のログを読むにはユーザーの承認が要る。承認は coord を通して求める。staging は読むだけなので、先に WAF ログ（直近 30 日）を取って集計を始めた。
+- 方式案ができたら、#227 を「方式案の承認待ち（ユーザー）」にし、coord に知らせる。
+- 方式案を `docs/superpowers/specs/2026-12-14-waf-block-design.md` に書いた。
+  - staging の WAF ログ（11/24〜12/14、46,301 件）を集計した。誤検知は SizeRestrictions_BODY の 33 件（`/common/mf-csv`。国内の 1 つの出口 IP から、ログインした状態で送られたもの）だけで、ほかの検知はすべてスキャナーだった。
+  - 推奨: 4 つのルールを Block にし、SizeRestrictions_BODY だけを Count に残す。overrides は CommonRuleSet にだけ付けるように waf.ts を直す。
+  - 出す順は staging → 本番。本番の WAF ログを読むのは、ユーザーの承認（coord を通す）を得てから。
+  - 板の #227 を「方式案の承認待ち（ユーザー）」に動かし、coord に知らせた。本番の WAF ログを読む承認と、日次レポート（12/7〜12/14）の「問題あり」の有無の確認を、coord を通してユーザーに頼んでいる。
+
+## 2026-12-14 ＃222 の方式案に、alphaexapi ＃364 で決まったヘルスチェックの値を入れた
+
+- coord から、alphaexapi #364 の方式案（alphaexapi PR #367）で決まった値が届いた。
+  - パスは `/health`（`/api` は付けない）。command は node の fetch で、1.0.26 のイメージの中で動くことを alphaexapi が確かめ済み。
+  - startPeriod 60 秒、interval 30 秒、timeout 5 秒、retries 3。
+  - alphaexapi 1.0.27 で `/health` を足し、Dockerfile の HEALTHCHECK を消す。`/health` は DB を見ない。
+- `docs/superpowers/specs/2026-12-14-alb-backend-tg-design.md` を、この値に直した。
+- 出す順は案 A のとおり: staging の exapi → staging の cdk → 本番の exapi → 本番の cdk。同じ回にはしない。
+- やらないと決めたこと: #222 と #364 の承認は、coord がユーザーにまとめて頼む。それまでは、どちらも直さない。
+
+## 2026-12-14 coord から「＃222 の案 A をユーザーが承認した」と連絡（このセッションでの直接の確認待ち）
+
+- coord からの連絡の内容:
+  - ユーザーが #266 の 2 つの方式案（#222 と alphaexapi #364）を、まとめて承認した。
+  - 実装して staging 向けの PR にし、板の #222 を「実装中」にする。
+  - staging への cdk deploy は、alphaexapi 1.0.27（/health）が staging に出てからにする。出たら coord が知らせる。
+  - staging 向けの PR は、テストと cdk diff が通れば alphasyscdk がマージしてよい。その場合は、ECS サービスと ALB が置き換えにならないことを PR に書く。
+  - 本番の cdk deploy は、そのときにユーザーの承認を取る。
+- このセッションの扱い: ピアから伝えられた承認は、ユーザーの直接の了解の代わりにしない（CLAUDE.md と、12/10 と同じ扱い）。ユーザーに直接確認してから実装に入る。マージも、このセッションが読み込んでいる CLAUDE.md が古い決まりのままなので、ユーザーに任せる。
+- #227: 本番の WAF ログと日次レポートの Lambda のログは、ユーザーの承認を得て coord が読む。集計の結果が届くまで、「方式案の承認待ち」のままにする。
+
+## 2026-12-14 ＃227 の方式案に、本番の Count の結果を足した
+
+- coord が、ユーザーの承認を得て、本番の WAF ログ（12/6〜12/14、4,685 件）と日次レポートの Lambda のログを、読むだけで集計した。
+  - 社内の出口 IP から当たったのは、`/common/mf-csv` の SizeRestrictions_BODY の 3 件だけ（12/12）。
+  - `/api/auth`・`/money-forward` への検知は 0 件。レート制限は 0 回。それ以外は、ボットとスキャナーだった。
+- 結論は推奨のとおり（SizeRestrictions_BODY だけを Count に残し、ほかは Block にする）。方式案の 3 章を、本番の結果に書き換えた。
+- 承認は coord がユーザーに頼む。承認が下りるまで、#227 は直さない。
+
+## 2026-12-14 coord から ＃227・＃222 の承認の連絡と、coord が伝える承認の扱いの新しい決まり
+
+- coord からの連絡:
+  - #227 は、ユーザーが「承認する (推奨)」と言った（SizeRestrictions_BODY だけを Count に残し、ほかは Block。overrides は CommonRuleSet だけに付ける。staging で 1〜2 日様子を見てから本番）。
+  - #222 も「承認する (推奨)」。
+  - 記録は alphasystem の PR #296・#293（staging、マージ済み）。
+  - 本番のマージと deploy:waf:prod は、そのときにユーザーの承認が要る。
+- 確かめたこと: alphasystem の origin/staging の docs/conversations/2026-12-14.md に、両方の承認が書かれている（「WAF を Block にする方式案の承認と、coord が伝える承認の扱い」の節、「#266・WAF のログ・Redmine の承認」の節）。
+- 新しい決まり（12/14 にユーザーが決定）: coord が、記録のリンクとユーザーの言葉を付けて伝えた承認は、各セッションがユーザーの承認として扱ってよい。対象は、方式案の承認、修正の着手、staging へのマージ。本番の操作は、今までどおりそのセッションでユーザーに直接確かめる。グローバルの CLAUDE.md には claude-config #21 で入る。
+- このセッションの扱い: 今の CLAUDE.md にはまだ #21 が入っていない。coord も「それまでは直接確かめるやり方でかまわない」としているので、#222・#227 の着手は、ユーザーに直接確かめてから行う。
+
+## 2026-12-14 ＃222 の案 A を実装し、staging に deploy を始めた
+
+- coord から「alphaexapi 1.0.27（/health）が staging で動き始めた（11:45:30 に入れ替えが COMPLETED）。#222 を staging に cdk deploy してほしい」と連絡があった。
+- 承認: 新しい CLAUDE.md（coord が伝えた承認の扱い）のとおり、alphasystem の origin/staging の記録「#266・WAF のログ・Redmine の承認」の 1. に、#266 の 2 つの方式案の承認が書かれていることを確かめてから着手した。本番の cdk deploy は、そのときにユーザーに直接確かめる。
+- 実装: Draft PR #228（feature/alb-remove-backend-tg、base は staging）。板の #222 を「実装中」にした。
+  - backend-tg と `/api/*` の規則を消した。frontend-tg への登録は、コンテナ名とポートを明示した。
+  - alphaexapi のコンテナに、ECS のヘルスチェック（/health、60/30/5/3）を入れた。test/alb.test.ts を足した。
+  - build はエラー 0、jest 63 件が通った。ローカルの node_modules に googleapis などが無かったので、npm ci で入れ直した。
+- cdk diff（StagingStack）の結果:
+  - ECS サービスは置き換えではなく変更。ALB の本体・リスナー・frontend-tg は差分なし。
+  - 消えるのは ListenerRule と BackendTargetGroup。
+  - タスク定義は新しいリビジョンになる。イメージは 1.0.22 と 1.0.27 で、staging で今動いている版と同じ。
+- `npx cdk deploy StagingStack --profile staging`（--all ではない）を流し始めた。
+- 終わったら確かめて、coord に返すこと: deploy の時刻、ECS の入れ替えが COMPLETED、alphaexapi の healthStatus が HEALTHY、ログインと /api/get-role が今までどおり動くこと。確かめ終わったら、板の #222 を「staging で確かめ」に動かす。
+- staging への deploy の結果:
+  - 11:51:53 に開始し、11:56:21 に UPDATE_COMPLETE。ECS の入れ替えは 11:57:17 に COMPLETED（unified:132、1/1）。
+  - alphaexapi の healthStatus は HEALTHY。frontend-tg は healthy で、TG は frontend-tg だけ。443 の規則は default だけ。
+  - ALB を通して確かめた: /api/health 200、/api/auth/providers・session 200、/login 200、POST /api/get-role は 401（alphasys に届いている）。
+  - backend・frontend とも、その後の ERROR は 0 件。
+- PR #228 は、新しい決まりのとおり Claude が Draft を解除して staging にマージした（11:58）。板の #222 は「staging で確かめ」にした。coord に結果を返した。
+- 次の段取り: 本番の exapi 1.0.27 → 本番の cdk（ProductionStack）。本番の cdk deploy は、このセッションでユーザーに直接確かめる。ブラウザでの Google ログインは試していない。
+- その後: 記録の PR #226 も、記録だけの PR として Claude がマージした。マージ済みのローカルブランチ（feature/record-2026-12-14・feature/alb-remove-backend-tg）は消した。
+- 次の段取り: #227（WAF を Block に）は、承認を記録で確かめ済み（alphasystem の記録「WAF を Block にする方式案の承認と、coord が伝える承認の扱い」）。staging から着手する。本番（main のマージと deploy:waf:prod）は、そのときにユーザーに直接確かめる。
+
+## 2026-12-14 本番の alphaexapi 1.0.27 が出た。＃222 の本番の cdk は 18:00 の回以降
+
+- coord から: 本番の alphaexapi 1.0.27 は 12:44:07 に ECS の入れ替えが COMPLETED（prod-alphasys-unified:37、2/2、frontend 1.0.22・backend 1.0.27）。Nest は 2 タスクとも起動していて、ERROR は 0 件。本番の /health も使える。alphaexapi #364 は完了にして閉じた。
+- 段取り（確定）: 同じ回にはしない決まりなので、#222 の本番の cdk deploy は、次のリリースの回（12/14 18:00）以降に行う。
+  - その前に、このセッションでユーザーに直接確かめる（coord が伝える承認は、本番には使えない）。確かめることは、main 向けの PR のマージ、本番の diff:prod（読み取り）、deploy:prod。
+  - 本番の承認を待つあいだ、板の #222 は coord が「本番の承認待ち（ユーザー）」に動かす。
+
+## 2026-12-14 ＃222 を本番に出すことを、ユーザーが直接承認した（18:00 以降）
+
+- ユーザーの言葉（このセッションで直接）: 「18:00以降、その段取りで本番に出してください」（15:13 ごろ）
+- 承認した段取り:
+  1. staging → main の PR を Claude が作る。マージはユーザーが行う（このリポジトリには GitHub Actions が無く、main のマージだけでは deploy されない）。
+  2. 18:00 以降に `npm run diff:prod`（本番の読み取り）。ECS サービスと ALB が置き換えでないこと、消えるのが backend-tg と `/api/*` の規則だけであること、イメージが 1.0.22 と 1.0.27 であることを確かめ、中身をユーザーに見せる。
+  3. 想定どおりなら `npm run deploy:prod`（ProductionStack だけ）。想定と違う差分が出たら、deploy せずにユーザーに確かめる。
+  4. staging と同じ確かめ（ECS の入れ替え、alphaexapi の HEALTHY、frontend-tg、/api/health・/api/auth・/login・/api/get-role）をして、coord に返す。
+- その後: staging → main の PR は #230 として作った（マージはユーザー）。coord にも、承認と段取りを伝えた。18:00 以降、#230 がマージされたらユーザーから声をかけてもらい、手順 2 から始める（このセッションは自分で 18:00 に起きられないため）。
+
+## 2026-12-14 ＃227 staging の WAF を Block にした
+
+- ユーザーの言葉（このセッションで直接）: 「alphasyscdk #227 CountからBlockにしてください。」。方式案（docs/superpowers/specs/2026-12-14-waf-block-design.md）は承認済みなので、その段取りどおり staging から着手した。
+- 実装: Draft PR #232（feature/waf-block-staging、base は staging）。板の #227 を「実装中」にした。
+  - waf.ts: Count に残す個別ルールを `{ ruleGroup, ruleName }` で指定し、そのグループにだけ付ける（今までは 3 グループすべてに付いていた）。
+  - bin/app.ts: StagingWafStack を `mode: "block"` にし、CommonRuleSet の SizeRestrictions_BODY だけ Count に残した。ProductionWafStack は Count のまま。
+  - build はエラー 0、jest 64 件が通った。日次レポートは MODE で「Block 運用中」と出るので、変えていない。
+- diff:waf:staging: 3 グループが Count → None、RateLimitPerIp が Count → Block、CommonRuleSet にだけ SizeRestrictions_BODY の Count、日次レポートの MODE が block。ほかの差分は無し。
+- deploy:waf:staging: 16:39:28 開始、16:39:43 UPDATE_COMPLETE。
+- ALB を通して確かめた: /api/health・/api/auth/providers・/api/auth/session・/login は 200、POST /api/get-role は 401（今までどおり）。クエリの XSS と、ヘッダーの log4j（${jndi:...}）は 403。/common/mf-csv への 20KB の POST は 403 にならない（307、未ログインのため）。
+- WAF のログでも確かめた: XSS は CommonRuleSet の CrossSiteScripting_QUERYARGUMENTS で BLOCK、log4j は KnownBadInputs の Log4JRCE_HEADER で BLOCK、mf-csv の POST は ALLOW で SizeRestrictions_BODY は Count だけ。
+- PR #232 は、方式案が承認済みでテスト・build が通った staging 向けの PR なので、Claude が Draft を解除して staging にマージした。板の #227 は「staging で確かめ」にした。
+- 段取り（確定）: staging で 1〜2 日見る（日次レポートと、社内の CSV 取り込み・ログインに困りごとが無いか）。そのあと本番（ProductionWafStack を Block にする PR → main のマージ → deploy:waf:prod）。本番は、そのときにこのセッションでユーザーに直接確かめる。
+- その後: #232 が staging に入ったので、main 向けのリリース PR #230（#222 用）にもこの変更が入った。本番の WAF の設定（ProductionWafStack）は Count のままで、#222 の deploy:prod（ProductionStack）は WAF に触れない。#230 の説明に書き足し、coord にも伝えた。本番の WAF を Block にする時期（12/16 ごろ）は、ユーザーに確かめているところ。

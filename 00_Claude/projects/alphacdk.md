@@ -563,3 +563,47 @@
 - **方針の決定（ユーザー、2026-12-13）: alphacdk は接続先の直しをしない。** known_hosts の古い記録を消して、新しい IP に接続し直せば済むことで、研修生が自分で行う。
   - 前もっての起動・SSM での読み取り・SSM での直し（上の方式案 ①〜③）は、どれも行わない。
   - alphasystem-design-win2 に、この決定を伝える。
+
+## 2026-12-14 旧研修機の移行の確かめの結果と client-fujitat の追加（alphasystem＃271）
+
+- **12/14 の確かめの結果（alphasystem-design-win2 から、ユーザーの報告、2026-12-14）**: 全員の移行が確かめられた。
+  - nagamatsuh は `Administrator` と今のパスワードで入れた。新しいユーザー `nagamatsuh` では入れなかったが、案 B（reset しない）では作られないので想定どおり。調べるのは後回しでよい（ユーザー決定）。
+  - 旧機・AMI の片付けは、日時が決まったら design から改めて頼まれる。それまでは消さない。
+- **新しい依頼（ユーザー、2026-12-14）: client-fujitat が移す対象から漏れていたので、今から移す。**
+  - 進め方は katos・fukuiy・kodamay と同じ案 A を想定: 旧機の状態と RDP のセッションを読む → `EC2Launch.exe reset -c` → 停止 → 全ディスクを「一緒に消す」にして AMI → 本番へ共有・コピー（名前 `migrate-client-fujitat`）→ ユーザーが本番の画面で作る。ユーザー名 `fujitat`、インスタンス名 `client-fujitat`。
+  - 先に旧アカウントで確かめること: Windows のユーザー（`fujitat` がいるか、`Administrator` だけか、「無期限」の印）、ルートの大きさ、暗号化、ほかに漏れている機械（server-fujitat など）が無いか。違いがあれば方式をユーザーに示して決めてもらう。
+  - 旧アカウント・本番の操作は、alphacdk のセッションで 1 つずつユーザーの承認を取る（design の伝言は承認ではない）。結果と本番の AMI ID は design に返す。
+- **旧アカウントを読んだ（ユーザー承認「はい、読んでください」、2026-12-14、読むだけ）**: 旧アカウントは profile `alphacmc`（525459588860）。
+  - client-fujitat: `i-0c5d001baacb9a1ce`、m8i.xlarge、停止中。2026-09-11 07:04（UTC）に作られ、07:10 に止められてから一度も起動していない（動いたのは約 6 分）。
+    - ルートは /dev/sda1 128 GiB・gp3、暗号化なし（KMS の共有は要らない）。「一緒に消す」設定。ほかのディスクは無い。
+    - AMI は `ami-03ab3fcf362cbbdda`、キーペアは `alphauser_com_01`。どちらも client-nagamatsuh と同じ（nagamatsuh は研修生のユーザーが無く `Administrator` だけだった）。
+    - SSM には登録が無い（長く止まっているため）。中（Windows のユーザー・「無期限」の印・EC2Launch の版）を読むには起動が要る。
+  - server-fujitat は無い。
+  - 移す対象に入っていない研修機がほかにある: client-ishidoyar・server-ishidoyar（2026-11-04 から停止）、client-kidot（2026-09-01 から停止）。対象から外したのが意図どおりかは、ユーザーに確かめる。
+  - 旧機の katos・fukuiy・kodamay・nagamatsuh・server-katos・server-kodamay は、2026-12-14 08:40〜08:47（JST）ごろに起動され、09:51〜11:34（JST）に止められていた（旧アカウントの自動起動とみられる）。
+- **client-fujitat の方式案（ユーザーに提示、決定待ち、2026-12-14）**:
+  - a（alphacdk が推す）: 旧機は移さない。中で作業していない見込みなので、ユーザーが本番の画面で AMI を指定せず、ユーザー名 `fujitat` で新しく作る。ユーザーと初回のパスワード変更は案内どおりに作られる。
+  - b: 依頼どおり、旧機を起動して中を読み、reset → AMI → 本番へコピーする。本人が中に何か残している場合はこちら。
+  - あわせて、ishidoyar・kidot を対象から外したのが意図どおりかをユーザーに確かめている。
+- **対象の追加（ユーザー、2026-12-14）: client-kidot も移す対象にする。ishidoyar（client・server とも）は移さない。**
+- **client-kidot を読んだ（旧アカウント、読むだけ、2026-12-14）**: `i-084f03e421d3560d3`、m8i.xlarge、停止中。
+  - ルートのディスクは 2026-07-30 に作られた（その頃に作られた機械）。最後の起動は 2026-09-01 11:18（UTC）で、12:00 に止められてから一度も起動していない。7/30〜9/1 には使われていたとみられる。
+  - ルートは /dev/sda1 128 GiB・gp3、暗号化なし、「一緒に消す」設定。ほかのディスクは無い。server-kidot は無い。
+  - キーペアは `alphauser_com_01`（nagamatsuh・fujitat と同じ）。AMI `ami-0a47587a250385b2a` は、もう読めない（登録が解除されたとみられる）。
+  - 中（Windows のユーザー・「無期限」の印・EC2Launch の版）を読むには起動が要る。
+- **方針の決定（ユーザー「両方とも移行でお願いします」、2026-12-14）**: client-fujitat も client-kidot も、旧機を写して移す（fujitat は案 b）。まず 2 台を旧アカウントで起動し、SSM で中を読む。reset するかどうか（nagamatsuh と同じ案 B にするか）は、読んだ結果を示してから決める。
+- **2 台を起動して SSM で読んだ（旧アカウント、2026-12-14 15:51〜15:55、読むだけ。読み終えて止めた）**:
+  - **訂正: client-fujitat は「9/11 に作られ、約 6 分しか動いていない」のではない。** 9/11 07:04（UTC）は最後に起動した日時（LaunchTime）で、作成日ではなかった。ルートのディスクは 2026-05-21 に作られ、`Administrator` のプロファイルは 7/31 まで書き込まれている。上の方式案 a の前提（中で作業していない）は誤りだった（決定は「写す」なので影響なし）。
+  - 2 台とも、nagamatsuh と同じく **研修生のユーザーが無く、`Administrator` だけ**。UserFlags 0x800201（「無期限」の印なし）。RDP のセッションは無い。`agent-config.yml` は preReady に `setAdminAccount`（password: random）がある（reset すると `Administrator` のパスワードはランダムに変わる）。RDP は 3389、NLA は有効（2/1）。
+  - client-fujitat: EC2Launch 2.5.0、`.run-once` は 2026-05-21。`Administrator` のパスワードの最終設定は 2026-07-01、最後のログオンは 2026-09-11 16:05。C: は 127.5 GB で空きは 40.7 GB。コンピューター名 EC2AMAZ-KRTT9RE。
+  - client-kidot: EC2Launch 2.5.1、`.run-once` は 2026-07-30。`Administrator` のパスワードの最終設定は 2026-08-27、最後のログオンは 2026-09-01 20:20。C: は 127.5 GB で空きは 76.7 GB。コンピューター名 EC2AMAZ-VGT91IP。
+- **fujitat・kidot の移し方の案（ユーザーに提示、決定待ち、2026-12-14）**:
+  - A: reset して写す（katos たちと同じ）。`Administrator` のパスワードは変わり、新しいユーザー `fujitat`・`kidot` が作られる。データは `Administrator` のプロファイルに残り、新しいユーザーからは別のフォルダーになる。
+  - B（alphacdk が推す）: reset せずに写す（nagamatsuh と同じ）。`Administrator` と今のパスワードで入り、アプリとファイルはそのまま。本人が今のパスワードを覚えている必要がある。
+  - どちらでも、本番の画面ではインスタンス名 `client-fujitat`・`client-kidot`、ユーザー名 `fujitat`・`kidot` で作る（メールが本人に届くようにするため）。
+  - B なら次の段取り: 旧アカウントで 2 台の AMI を作る（ディスクは「一緒に消す」）→ 本番へ共有してコピー（`migrate-client-fujitat`・`migrate-client-kidot`）。
+- **方針の決定（ユーザー「B でお願いします」、2026-12-14）**: fujitat・kidot は案 B（reset せずに写す）。本人は `Administrator` と今のパスワードで入る。旧アカウントで 2 台の AMI を作り、本番へ共有してコピーする（`migrate-client-fujitat`・`migrate-client-kidot`）。
+- **AMI の作成を始めた（旧アカウント、2026-12-14 15:59）**: 2 台とも停止を確かめてから作った。reset なし。/dev/sda1 を「一緒に消す」。
+  - client-fujitat: `ami-051465f95d0a21344`（`snap-0ef7db8866751574c`）
+  - client-kidot: `ami-0149a814a0eff20ce`（`snap-0b6011e50a2aca8d2`）
+  - 16:20 の時点でスナップショットは 21%・42%。available になったら、AMI とスナップショットを本番（938812705475）に共有し、本番でコピーする（`migrate-client-fujitat`・`migrate-client-kidot`）。

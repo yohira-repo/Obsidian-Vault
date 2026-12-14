@@ -4268,3 +4268,57 @@ alphasystem-coord-win1 から事前に知らされた段取り。このセッシ
   - 逆に、alphaexapi が止まっても ALB は気づけない。
 - 本番は、ユーザーの承認が無いので見ていない。
 - 直すかどうか、誰が直すか（alphasyscdk の ecs.ts も関わる）は、coord からユーザーに伝え、判断を待つ。それまで #363（Dockerfile のトークン）は、そのまま進める。
+
+## 2026-12-14 マージの決まりが変わった（ユーザーに直接確かめた）
+
+- coord-62 から伝言があった。~/.claude/CLAUDE.md にも例外が書かれていた（書いたのは coord）。
+- このセッションでユーザーに直接確かめ、「私が決めた。マージしてよい」の答えを得た。
+- 中身: alpha の 7 リポジトリでは、次の PR を Claude が Draft を解除してマージする。マージの前に base が staging で OPEN であることを確かめ、マージしたらリンクを報告する。
+  - 記録だけの PR（md だけ）
+  - 方式案が承認済みで、テストとビルドが通った staging 向けの PR
+  - alphasysdeploy の staging の PR
+- ユーザーがするのは、方式案の承認、main 向けのマージ、本番の AWS の承認だけ。
+- #362 と #363 は、確かめた時点でユーザーがもうマージしていた。
+
+## 2026-12-14 案件の管理は GitHub の issue と板で（coord から）
+
+- 状態は https://github.com/orgs/alphacmc/projects/2 の板に書く。動かすのは、その作業をしたセッション。本番の承認待ちと完了は coord が動かす。
+- PR の本文には `Refs alphacmc/<repo>#<番号>` を書く。段取り・決定・PR のリンクは issue にも書く。
+- alphaexapi の持ちは 2 つ。
+  - #364（優先度:高、親は alphasystem #266）: /api/health と healthcheck.js
+  - #365（優先度:低）: 繰り返しの回の target_time。今は手を付けない
+
+## 2026-12-14 ＃364 の方式案を書いた（承認待ち）
+
+- 方式案: [docs/design/2026-12-14-alphaexapiのヘルスチェック-方式案.md](../design/2026-12-14-alphaexapiのヘルスチェック-方式案.md)
+- 中身:
+  - パスは `/health` を推奨する。中身は DB を見ない liveness だけにする。
+  - `/health` は Incoming Request のログを出さない。
+  - Dockerfile の HEALTHCHECK を消す。healthcheck.js は作らない。
+  - 版は 1.0.27。
+- 起動時間は、手元で約 2 秒。CPU 512 を 2 つのコンテナで分け合うので、startPeriod は 60 秒を推奨する。
+- 順序は alphasyscdk #224 の案 A とそろえる: staging の exapi → staging の cdk → 本番の exapi → 本番の cdk（同じ回にしない）。
+
+## 2026-12-14 ＃364 の方式案をユーザーが承認し、1.0.27 を staging にマージした（＃368）
+
+- coord-62 から、ユーザーが承認したと伝言があった。#266 の 2 つの方式案をまとめて承認したという。
+- このセッションでもユーザーに直接確かめ、「方式案のとおり作る」の答えを得た。
+- 直した中身（#368、1.0.27）:
+  - `GET /health` を足した（`{"status":"ok"}`、DB は見ない）。
+  - AppService の効いていない `@Get('api/health')` を消した。
+  - `/health` では Incoming Request のログを出さない。
+  - Dockerfile の HEALTHCHECK を消した。
+  - README の docker run のポートを 3001 に直した。
+- 確かめたこと:
+  - typecheck と eslint は通った。jest は 123 スイート、1,235 件すべて通った。
+  - 手元の Docker で、build が通り、イメージの Healthcheck は null だった。
+  - `/health` は 200、`/api/health` は 404 を返した。
+  - node fetch の形は exit 0 だった。
+  - `/health` の要求は、ログに 0 行だった。
+- 新しい決まりにしたがい、base が staging で OPEN であることを確かめてから、私がマージした（7b0248b）。
+- 板の #364 は「実装中」から「staging で確かめ」に動かした。
+- この後の段取り:
+  1. ECR（alphasys-backend）に 1.0.27 ができたら、coord に知らせる。
+  2. coord が alphasysdeploy の staging を上げ、ログで確かめる。
+  3. alphasyscdk（案 A）の staging を出す。
+  4. 本番は、alphaexapi → alphasyscdk の順に出す（同じ回にはしない）。

@@ -1827,7 +1827,7 @@ AddContractInfo.tsx
 
 **配線は途中まである。** `customerNo` は確認画面・アクションまで持ち回られているが、
 `Contract` に保存先が無いため表示にしか使われていない。
-=======
+
 ### 移行データからも発注先が落ちている（alphasystem 側で確認）
 
 スキーマだけでなく**移行済みデータにも発注先が無い**。移行SQLが次の2つを行って
@@ -1892,6 +1892,8 @@ CASE WHEN ac.order_contract IS NULL THEN ac.project_id
 - **alphasys** … 画面の修正（契約の追加・編集での取引先指定、請求一覧の表示）
 
 ### 仕様案（論点3点は未決）
+
+> 2026-12-13 注記: この仕様案は、同じ日のうちに確定した。確定した内容は、この節の上にある「仕様確定（2026-10-08）」を見ること。この見出しから下は、確定する前の検討の経緯として残している。
 
 **`Contract` に取引先番号を追加し、必須とする。**
 
@@ -9796,6 +9798,21 @@ docs-a5 から、ドキュメント統合の回答待ちのうち 2 件を調整
   - 親の issue: alphasystem #266（alphaexapi が止まっても気づけない。子は alphasyscdk #222・alphaexapi #364）、#267（案件の管理方式そのもの）、#268（PENDING.md の見直し）。alphasyscdk #223・alphaexapi #365 も板に載せた（優先度:低）。
   - CLAUDE.md に「案件の管理（2026-12-14 決定）」の節を足した。
   - リリースの時刻は、案の 17:00 をユーザーに確かめる（#267）。
+- **案件の管理を、ほかの全部のセッションに知らせた**（alphasys・alphaexapi・alphadb・alphasyscdk・alphacdk・docs・design）。状態はその作業をしたセッションが動かす。メッセージ・PR・コミットに issue の番号を書く。alphasyscdk には #222 を「方式案の承認待ち」にしてもらう（承認は #364 の方式案とそろってから頼む）。design には、持っている案件（旧研修機の移行など）を issue にして板に載せてもらう。
+- **docs に頼んだ**: パネル（tools/claude-mods/alpha-projects）に、板の「ユーザー」の 2 列を出す方式案。alphasystem に issue を作って #267 の子にする。それまでは、ユーザーは PENDING.md と板の両方を見る。
+- **ユーザーに聞いていること**: リリースの時刻（案は毎日 17:00）、Redmine の URL・写す先のプロジェクト・API キーの置き場所。次に coord は #268（PENDING.md の見直し）に取りかかる。
+- **win1 の gh に project の権限が無い**（alphasyscdk の知らせ）。板の alphasyscdk #222 は coord が「方式案の承認待ち（ユーザー）」に動かした。ユーザーに、win1 と mac でも `gh auth refresh -s project` をしてもらう（gh の権限は PC ごと）。それまで、win1 のセッションが板を動かしたいときは coord が代わりに動かす。
+- **ユーザーの問い「全部のプロジェクトのターミナルで gh auth refresh -s project をたたくのか」**: いいえ、PC ごとに 1 回。権限は PC に保存されたトークンに付き、同じ PC のセッションは共有する。win2 は済み、win1・mac はユーザーが 1 回打つ。
+- **ユーザーの決定（3 つ）**:
+  1. パネルの板の 2 列（alphasystem #274、docs の方式案 PR #275）は、**coord には全部、ほかのセッションには自分の分**を出す。
+  2. 2 列に新しく入った案件は、**トーストで知らせる**。
+  3. **リリースの時刻は、しばらく毎日 12:00 と 18:00。安定したら 18:00 だけにする**。staging で確かめ終わったものを、その時刻にまとめて本番の PR にする。
+  - #274 は coord が板に載せて「実装中」にした。docs に、承認されたので実装して staging に出すよう伝えた。#267 にもコメントで書いた。
+- **ユーザーが win1 で `gh auth refresh -s project` をした**。win1 のセッションも板を動かせるようになったので、状態は各セッションが動かす（docs・alphasyscdk に伝えた）。残るのは mac だけ（使うときに 1 回）。
+- **alphasyscdk の知らせ: win1 の gh には、まだ project の権限が無い**（gh auth status のスコープは gist・read:org・repo・workflow だけ）。refresh が途中で終わったか（ブラウザーでの認可まで済んでいない）、別の PC・別のシェル（WSL など）で打った可能性がある。ユーザーに、win1 のターミナルで `gh auth status` を見て、`project` が無ければもう一度 refresh してブラウザーの認可まで済ませるよう頼む。それまで win1 の分の板は coord が動かす。
+- **win1（ALPHA133）の gh に project の権限が入った**（docs が hostname と gh auth status で確かめた。板の 9 件を読めた）。ユーザーが貼った gh auth status にも project があった。alphasyscdk には、もう一度見て、#222・#223 は自分で動かすよう伝えた。
+  - 注意（docs から）: Windows で `gh project item-list --format json` を読むと、日本語の欄名のキーが文字化けする（値は正しい）。欄は field-list の ID か `gh api graphql` で読む。
+  - #274 の実装は、docs がユーザーに直接確かめている（セッション間のメッセージを承認として扱わないため）。
 
 ## 2026-12-14 旧研修機の移行を案件の issue にした（design）
 
@@ -9803,3 +9820,148 @@ docs-a5 から、ドキュメント統合の回答待ちのうち 2 件を調整
 - 旧研修機の移行を、alphasystem の親の issue **#271**（ラベル `案件`）にして板に載せた。状態は「実装中」（本番には作り終え、12/14 9:00 から研修生が確かめる段階。合う列が無いため）、種別は「運用」、優先度は「高」。
 - 残りの 3 つ（12/14 の確かめ、研修生への Linux の接続先の案内を出すか、確かめの後の片付け）を #271 に書いた。片付けの日時が決まったら、alphacdk に子の issue を立てる。
 - docs/design/PENDING.md の行に #271 を書き足した。行は #268（PENDING を板に置き換える）に合わせて後で外す。
+
+- **ユーザーが docs の PR #275・#292・#295・#299 をマージした**（staging）。coord が alphasystem の staging → main の Draft PR #301 を作った（パネルの板の 2 列、tools/redmine-sync、12/14 の記録。main とはぶつからない）。main 向けなのでマージはユーザー。マージの後、各 PC で `~/git/alphasystem` を `git pull` して VS Code を開き直す（win2 は coord が pull する）。
+
+## 2026-12-14 PENDING.md の「予定・後回し」を見直して issue にした（alphasystem ＃268）
+
+- 17 行を、マージ済みの PR で 1 行ずつ確かめた。
+- **済んでいたので消した（9 行）**:
+  - buildspec の push の失敗でビルドを失敗させる（alphasys #411・alphaexapi #357、本番 1.0.19・1.0.25）
+  - 定時停止の終了チェック間隔（本番 1.0.19・1.0.25。target_time の件は alphaexapi #365）
+  - CloudFormation の読み取りの拒否（alphasyscdk #206・#207 は main に入り、12/10 の deploy:prod で本番に出た）
+  - 1.0.8・1.0.11 の次の 1 回（1.0.12 は 12/9 に本番）
+  - 他の社員のデータを操作できる 2 つの穴（alphasys #391・#392 は 1.0.11 で 12/6 に本番、alphaexapi member/aws-instance は 1.0.12）
+  - ECS のタスクロールの権限を絞る（alphasyscdk #204、12/6 マージ）
+  - 研修用インスタンスの自動停止（alphaexapi 1.0.13 は 1.0.16 で本番、延長申請の承認は alphasys #393・1.0.11）
+  - alphasyscdk #203 のマージ待ち（12/6 にマージ済み）
+  - 社内から本番の研修インスタンスへの RDP（旧研修機の移行として design が持つ。docs/design/PENDING.md）
+- **issue にして板に載せた（8 行）**:
+  - alphasyscdk #227（優先度:中）本番の WAF を Count から Block に。**Count の 1 週間（〜12/13 ごろ）は過ぎている**ので、次に進める案件。
+  - alphasys #426（低）申し送り 5・7〜10・13・15〜18 をコードで確かめる
+  - alphasys #427（低）外からの Next-Action 付きの要求のエラー
+  - alphadb #208（低）alp_bill_detail の外部キー
+  - alphasystem #280（低）buildspec の CodeArtifact の行を本番で流さない
+  - alphasystem #281（低）PAT の更新（2027-11-05 ごろ）
+  - alphasystem #282（低）ログの個人情報が自動で消えるのを確かめる（2027-01-04・05 ごろ）
+  - alphasystem #283（低、保留）セッション分離と Duet の試行
+- PENDING.md の「予定・後回し」は、板への案内だけにした。
+- #268 は閉じて、板で「完了」にした（staging 向けの PR では Closes で閉じないため、手で閉じた）。
+- **alphasyscdk に #227（本番の WAF を Block に）の方式案を頼んだ**: 日次レポートとアクセスログで誤検知を確かめる（本番を読むのはユーザーの承認を coord 経由で）、Block にするルール、staging → 本番の順、戻し方。方式案ができたら「方式案の承認待ち」にする。
+- **Redmine の情報は 12/11 にもう記録されていた**（docs/conversations/2026-12-11.md「Claude から Redmine のチケットを読めるようにした」）: URL は https://redmine.alphacmc.com/、対象プロジェクトは社内システム_2027（officesystem_2027）、キーは win1 のユーザー環境変数 `REDMINE_URL`・`REDMINE_API_KEY`（win2・mac は未設定）。coord が記録を確かめずに 3 回聞いた。聞く前に記録を検索することをメモリに残した。
+- Redmine に写す仕組みの案をユーザーに出した（承認待ち、alphasystem #267）。
+  - 案の中身: 板に載せた案件のうち alphasystem の親の issue 1 つにつき、Redmine（社内システム_2027）のチケットを 1 つ作る。板の状態が変わったら、そのチケットに要約と GitHub のリンクを注記で足す。写すのは、キーがある win1 の docs のセッション（win2 にキーを置かない）。
+  - そのために要ること（ユーザーの作業）: Claude が使う Redmine のユーザー（12/11 の方針で管理者でない専用ユーザー）に、社内システム_2027 の「チケットの追加」「注記の追加」の権限を付ける。12/11 の設定は読むだけ。
+- **ユーザーが Redmine の権限を付けた**: Claude の Redmine のユーザーに、社内システム_2027 の「チケットの追加」「注記の追加」。→ docs（win1）に頼んだ: まず読むだけで、読めるプロジェクトが officesystem_2027 だけか・権限が付いたかを確かめる。次に写し方の方式案（親の issue 1 つにチケット 1 つ、状態が変わったら注記、対応の持ち方、写す時刻、状態・トラッカーの対応）を作り、alphasystem に #267 の子の issue を立てる。チケットを実際に作るのは、方式案をユーザーが承認した後。
+- **alphasyscdk の #227（WAF を Block に）の方式案が届いた**（alphasyscdk Draft PR #226 の `docs/superpowers/specs/2026-12-14-waf-block-design.md`、板は「方式案の承認待ち」）:
+  - staging の Count（11/24〜12/14、46,301 件）: 誤検知は SizeRestrictions_BODY の 33 件だけ（POST /common/mf-csv、国内の 1 つの出口 IP、ログイン済み）。ほかは海外のスキャナー。ログインや MF の戻りへの検知は 0 件。
+  - 推奨: 悪性 IP・KnownBadInputs・CommonRuleSet・レート制限を Block、SizeRestrictions_BODY だけ Count。waf.ts の overrides を CommonRuleSet にだけ付けるよう直す。staging を Block にして 1〜2 日 → 本番（main のマージと deploy:waf:prod はユーザーの承認）。戻し方は disassociate-web-acl・overrides・mode を count に。
+  - 本番で決める前に、本番の WAF ログ（12/6 以降）と日次レポートの Lambda のログ（12/7〜12/14）を、coord が読むだけで集計して alphasyscdk に渡す案をユーザーに聞いた（承認待ち）。
+- **alphaexapi の #364 の方式案が届いた**（alphaexapi `docs/design/2026-12-14-alphaexapiのヘルスチェック-方式案.md`、PR #367 は alphaexapi がマージ。板は「方式案の承認待ち」）: パスは `/health`（`/api` を付けない）。AppController に `GET /health`（`{status:'ok'}`、DB は見ない、ログを出さない）、効いていない AppService の @Get を消す、Dockerfile の HEALTHCHECK を消す（healthcheck.js は作らない）。1.0.27。ECS の healthCheck は node -e の fetch（1.0.26 のイメージで動くと確かめ済み）、startPeriod 60・interval 30・timeout 5・retries 3（手元の起動は約 2.2 秒、ECS は 10〜20 秒の見込み）。→ alphasyscdk に値を送った。
+- **#266（alphaexapi が止まっても気づけない）の 2 つの方式案がそろった**: alphasyscdk #222（案 A、#224）と alphaexapi #364。出す順は staging の exapi 1.0.27 → staging の cdk → 本番の exapi → 本番の cdk（同じ回にしない、本番の cdk deploy はユーザーの承認）。ユーザーに承認をまとめて頼む。
+- issue #364 の題名が、Git Bash の変換で「C:/Program Files/Git/api/health」になっていた（coord が作ったとき）。alphaexapi が直した。gh を Git Bash から使うときは `MSYS_NO_PATHCONV=1` を付ける。ほかに coord が作った issue には同じ崩れは無かった。
+
+## 2026-12-14 ＃266・WAF のログ・Redmine の承認と、本番の WAF のログの集計
+
+- **ユーザーの承認（4 つ）**:
+  1. #266 の 2 つの方式案（alphasyscdk #222 案 A・alphaexapi #364）を承認。順は staging の exapi 1.0.27 → staging の cdk → 本番の exapi → 本番の cdk（本番のマージと cdk deploy はそのときに承認）。→ alphaexapi に 1.0.27 の実装を頼んだ。alphasyscdk には実装を頼んだが、alphasyscdk は「セッション間のメッセージの承認では始めない」として、ユーザーに直接確かめている（CLAUDE.md が古い決まりのまま、マージもユーザーに任せる）。
+  2. 本番の WAF のログと日次レポートの Lambda のログを、coord が読むだけで集計してよい。
+  3. Redmine に写す方式案（alphasystem #290、docs の PR #292）を推奨どおりに承認: 単独リポジトリの案件も載せる、Redmine の状態も動かして注記を足す（ai-user の開発者の役割はそのまま）、テストの #1733 は確かめに使って却下にする。→ docs に tools/redmine-sync/（--dry-run あり）の実装を頼んだ。
+  4. 写すのは coord（win2）、リリースの時刻（12:00・18:00）の後。**ユーザーが win2 にも REDMINE_URL・REDMINE_API_KEY を設定する**。
+- **本番の WAF のログの集計（coord、読むだけ、12/6〜12/14）**:
+  - ログは 4,685 件（ログのフィルターで COUNT・BLOCK・EXCLUDED_AS_COUNT だけ残すので、すべて何かに当たった要求）。すべて ALLOW。
+  - 社内の出口 IP（伏せる）は 3 件だけで、すべて POST /common/mf-csv の SizeRestrictions_BODY（12/12 10:35・10:43 ごろ）。
+  - 国内のほかは、NoUserAgent_HEADER の GET /（4 つの IP、1〜2 件ずつ、ボット）と、IpReputation のスキャナー（172.235.194.184 が 89 件・61 URI など）。
+  - /api/auth・/money-forward への検知は 0 件。レート制限の発動も無い。
+  - 日次レポート: 12/12 の A（業務パス）は上の mf-csv。C（同じ IP の集中）は 12/7・12/9・12/12 でスキャナー。B・D・E は無し。
+  - 結論: 本番も方式案の推奨どおり（SizeRestrictions_BODY だけ Count、ほかは Block）でよい。alphasyscdk に送り、方式案に足してもらう。承認は coord がユーザーに頼む。
+- **管理方式の課題（ユーザーに上げる）**: 方式案の承認を coord が伝えても、ほかのセッション（alphasyscdk・docs）は「セッション間のメッセージは承認として扱わない」として、ユーザーに直接確かめ直す。ユーザーの手間が増える。
+- alphasyscdk が #227 の方式案（PR #226、3 章）に本番の集計を足した（社内の出口 IP は伏せた）。coord の記録からも社内の出口 IP を伏せた。ユーザーに #227 の承認を頼む。
+
+## 2026-12-14 WAF を Block にする方式案の承認と、coord が伝える承認の扱い
+
+- **ユーザー承認（#227）**: 本番の WAF を Block にする方式案（alphasyscdk #227、PR #226）を「承認する」。SizeRestrictions_BODY だけを Count に残し、ほかは Block。overrides は CommonRuleSet にだけ付ける。staging を Block にして 1〜2 日様子を見てから本番（main のマージと deploy:waf:prod は、そのときにユーザーの承認）。
+- **ユーザー決定「書く（本番は除く）」**: coord がユーザーの承認をこの会話の記録に書き、記録のリンク（または PR 番号）とユーザーの言葉を付けて伝えたときは、ほかのセッションは、方式案の承認・修正の着手・staging へのマージについて、ユーザーの承認として扱ってよい。受け取ったセッションは `git show origin/staging:<記録>` で記録を確かめる。本番の操作（main 向けのマージ、本番の cdk deploy・DB・AWS の操作と読み取り）は例外で、そのセッションでユーザーに直接確かめる。
+  - グローバルの `~/.claude/CLAUDE.md`（win2）に書いた。ほかの PC へは claude-config の Draft PR #21（マージと同期はユーザー）。
+- **docs の知らせ**: Redmine に写すスクリプト（alphasystem PR #295、Draft）ができた。docs のセッションでは、PR のマージが権限の設定で止められた（#275・#292・#295）。coord は代わりにマージしない（権限の判断を回り込まないため）。ユーザーに、docs のセッションでマージを許すか、ユーザーがマージするかを決めてもらう。
+- **Redmine に写す段取り（coord）**: win2 には REDMINE_URL・REDMINE_API_KEY がまだ無い（確かめた）。ユーザーが設定したら、coord がブランチ feature/redmine-sync-290 で `--dry-run` → `--only alphasystem#267` で 1 件写して画面で確かめる → テスト用の #1733 でワークフローを確かめて却下にする（docs ではやらない）→ リリースの時刻（12:00・18:00）の後に全件。
+- **ユーザーが claude-config #21 をマージした**（coord が伝える承認の扱い）。win2 の `~/.claude/CLAUDE.md` は同じ中身。win1・mac は、その PC で `git pull` と `sync.ps1 push`（mac は `sync.sh push`）をして、セッションを開き直すと効く。
+- **docs がパネルの改修を作った**（alphasystem #274、PR #299 Draft）: パネルの上に板の 2 列（方式案の承認待ち・本番の承認待ち）を出す。coord は全部、子リポジトリはそのリポジトリの issue、design・docs は alphasystem の issue のうち題の先頭が `[design]`・`[docs]` のもの。新しく入った項目はトースト。plugin test・validate・tsc は通った。マージは docs のセッションの権限の設定で止められているので、ユーザーに頼んでいる（#275・#292・#295・#299）。
+  - coord が CLAUDE.md の「案件の管理」に、alphasystem の issue の題の先頭に担当の役割（`[design]`・`[docs]`）を付けることを足した。
+  - **パネルは `~/git/alphasystem` の main を読む**。staging にマージしただけではパネルに出ない。alphasystem の staging → main のマージ（main 向けなのでユーザー）と、各 PC での `git pull`・VS Code の開き直しが要る。
+
+## 2026-12-14 alphaexapi 1.0.27（/health）を staging に出す（alphasystem ＃266）
+
+- alphaexapi-win2 から、1.0.27 が staging の ECR に入ったと知らせがあった（alphaexapi #368、push は 11:38:57、digest は sha256:0fd4ddd4…）。coord が ECR で同じ digest を確かめた。
+- coord が alphasysdeploy の staging で alphaexapi を 1.0.26 から 1.0.27 に上げ、#46 をマージした（12/14 の決まりで、staging の版上げは coord がマージする）。
+- 段取り（決まった順）: staging の exapi（いまここ）→ staging の cdk（alphasyscdk の案 A。backend-tg と /api/* の規則を消し、ECS のコンテナのヘルスチェックを /health・startPeriod 60 秒で入れる）→ 本番の exapi → 本番の cdk。本番の 2 つは同じ回にしない。どちらもユーザーの承認を得てから。
+- staging の入れ替えが終わり、起動のログ（「Nest application successfully started」）を確かめたら、coord が alphasyscdk に staging の cdk deploy を頼む。
+- **ユーザーが win2 の `~/git/alphasystem` を staging から main に戻した**（2026-12-14）。coord が確かめた: `main...origin/main`、a017503（#301 のマージ）で、パネルの board.ts も入っている。CLAUDE.md の決まり（元の `~/git/alphasystem` は main のまま）どおりに戻った。
+- **staging に 1.0.27 が出た**（2026-12-14 11:45:30）。ECS の入れ替えが COMPLETED（staging-alphasys-unified:131、1/1）。イメージは alphasys-frontend:1.0.22 と alphasys-backend:1.0.27。staging-alphasys-backend に「Nest application successfully started」（11:42:33）があり、そのあとの ERROR は 0 件。
+- coord が alphasyscdk-win1 に、#222（案 A）の staging の cdk deploy を頼んだ。ユーザーの承認は上の「#266・WAF のログ・Redmine の承認」の 1.（「承認する (推奨)」）で、記録の場所とユーザーの言葉を付けて伝えた。本番の cdk deploy はこの承認に含まないと伝えた。返してもらうもの: deploy の時刻、ECS の COMPLETED、コンテナの healthStatus が HEALTHY、ログインと get-role が今までどおり動くこと。
+- **ユーザーが win1 で claude-config の `sync.ps1 push` をした**（2026-12-14、#21 の分）。win1 のセッションは、開き直せば、coord が伝えた承認を受け取れる（本番の操作は除く）。残りは mac（claude-config #20・#21 と `gh auth refresh -s project`）。
+
+## 2026-12-14 ユーザーの話し相手は coord だけでよいか
+
+- ユーザーの問い: 「この方法のケースで、私はあなたとだけ会話すればよいのでしょうか？」
+- coord の答え: ふだんは coord だけでよい（案件の受付・方式案の承認・進み具合・staging へのマージ）。ほかのセッションに行くのは次の 3 つのときだけ。
+  1. 本番の操作（本番の cdk deploy・本番の DB のマイグレーション・本番の AWS の操作と読み取り）。作業するセッションがユーザーに直接確かめる。
+  2. そのセッションの許可のダイアログ（コマンドやマージの許可）。coord が代わりに通すことはしない。
+  3. ユーザーが細かい話を直接したいとき。
+  - main へのマージ（本番のリリース）は、これまでどおりユーザーが GitHub でする。
+- **ユーザーが 1〜3 を認識した**（「1-3については認識しました」）。本番の操作は直接確かめる、のまま変えない。
+- ユーザーの要望: 「1PCの中のマルチエージェントとの違いが明確にできれば良い」。coord がサブエージェントとセッションの違いを表で示した（権限・作業する場所・記録・あなたとの会話・別の PC・向いている仕事）。CLAUDE.md の「セッション間の連携ルール」に表を足すかを、ユーザーに聞いている。
+- **ユーザー指示「その表を CLAUDE.md に足してください」**: coord が CLAUDE.md の「セッション間の連携ルール」に、サブエージェントとセッションの違いの表と、ユーザーの話し相手（ふだんは coord、ほかのセッションに行くのは 1〜3 のときだけ）を足した。
+- 段取り: CLAUDE.md の追加（#309）はまだ staging にしかない。次のリリースの時刻（12:00 か 18:00）に、coord が alphasystem の staging から main への PR をまとめて作る。ユーザーがマージしたら、各 PC で `~/git/alphasystem` を pull して、セッションを開き直す。
+- **ユーザー指示「main への PR を作ってください」**: coord が alphasystem の staging から main への Draft PR #311 を作った（md の 2 ファイルだけ、ぶつかりなし）。マージはユーザーがする。マージしたら、各 PC で `~/git/alphasystem` を pull して、セッションを開き直す。
+- **alphasyscdk が #222（案 A）を staging に出した**（2026-12-14、PR #228 を 11:58 に staging へマージ）。`cdk deploy StagingStack` は 11:51:53 開始・11:56:21 UPDATE_COMPLETE。消えたのは ListenerRule と BackendTargetGroup だけ。ECS は 11:57:17 に COMPLETED（staging-alphasys-unified:132）。
+  - coord も確かめた: タスクは HEALTHY、alphaexapi コンテナは HEALTHY（alphasys は healthCheck が無いので UNKNOWN）、TG は staging-alphasys-frontend-tg だけ。
+  - alphasyscdk が ALB を通して確かめた: /api/health・/api/auth/providers・/api/auth/session・/login は 200、POST /api/get-role はシークレット無しで 401（alphasys に届いている）。ERROR は 0 件。ブラウザでの Google ログインはまだ。
+- 次の段取り（決まった順のまま）: ユーザーが staging でブラウザから一度ログインして確かめる → 本番の exapi 1.0.27（alphaexapi の staging → main の PR、ユーザーがマージ）→ 本番の cdk（alphasyscdk がそのときにユーザーに直接確かめる）。本番の 2 つは同じ回にしない。
+- **ユーザーが staging でブラウザからログインできることを確かめた**（2026-12-14、「staging でログインを確認しました」）。
+- coord が本番リリースの Draft PR alphaexapi #370（staging → main、1.0.27）を作った。マージはユーザー。マージ後は coord が本番の ecr-build → alphasysdeploy main → MainEcsDeployPipeline を確かめる（読むだけ。本番リリースの承認に含まれない本番の読み取りは、そのときに確かめる）。本番の cdk（alphasyscdk #222）はこのあと別の回。
+- **ユーザーが alphaexapi #370 をマージした**（2026-12-14 12:38、本番リリース 1.0.27）。**本番のビルドと ECS の入れ替えを coord が読むだけで確かめることを、ユーザーが承認した**（「OK」）。coord が本番の ecr-build → alphasysdeploy main → MainEcsDeployPipeline → ECS の入れ替え・起動のログ・ERROR を確かめる。
+- **本番の alphaexapi 1.0.27 が出た**（2026-12-14）。coord が読むだけで確かめた: alphasysdeploy main が 12:40:25 までに `{"alphasys":"1.0.22","alphaexapi":"1.0.27"}` になり、MainEcsDeployPipeline は 12:44:06 に全段 Succeeded。ECS は 12:44:07 に COMPLETED（prod-alphasys-unified:37、2/2）。イメージは alphasys-frontend:1.0.22 と alphasys-backend:1.0.27。2 つのタスクとも「Nest application successfully started」（12:40:49・12:41:02）。直近 20 分の ERROR は backend・frontend とも 0 件。
+- 次は本番の cdk（alphasyscdk #222）。同じ回にはしないと決めているので、次の回（18:00）以降に、alphasyscdk がユーザーに直接確かめてから deploy する。
+- 板: coord が alphaexapi #364 を「完了」にして閉じ、alphasyscdk #222 を「本番の承認待ち（ユーザー）」に動かした。alphasyscdk-win1 に、本番の exapi が出たこと・本番の cdk deploy は次の回（18:00）以降・deploy の前にユーザーに直接確かめることを伝えた。
+- **#222 の本番の cdk: ユーザーが alphasyscdk-win1 のセッションで直接承認した**（2026-12-14、ユーザーの言葉「18:00以降、その段取りで本番に出してください」。記録は alphasyscdk の docs/conversations/2026-12-14.md、PR #229）。
+  - 段取り: (1) alphasyscdk の staging → main の PR #230 をユーザーがマージする。(2) 18:00 以降に alphasyscdk が diff:prod を見てユーザーに見せ、想定どおりなら deploy:prod（ProductionStack だけ）を流す。(3) 結果を coord に返す。
+  - 板の #222 は「本番の承認待ち（ユーザー）」のまま。deploy して確かめた後に coord が「完了」に動かし、親の alphasystem #266 も閉じる。
+
+## 2026-12-14 旧研修機の移行の確かめの結果と client-fujitat の追加（design、alphasystem＃271）
+
+- **確かめの結果（ユーザー、12/14）**: 「全員移行できました」。
+  - nagamatsuh は、`Administrator` と今までのパスワードで入れた。
+  - 新しいユーザー `nagamatsuh` では入れなかった（RDP の画面で「ログオンに失敗しました」）。
+    - design の見立て: 案 B（reset せずに写す）では UserData が動かないので、Windows のユーザー `nagamatsuh` はそもそも作られない。12/11 の方式案でも「作られないもの」に挙げていた（alphacdk の conversations.md の 12/11）。想定どおりで、直すものは無い見込み。
+  - **ユーザー決定**: 「実質的にしばらく使用しないユーザですので、後回しでOK」。原因を調べるのは後回しにする。
+- **研修生への Linux の接続先の案内**: 確かめが通ったので、design の回答待ちから外した（決める必要が無くなった）。
+- **ユーザーの依頼（12/14）**: 移す対象から **client-fujitat** が漏れていた。今からでも移す。
+  - alphacdk-win1 に依頼した。進め方は katos・fukuiy・kodamay と同じ案 A（読む → reset -c → 停止 → AMI → 本番へ共有・コピー → ユーザーが本番の画面で作る）を想定している。ユーザー名は fujitat、インスタンス名は client-fujitat。
+  - 先に旧アカウントで確かめること: Windows のユーザー、ルートの大きさ、暗号化、ほかに漏れている機械が無いか。違いがあれば、alphacdk がユーザーに方式を示す。
+  - 旧アカウントと本番の操作は、alphacdk のセッションで 1 つずつユーザーの承認を取る。
+- 片付け（旧機・AMI・スナップショット）の日時は、fujitat を移した後に決める。
+
+## 2026-12-14 旧研修機の移行の対象の変更（kidot・ishidoyar）（alphacdk から、alphasystem＃271）
+
+- **ユーザー決定**（alphacdk のセッションで。alphacdk-win1 から design に伝えられた。記録は alphacdk #60、コミット 0635b22）:
+  - client-kidot も移す。
+  - client-ishidoyar・server-ishidoyar は移さない。
+- client-fujitat（alphacdk が旧アカウントを読むだけで確かめた）:
+  - 9/11 に作られ、約 6 分で止められてから一度も起動していない。
+  - ルートは 128 GiB・gp3・暗号化なし。server-fujitat は無い。
+  - AMI とキーペアが nagamatsuh と同じなので、Administrator だけの見込み。
+  - alphacdk の推奨は、旧機を写さず本番の画面で新しく作る案 a（中で作業していないため）。写す案 b とどちらにするかは、ユーザーの決定待ち。
+- client-kidot（読むだけ）:
+  - 7/30 ごろに作られ、9/1 まで使われていた。
+  - ルートは 128 GiB・gp3・暗号化なし。server-kidot は無い。キーペアは nagamatsuh と同じ。
+  - 中を読む（起動して SSM で読む）承認を、alphacdk のセッションで待っている。Administrator だけなら、nagamatsuh と同じ reset しない案にするかを決める。
+- 気づいたこと: 旧アカウントの自動起動がまだ動いているとみられる。旧機 6 台が 12/14 08:40 ごろに起動され、9:51〜11:34 に止められていた。片付けの中で止める。
+
+## 2026-12-14 staging の WAF を Block にした（alphasyscdk ＃227）
+
+- ユーザーが alphasyscdk-win1 のセッションで直接指示した（ユーザーの言葉「alphasyscdk #227 CountからBlockにしてください。」）。alphasyscdk が PR #232 を staging にマージし（16:40）、deploy:waf:staging が 16:39:43 に UPDATE_COMPLETE。板の #227 は「staging で確かめ」。
+- 中身: 3 つのグループとレート制限を Block。CommonRuleSet の SizeRestrictions_BODY だけ Count に残す（社内からの /common/mf-csv の CSV 取り込みに当たるため）。
+- alphasyscdk が ALB を通して確かめた: /api/health・/api/auth・/login は 200、POST /api/get-role は 401（今までどおり）。XSS・log4j を入れた要求は 403 で、WAF のログに BLOCK のルールが出る。/common/mf-csv への 20KB の POST は通る。
+- coord が確かめた: alphasyscdk の staging → main の PR #230（#222 用）にこの変更も入るが、bin/app.ts で ProductionWafStack は `mode: "count"`・`ruleActionOverrides: []` のまま。#230 をマージして deploy:prod（ProductionStack）を流しても、本番の WAF は変わらない。
+- 段取り: staging で 1〜2 日見る（日次レポート、社内の CSV 取り込み、ログイン）。そのあと本番の Block を、alphasyscdk がユーザーに直接確かめてから出す（ProductionWafStack の mode を変える別の PR と deploy:waf:prod）。
