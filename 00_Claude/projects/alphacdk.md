@@ -607,3 +607,28 @@
   - client-fujitat: `ami-051465f95d0a21344`（`snap-0ef7db8866751574c`）
   - client-kidot: `ami-0149a814a0eff20ce`（`snap-0b6011e50a2aca8d2`）
   - 16:20 の時点でスナップショットは 21%・42%。available になったら、AMI とスナップショットを本番（938812705475）に共有し、本番でコピーする（`migrate-client-fujitat`・`migrate-client-kidot`）。
+- **本番へのコピーが完了（2026-12-14 17:19）**: AMI とスナップショットを本番（938812705475）に共有し、本番でコピーした。どちらも available、/dev/sda1 128 GiB で「一緒に消す」設定。待つ処理には上限を付け、エラーで止めるようにし、流し始めた直後に出力を確かめた。
+
+| インスタンス名 | 旧アカウントの AMI | 本番の AMI | 共有した時刻 |
+| --- | --- | --- | --- |
+| client-fujitat | `ami-051465f95d0a21344`（`snap-0ef7db8866751574c`） | `ami-07277d4318de74ad5`（`migrate-client-fujitat`） | 17:18 |
+| client-kidot | `ami-0149a814a0eff20ce`（`snap-0b6011e50a2aca8d2`） | `ami-0c4640d415d55f4f7`（`migrate-client-kidot`） | 16:43 |
+
+- 次は、ユーザーが本番の画面で 2 台を AMI を指定して作る。インスタンス名 `client-fujitat`・`client-kidot`、ユーザー名 `fujitat`・`kidot`。本人は `Administrator` と今のパスワードで入る（作成完了メールのパスワードは使えない）。
+- 旧機 2 台と、2 台の AMI（旧アカウント・本番とも）は、本人の確かめが済むまで残す。
+
+## 2026-12-14 ユーザー ID の「.」「_」が研修のテンプレートで使えるかの確かめ（alphacdk＃63、親 alphasystem＃326）
+
+- **依頼（alphasystem-design-win2 から、2026-12-14）**: client-kidot を本番の画面でユーザー `t.kido` で作ると、インスタンス名が `client-t.kido`、スタック名 `client-t.kido-stack` の「.」で作成に失敗した。ユーザー決定（alphasystem の docs/conversations/2026-12-14.md「スタック名の直しは案 3、kidot は直した版を待つ」）: インスタンス名は `client-t.kido` のまま、スタック名だけ英数字と - 以外を - に置き換える（alphaexapi・alphasys で直す）。client-kidot は直した版が本番に出てから作るので、旧機と AMI（本番 `ami-0c4640d415d55f4f7` ほか）はそれまで残す。研修のテンプレートで、インスタンス名やユーザー ID を、その文字が使えない名前に入れていないかを読んで確かめる。
+- **確かめた結果（コードを読んだだけ、2026-12-14）**:
+  - **問題: `UserIdParam` の AllowedPattern が `^[A-Za-z0-9_-]{1,12}$` で、「.」を受け付けない**（`lib/ec2-native-template-stack.ts`、alphaexapi の `cdk.template/Ec2NativeTemplateStack.template.json` も同じ）。alphaexapi はインスタンス名から先頭 7 文字を除いたもの（`t.kido`）を `UserIdParam` に渡すので、スタック名を直しても、次はパラメータの制約で CreateStack が失敗する。長さも 12 文字までで、画面・alphaexapi の Windows ユーザー名（`^[A-Za-z0-9._-]{1,20}$`）より短い。
+  - 問題なし（「.」「_」とも使える）: Name タグ `client-<UserId>`・`server-<UserId>`、OwnerId タグ、IAM ユーザー名 `training-<UserId>`（使える文字は英数字と `+=,.@_-`、64 文字まで）、SSM パラメーター名 `/ssh-keys/<UserId>/public-key`（英数字と `_.-`）とそれを許す IAM の `parameter/ssh-keys/*`、alphasyscdk の `user/training/*`・`user/training-*`、Windows のローカルユーザー名・`C:\Users\<user>`・タスクのユーザー、Linux の UserData（パラメーター名に入るだけ）。セキュリティグループ・ロール・Launch Template の名前は固定で、ユーザー ID は入らない。
+  - 注意: Windows のローカルユーザー名は末尾を「.」にできない（画面の形式は許している）。
+- **方式案（ユーザーに提示、承認待ち）**: 案 1（推す）: `UserIdParam` の AllowedPattern を Windows ユーザー名と同じ `^[A-Za-z0-9._-]{1,20}$` に広げ、テンプレートを合成し直して alphaexapi の `cdk.template/` に取り込む（alphaexapi のスタック名の直しと同じ版で本番に出す）。案 2（推さない）: alphaexapi で `UserIdParam` に渡す値の「.」を - に置き換える。Name タグが `client-t-kido` になり、alphaexapi が tag:Name でインスタンスを探す仕組みと合わなくなる。
+- **alphaexapi の段取り（alphaexapi-win2 から、2026-12-14）**: 案 1 で合成し直した `Ec2NativeTemplateStack.template.json` を、alphaexapi 1.0.28（alphaexapi#374、issue alphaexapi#371）に取り込む。alphacdk の staging にマージされたら、そのコミットのハッシュを知らせ、alphaexapi はその synth の結果から取り込む。取り込んだ後、alphaexapi は AllowedPattern と API の確かめ（USER_ID_PATTERN）が同じであることのテストを足す。
+  - alphaexapi は「ユーザーの了承は alphaexapi のセッションでもらった」と伝えてきたが、coord が記録のリンクとユーザーの言葉を付けて伝えたものではないので、alphacdk の修正の承認とは扱わない。alphacdk のセッションでユーザーの承認を待つと返した。
+- **方式の承認（ユーザー「案1で進めてください」、2026-12-14）**: 案 1 で進める。`UserIdParam` の AllowedPattern を `^[A-Za-z0-9._-]{1,20}$` に広げ、テストを足し、テンプレートを合成し直す。staging にマージしたら、コミットのハッシュを alphaexapi-win2 と design に知らせる。
+- **案 1 の実装（2026-12-14）**: `lib/ec2-native-template-stack.ts` の `UserIdParam` の AllowedPattern を `^[A-Za-z0-9._-]{1,20}$` にした。`test/ec2-native-template-stack.test.ts` を足した（形式が同じであること、`t.kido`・20 文字を受け付け、21 文字・空白・`/`・`@`・日本語を受け付けないこと）。先にテストが 3 つ失敗することを確かめ、直した後は 13 個とも通った。`npm run build` も通った。
+  - `npm run synth:native` で合成し、alphaexapi の staging の `cdk.template/Ec2NativeTemplateStack.template.json` と比べた。違いは `UserIdParam` の AllowedPattern と、CDKMetadata（CDK が付ける統計用の値）だけ。
+  - 合成したテンプレート（`out/`）は git に入らないので、alphaexapi はマージしたコミットで `npm run synth:native` をして `out/Ec2NativeTemplateStack.template.json` を取り込む。
+  - 気づいたこと: `lib/` に tsc が作った `.js` が並んでいて、jest はそちらを先に読む。`npm run build` をしないと、テストは古いコードで動く（今回も build の前は失敗のままだった）。直すかは別に決める。

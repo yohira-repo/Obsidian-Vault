@@ -4,20 +4,17 @@
   "title": "Daily syncこのターンを確認しました。\n\n**記録対象なし**\n\nこのターンの内容：\n...",
   "titleGenerationStatus": "success",
   "createdAt": 1793136997076,
-  "lastActivityAt": 1797209295892,
-  "sessionId": "b13063fb-7bf4-430f-a9d5-bcf9ea1349ae",
+  "lastActivityAt": 1797305941137,
+  "sessionId": null,
   "selectedModel": "opus",
-  "providerState": {
-    "providerSessionId": "b13063fb-7bf4-430f-a9d5-bcf9ea1349ae"
-  },
   "linkedContentPath": "01_Daily/2026-10-28.md",
   "usage": {
     "model": "opus",
     "inputTokens": 4,
-    "cacheCreationInputTokens": 1115,
-    "cacheReadInputTokens": 170569,
+    "cacheCreationInputTokens": 1063,
+    "cacheReadInputTokens": 172611,
     "contextWindow": 1000000,
-    "contextTokens": 171688,
+    "contextTokens": 173678,
     "percentage": 17,
     "contextWindowIsAuthoritative": true
   }

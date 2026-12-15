@@ -9965,3 +9965,160 @@ docs-a5 から、ドキュメント統合の回答待ちのうち 2 件を調整
 - alphasyscdk が ALB を通して確かめた: /api/health・/api/auth・/login は 200、POST /api/get-role は 401（今までどおり）。XSS・log4j を入れた要求は 403 で、WAF のログに BLOCK のルールが出る。/common/mf-csv への 20KB の POST は通る。
 - coord が確かめた: alphasyscdk の staging → main の PR #230（#222 用）にこの変更も入るが、bin/app.ts で ProductionWafStack は `mode: "count"`・`ruleActionOverrides: []` のまま。#230 をマージして deploy:prod（ProductionStack）を流しても、本番の WAF は変わらない。
 - 段取り: staging で 1〜2 日見る（日次レポート、社内の CSV 取り込み、ログイン）。そのあと本番の Block を、alphasyscdk がユーザーに直接確かめてから出す（ProductionWafStack の mode を変える別の PR と deploy:waf:prod）。
+
+## 2026-12-14 client-fujitat・client-kidot の AMI ができた（alphacdk から、alphasystem＃271）
+
+- **方式（ユーザー決定、alphacdk のセッション）**: 2 台とも案 B（reset せずに写す）。どちらも研修生のユーザーが無く、Administrator だけだったため。nagamatsuh と同じ扱い。
+- **本番の AMI（12/14 17:19 にできた）**: どちらも available、/dev/sda1 は 128 GiB で「一緒に消す」設定。
+  - client-fujitat: `ami-07277d4318de74ad5`（migrate-client-fujitat）。旧アカウントは `ami-051465f95d0a21344`。
+  - client-kidot: `ami-0c4640d415d55f4f7`（migrate-client-kidot）。旧アカウントは `ami-0149a814a0eff20ce`。
+- **次**: ユーザーが本番の画面で、AMI を指定して作る。
+  - インスタンス名は client-fujitat・client-kidot、ユーザー名は fujitat・kidot（作成完了メールが本人に届くようにするため）。
+  - 本人は Administrator と今のパスワードで入る。メールのパスワードは使えない。ユーザー fujitat・kidot で入れないのは想定どおり。
+- 旧機 2 台と AMI（旧アカウント・本番とも）は、本人の確かめが済むまで残す。
+- **訂正（alphacdk から）**: 上の節の「fujitat は 9/11 に作られ、約 6 分で止められてから一度も起動していない」は誤り。9/11 は最後の起動で、ディスクは 5/21 に作られ、7/31 ごろまで使われていた。
+- 記録: alphacdk の #60・#62（どちらも staging にマージ済み）。
+
+## 2026-12-14 client-kidot の作成が「.」で失敗した（design、alphasystem＃271）
+
+- **ユーザーの報告**: client-fujitat は本番の画面で作れた。client-kidot は、画面でユーザーを選ぶとインスタンス名が `client-t.kido` になり、作成に失敗した。
+- **design の見立て**（alphasys・alphaexapi の staging のコードを読んだ。本番の AWS は読んでいない）:
+  - スタック名は `<インスタンス名>-stack`（`client-t.kido-stack`）。CloudFormation のスタック名には英数字と「-」しか使えないので、「.」で止まる。
+  - 画面（alphasys の create-instance.schema.ts）も API（alphaexapi の create-instance.dto.ts）も、インスタンス名の文字を確かめていない。ユーザー名は「.」を許している。
+- **回避策（ユーザーに案内した）**: インスタンス名の欄を手で `client-kidot` に直す。ユーザー名には、メールの宛先の @ より前（`t.kido` 等）を入れる。案 B で写した機械なので、本人は Administrator で入る。
+- **恒久の直し（提案、ユーザーの回答待ち）**: 案 1（推奨）は、ユーザーを選んだときにインスタンス名から「.」を外し、ユーザー名の欄に元の ID を入れる。あわせて API でも英数字と - 以外を弾く。案 2 は、弾くだけ。
+
+## 2026-12-14 インスタンス名は社員システムに合わせる（回避策の取り下げ、design、alphasystem＃271）
+
+- **ユーザーの指摘**: 「社員システム側と合わせないと表示できなくなるのではと危惧しています」。
+- design が確かめた（alphaexapi・alphasys の staging のコード）: 指摘のとおり。
+  - 社員側の画面と API は、本人のインスタンスを `client-<メールの @ より前>`（`client-t.kido`）の名前で探す（alphaexapi の src/common/training-instance.ts）。`client-kidot` で作ると、本人の画面に出ない（一覧・起動・停止・延長申請）。管理者の画面と定時の起動・停止は効く。
+  - 削除は `<インスタンス名>-stack` でスタックを探す（AllInstance-control.service.ts）。後から名前のタグだけ直すと、削除できなくなる。
+- そのため、上の節の回避策（インスタンス名を `client-kidot` にする）と、恒久の直しの案 1（インスタンス名から「.」を外す）は取り下げた。
+- **新しい推奨（ユーザーの回答待ち）**:
+  - 案 3: インスタンス名は `client-t.kido` のまま変えない。スタック名にするときだけ「.」を「-」に置き換える（`client-t-kido-stack`）。
+  - 直す場所: alphasys（作成・進み具合のスタック名）、alphaexapi（作成の入口の確かめ・削除のスタック名）。同じ置き換えを両方で使う。
+  - alphacdk のテンプレートで、ID を「.」が使えない名前に入れていないかも確かめる。
+  - client-kidot の作り方: A は直した版が出るまで待つ（推奨。AMI と旧機は残してある）。B は、いったん `client-kidot` で作り、直した後で作り直す（その間の作業は残らない）。
+
+## 2026-12-14 スタック名の直しは案 3、kidot は直した版を待つ（ユーザー決定、alphasystem＃271）
+
+- **ユーザー決定**: 「案3で進めて、kidotは直した版を待ちます」。
+  - 案 3: インスタンス名（名前のタグ）は `client-<ユーザー ID>` のまま変えない。CloudFormation のスタック名にするときだけ置き換える。
+    - 「.」に限らず、スタック名に使えない文字（英数字と - 以外。ユーザー名の決まりでは `_` も入りうる）を - にする。例: `client-t.kido` → `client-t-kido-stack`。
+  - client-kidot は、直した版が本番に出てから作る。旧機と AMI はそれまで残す。
+- **design が頼んだこと**（方式案の了承は、それぞれのセッションでユーザーから受ける）:
+  - alphaexapi: 作成（受け取ったスタック名の確かめ、または API 側での組み立て）・進み具合・削除（今は `<インスタンス名>-stack`）で、同じ置き換えを使う。
+  - alphasys: 作成と進み具合の表示でスタック名を組み立てている 2 か所を、同じ置き換えにする。
+  - alphacdk: 研修のテンプレートで、ユーザー ID やインスタンス名を「.」の使えない名前に入れていないかを確かめる。
+  - 今あるスタック（「.」なし）の名前は変わらないので、影響しない。
+  - 置き換えで同じ名前になる場合（t.kido と t-kido）は、今ある「同じ名前のスタックが既にある」エラーで止まる。
+- 出し方: alphaexapi と alphasys は同じ回に出す（時刻は alphasystem #267 の決まった時刻）。新しい案件の issue は coord に頼む。
+
+## 2026-12-14 「.」の件を案件にした（alphasystem ＃326）
+
+- design の依頼で、coord が案件の issue を立てた（ユーザー決定は上の「スタック名の直しは案 3、kidot は直した版を待つ」、ユーザーの言葉「案3で進めて、kidotは直した版を待ちます」）。
+  - 親: alphasystem #326（[design]、案件・種別:修正・優先度:中）。本文に Refs alphasystem#271。
+  - 子: alphaexapi #371（作成の入口の確かめ・削除のスタック名）、alphasys #428（作成・進み具合のスタック名）、alphacdk #63（テンプレートの確かめ）。
+  - 4 つとも板に載せた（調査中・修正・中）。#271 に「client-kidot は #326 の直した版を待つ」とコメントした。alphacdk に種別・優先度のラベルを作った。
+- design に番号を伝えた。方式案の依頼は design から各リポジトリに出してある。
+
+## 2026-12-14 alphacdk ＃63 の案 1 をユーザーが承認した（coord で、alphasystem ＃326）
+
+- alphaexapi-win2 から、ユーザーが alphaexapi のセッションで「OK」と答えた（alphaexapi の docs/conversations/2026-12-14.md、PR #376）分を alphacdk に伝えてほしいと頼まれた。coord は自分で聞いていない承認を中継せず、ユーザーに coord で直接確かめた。
+- coord の問い: 「alphacdk #63 の案 1 を承認しますか？ 研修インスタンスのテンプレートで、ユーザー ID の制約（UserIdParam の AllowedPattern）を ^[A-Za-z0-9_-]{1,12}$ から ^[A-Za-z0-9._-]{1,20}$ に広げる案です。「.」と 13〜20 文字を通し、alphaexapi の 1.0.28 と同じ版で本番に出します。」
+- **ユーザーの言葉: 「承認する (推奨)」**。
+- 段取り: coord が alphacdk-win1 にこの記録とユーザーの言葉を付けて伝える → alphacdk が直して staging にマージ → alphaexapi が #374（1.0.28）にテンプレートを取り込む → 本番は別にユーザーの承認をもらう。
+
+## 2026-12-14 ＃222 の本番の cdk と、本番の WAF の時期（alphasyscdk から）
+
+- 訂正: 上の「staging の WAF を Block にした」の節で、#230 に WAF の変更が入ると書いたのは誤り。alphasyscdk によると #230 は 15:18 にマージ済みで、#227 のコードは staging にだけある。本番の WAF は Count のまま（結論は同じ）。
+- **本番の WAF の時期（ユーザーが alphasyscdk のセッションで直接）**: 「はい、12/16 ごろまで staging で見てから本番にしてください」。
+- #222: 18:15 に main で diff:prod。消えるのは backend-tg と /api/* の規則だけ、ECS サービスは変更（置き換えではない）、イメージは 1.0.22・1.0.27 で本番の unified:37 と同じ。想定どおりなので deploy:prod（ProductionStack だけ）を流している。結果を待つ。
+- **alphacdk から**: #63 の案 1 は、coord の伝達より前に、ユーザーが alphacdk のセッションで直接承認していた（「案1で進めてください」）。alphacdk #64 を staging にマージ済み（マージのコミット 492c21f、変更のコミット 57fd8b1）。UserIdParam の AllowedPattern を `^[A-Za-z0-9._-]{1,20}$` にしてテストを足し、テストと build は通った。合成したテンプレートの違いはこの 1 行（と CDKMetadata）だけ。alphaexapi-win2 にハッシュと取り込み方（このコミットで `npm run synth:native`）を知らせた。板の #63 は「staging で確かめ」。coord の伝達は重なったが、害はない。
+
+## 2026-12-14 alphasys ＃428 の方式案をユーザーが承認した（coord で、alphasystem ＃326）
+
+- alphaexapi から: 1.0.28（PR #374、1a1b475）を alphaexapi の staging にマージした。alphacdk 492c21f のテンプレートを取り込み、スタック名は API で toStackName（英数字と - 以外を -）で作る。jest 1,281 件と build は通った。板の #371 は「staging で確かめ」。ECR にできたら知らせが来る。
+  - alphaexapi の訂正: 1.0.28 は、置き換えていない古いスタック名（`client-t.kido-stack`）を 400 で止める。そのため「.」入りの ID は、alphasys #428 が staging に入ってから確かめる。英数字と - だけの ID は、どちらの版でもこれまでどおり作れる。
+- coord の問い: 「alphasys #428 の方式案（PR #429）を承認しますか？ 研修インスタンスの作成画面で、スタック名を作るときだけ英数字と - 以外を - に置き換えます（client-t.kido → client-t-kido-stack）。規則は staging に入った alphaexapi 1.0.28 と同じです。あわせて、インスタンス名を 122 文字までにし、Windows のユーザー名の末尾の「.」を弾きます。」
+- **ユーザーの言葉: 「承認する (推奨)」**。
+- 段取り: coord が alphasys に伝える → alphasys が直して staging にマージ → coord が alphasysdeploy の staging を上げる（alphaexapi 1.0.28 と alphasys の新しい版）→ client-t.kido のような ID で作成・進み具合・削除を確かめる → 本番は alphaexapi 1.0.28 と alphasys を同じ回に出す（別にユーザーの承認）。
+
+## 2026-12-14 ＃222 を本番に出した（alphasystem ＃266）
+
+- alphasyscdk から: deploy:prod は 18:18:07 開始・18:21:55 UPDATE_COMPLETE。ECS は 18:22:51 に COMPLETED（prod-alphasys-unified:38、2/2）。alphaexapi の healthStatus は 2 タスクとも HEALTHY。TG は frontend-tg だけで healthy、443 の規則は default だけ。https://alphasys.alphacmc.com で /api/health・/api/auth/providers・/api/auth/session・/login は 200、POST /api/get-role は 401、/health は 404（想定どおり）。ERROR は 0 件。記録は alphasyscdk PR #235。
+- coord が板の alphasyscdk #222 を「完了」にして閉じた。
+- 段取り: ブラウザでの Google ログインは未確認なので、ユーザーに本番で一度ログインしてもらう。確かめたら coord が親の alphasystem #266 を「完了」にして閉じる。
+- **alphaexapi 1.0.28 が staging の ECR に入った**（2026-12-14 18:24:03、digest sha256:a6134467…、coord が同じ digest を確かめた）。alphasys #428 の直しはまだ（PR #429 は方式案のまま、実装の PR は無い）。段取りどおり、alphasys の直しが ECR にそろってから、alphasysdeploy の staging を 2 つ一緒に上げる。
+  - staging で確かめること（alphaexapi の依頼）: client-t.kido のような ID で作り、スタックが client-t-kido-stack・Name タグが client-t.kido になる／画面の進み具合が進む／削除で消える／英数字と - だけの ID がこれまでどおり作れる。
+- **ユーザーが本番でブラウザからログインを確かめた**（2026-12-14、「本番でログインを確認しました」）。coord が親の alphasystem #266 を「完了」にして閉じた。alphaexapi が止まっても気づけない件は、本番で終わった。
+- **alphasys #428 の進み具合（ユーザーの問いで coord が確かめた、18:27）**: 実装の PR #431（1.0.23）が 18:26 に staging にマージ済み（09e77f9）。方式案 #429・記録 #430 もマージ済み。staging の frontend の ecr-build が 18:26 に始まった。板の #428 はまだ「方式案の承認待ち」のままで、alphasys から実装の知らせは来ていない。
+- 段取り: ECR に alphasys-frontend:1.0.23 ができたら、coord が alphasysdeploy の staging を alphasys 1.0.23・alphaexapi 1.0.28 に一緒に上げてマージする → 入れ替えの後、staging で「.」入りの ID の作成・進み具合・削除と、英数字と - だけの ID を確かめる。
+- **alphasys 1.0.23 が ECR に入った**（18:29:23）。alphasys から: #431 は jest 1480 件・tsc・build が通った、板の #428 は「staging で確かめ」、方式案の承認の記録は #432。
+- coord が alphasysdeploy の staging を alphasys 1.0.23・alphaexapi 1.0.28 に一緒に上げ、#47 をマージした。入れ替えを待っている。
+- staging で確かめること（alphasys・alphaexapi の依頼を合わせた）: client-t.kido のような ID で (1) 作成できる（スタックは client-t-kido-stack、Name タグは client-t.kido）、(2) 画面の進み具合が client-t-kido-stack を読んで進む、(3) 削除できる、(4) 末尾が「.」の ID は Windows では画面で止まる、(5) 英数字と - だけの ID がこれまでどおり作れる。
+- **staging の入れ替えが終わった**（18:34:28 COMPLETED、staging-alphasys-unified:133）。イメージは alphasys-frontend:1.0.23 と alphasys-backend:1.0.28。alphaexapi は HEALTHY。直近 15 分の ERROR は backend・frontend とも 0 件。
+- 入れ替えの途中（18:34 ごろ）に、ユーザーが AWS インスタンス管理で「Loading chunk 7848 failed」を見た。入れ替え中は古い版と新しい版のタスクが同時に動き、画面と部品（chunk）を別の版から取って 404 になったため（そのファイルは 404 を確かめた）。不具合ではない。入れ替えの後に再読み込み（Ctrl+F5）して開き直してもらう。
+- **ユーザーが staging で client-t.kido の作成を確かめた**（2026-12-14、「staging で client-t.kido の作成を確認しました」）。coord も確かめた: スタック client-t-kido-stack は CREATE_COMPLETE（19:06:43 JST）、UserIdParam は t.kido、インスタンス i-0a6aaf7143d125fc2 は running で Name タグは client-t.kido。直近 30 分の ERROR は 0 件。
+- 残りの確かめ: 画面の進み具合、削除、末尾が「.」の ID が Windows で画面で止まること、英数字と - だけの ID が作れること。
+- **ユーザーが staging で client-t.kido の削除を確かめた**（2026-12-14）。coord も確かめた: スタック client-t-kido-stack は無く、インスタンス i-0a6aaf7143d125fc2 は terminated。
+- **末尾が「.」の ID**: ユーザーの確かめで、Windows は画面でエラー、Linux は作成できた（想定どおり）。ユーザーの問い「Windowsのみエラーとする理由」に coord が答えた: Windows のローカルユーザー名はプロファイルのフォルダ（`C:\Users\<ユーザー名>`）などの名前に使われ、Windows のファイル・フォルダの名前は末尾の「.」が削られるため、ユーザー名とフォルダが食い違う。Linux のホームのフォルダにはその決まりが無い。
+- **やらないと決めたこと**: 英数字と - だけの ID の作成は試さない（ユーザー「あえて試しません。（どちらでも良い前提）」）。置き換えでスタック名が変わらないため。
+- staging の確かめはこれで終わり。本番のリリース PR（alphasys 1.0.23・alphaexapi 1.0.28、同じ回）を、いま作るか、次のリリースの時刻（12/15 12:00）に作るかをユーザーに聞いている。
+- **ユーザー指示「いま本番のリリース PR を作ってください」**（2026-12-14、決まったリリースの時刻を待たずに出す）。coord が本番リリースの Draft PR を 2 つ作った: alphaexapi #380（1.0.28）、alphasys #433（1.0.23）。どちらも main とぶつかりなし。マージはユーザー（2 つとも、同じ回に）。マージの後、coord が本番の ecr-build → alphasysdeploy main → MainEcsDeployPipeline を確かめる（本番を読むので、そのときにユーザーに確かめる）。
+- 板: alphaexapi #371・alphasys #428・alphacdk #63・親 alphasystem #326 を「本番の承認待ち（ユーザー）」に動かした。
+- 本番に出た後、client-kidot（client-t.kido）を作れるようになる（alphasystem #271）。
+- **ユーザーが本番リリース alphaexapi #380（19:21:31）と alphasys #433（19:21:36）をマージした**（2026-12-14）。19:22 の時点では、alphasysdeploy main はまだ alphasys 1.0.22・alphaexapi 1.0.27（本番のビルドが終わると書き換わる）。本番の AWS を読んで確かめてよいかは、ユーザーの答えを待っている（マージは読む承認に含まない）。
+- **ユーザーが本番を読んで確かめることを承認した**（2026-12-14、「OK、本番を確かめてください」）。coord が alphasysdeploy main の書き換え → MainEcsDeployPipeline → ECS の入れ替え・ヘルス・起動のログ・ERROR を読むだけで確かめる。
+- **本番に alphasys 1.0.23・alphaexapi 1.0.28 が出た**（2026-12-14、coord が読むだけで確かめた）。
+  - alphasysdeploy main は 19:22 に 2 つのコミットで書き換わった（adf35a2 で alphaexapi 1.0.28、6599f82 で alphasys 1.0.23）。そのためデプロイは 2 回走った: unified:39（alphasys 1.0.22＋alphaexapi 1.0.28、19:26:48 に完了）→ unified:40（両方、19:30:55 に完了・steady state）。19:26〜19:30 は片方だけの組み合わせだったが、その間に研修インスタンスの作成は無かったので困らない。起動のログが 4 回（2 回のデプロイ × 2 タスク）あるのはこのため。
+  - unified:40 は 2/2、2 タスクとも HEALTHY（alphaexapi HEALTHY）。backend の ERROR は 0 件。
+  - frontend に「Failed to find Server Action」が 19:29 から 20:21 まで毎分 8 件（2 タスクに 4 件ずつ）続いている。入れ替え前から開いたままの画面が、古い版の Server Action を 15 秒ごとに呼び続けているため（1.0.20 のときと同じ。alphasys #427 で低優先度の案件にしてある）。その画面を再読み込みすれば止まる。
+- 板: alphaexapi #371・alphasys #428・alphacdk #63 を「完了」にして閉じた。親の alphasystem #326 は「本番の承認待ち」から動かさず、本番で client-t.kido を作れるのを確かめてから閉じる。
+
+## 2026-12-14 client-kidot（client-t.kido）を本番で作れるようになった（design）
+
+- coord から、「.」の件（alphasystem #326）が本番に出たと知らせを受けた（alphasys 1.0.23・alphaexapi 1.0.28、19:30:55 に入れ替え完了）。
+- 次は、ユーザーが本番の管理画面で client-t.kido を作る（AMI は ami-0c4640d415d55f4f7）。作れたら design が coord に知らせ、coord が #326 を閉じる。旧研修機の移行（#271）は、その後に fujitat・kidot の本人の確かめと片付けに進む。
+
+## 2026-12-15 cloud セッションと Projects の見解を md に残す
+
+- **ユーザー指示**: 「この見解をmdファイルで残してください。余裕ができたら方式を確認していきたいです。」
+  - 12/14 の相談（cloud セッションは使えないか、Claude Code の Projects で便利にならないか）への coord の見解を、[docs/design/2026-12-15-cloudセッションとProjects-検討メモ.md](../design/2026-12-15-cloudセッションとProjects-検討メモ.md) に残した。
+  - 方式は未確定。急ぎでないので、alphasystem #345（種別:調査・優先度:低・状態:調査中）にして板に載せた。余裕ができたら、メモの「4. 方式を確かめるときに見ること」から始める。
+
+## 2026-12-15 MF実行状況の月次取込を、請求書と債務支払で別々にも取り込みたい（issue にした）
+
+- **ユーザーの要望**: 「バッチ共通処理のMF実行状況月次取込は、現在請求書、債務支払とも同時取込となっていますが、入力の出来上がりタイミングが違うので、別々に取り込む機能もほしいです。issueに挙げてほしいです。」
+- coord が issue にして板に載せた（状態: 調査中・種別: 新規・優先度: 中）。
+  - 親: alphasystem #347（ラベル `案件`）
+  - 子: alphaexapi #381（起動の API）・alphasys #434（画面のボタン）
+- 方式案で決めること（issue に書いた）: 単体の取込にも全件削除を付けるか、順序の制約、二重起動のロックと実行状況の画面の出し方。今の「一度に取り込む」ボタンは残す。
+- 着手はまだ。方式案を出してユーザーの承認を得てから。
+
+## 2026-12-15 セッションを一気に立ち上げるスクリプト（方式案の前の決定）
+
+- **ユーザーの要望**: 「一連のセッションを一気に立ち上げるスクリプトを作ってほしい。ただし、1台で全ての立ち上げはメモリー上厳しいので、ユーザに✅させるようにしたいです。そのスクリプトは先立ってgitリポジトリのブランチ整備もしてほしいです。（こちらはgitディレクトリ下の全リポジトリ）」
+- **ユーザーの選択**（AskUserQuestion）:
+  - 立ち上げ方: 「選べるようにする」（VS Code の窓か Windows Terminal の CLI かを、セッションごとに選ぶ）
+  - ブランチの整備: 「マージ済みだけ片付ける (推奨)」（強制の -D・reset はしない。未コミットのあるリポジトリは触らない）
+  - 置き場所: 「claude-config (推奨)」（まず Windows の PowerShell。Mac 版は後で）
+- coord が方式案を示し、ユーザーの了解を得てから claude-config で作る。
+- **ユーザーの予定**: 「coordは、vscode 、その他はターミナルの予定」。coord が、ターミナルの claude でも会話の選択肢と許可のダイアログが出ること、パネルとトーストは VS Code だけのことを答えた。
+  - 方式案に足す 2 点: 一覧の初めの選択を coord は VS Code・ほかはターミナルにする。ターミナルは `claude --continue` で起動し、そのフォルダの最後の会話を続ける。
+  - ほかのセッションで許可や質問で止まったときは、coord がユーザーに伝える。
+  - 方式案は、まだユーザーの了解待ち。
+- **ユーザー承認**: 「その方式案で作ってください」。coord が claude-config に `start-sessions.ps1`・`sessions.txt`・`start-sessions.ja.json` と README の使い方を作り、Draft PR を出した: https://github.com/yohira-repo/claude-config/pull/22 （claude-config は alpha の決まりの外なので、マージはユーザー）。
+  - `.ps1` は claude-config の決まり（`tests/test-ascii-only.sh`）に合わせ、ASCII だけ・BOM 無し。画面の日本語は UTF-8 の JSON から読む。
+  - win2 で試しの実行（`-DryRun -NoDialog`）をし、28 リポジトリの判定が想定どおりだった。✅ の画面・実際の立ち上げ・変更する整備は、まだ試していない（動いているセッションと重なるため）。
+  - 足したもの: `-NoDialog`（画面を出さず、前回の選択で立ち上げる）。`~/git` の外の一時の作業ツリーは整備しない。
+- **ユーザーが claude-config #22 をマージし、win2 で `.\start-sessions.ps1 -DryRun` を試した**: ブランチ整備の判定は想定どおり。✅ の画面を作るところで、PowerShell 5.1 が `Columns.AddRange` に配列を渡せずに止まった。
+  - coord が 1 列ずつ `Columns.Add` する形に直し、画面を開いてすぐ閉じる試験用の写しで、エラーなく画面を作れることを確かめた。Draft PR: https://github.com/yohira-repo/claude-config/pull/23 （マージはユーザー）。
+- **ユーザーが claude-config #23 をマージし、win2 で `-DryRun` を試した**: 「画面はOKです。」。✅ の画面の見た目と操作、試しの実行の立ち上げの表示まで確かめた。
+  - まだ試していないのは、本当の実行（ブランチ整備の変更と、セッションの立ち上げ）。Claude のセッションを全部閉じたときに試す。
+- **「セッションがすでに動いています（2 個）」の中身**: coord の VS Code のセッション（15:52 に VS Code が開き直された）と、Obsidian の中の Claude（12/14 9:41 から）。試しの実行が立ち上げたものではないことを確かめた。
+  - **ユーザー指示**: 「その2点で直してください」。coord が直して Draft PR を出した: https://github.com/yohira-repo/claude-config/pull/24 （マージはユーザー）
+    1. Obsidian から立ち上がった Claude は数えない。
+    2. メッセージに、動いているものの一覧（立ち上げ元と始まった時刻）を出す。
+  - 試験用の写しで、「1 個。Obsidian の Claude は数えていません」「VS Code 12/15 15:52」と出ることを確かめた。

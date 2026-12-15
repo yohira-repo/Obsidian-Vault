@@ -2455,4 +2455,28 @@
 - WAF のログでも確かめた: XSS は CommonRuleSet の CrossSiteScripting_QUERYARGUMENTS で BLOCK、log4j は KnownBadInputs の Log4JRCE_HEADER で BLOCK、mf-csv の POST は ALLOW で SizeRestrictions_BODY は Count だけ。
 - PR #232 は、方式案が承認済みでテスト・build が通った staging 向けの PR なので、Claude が Draft を解除して staging にマージした。板の #227 は「staging で確かめ」にした。
 - 段取り（確定）: staging で 1〜2 日見る（日次レポートと、社内の CSV 取り込み・ログインに困りごとが無いか）。そのあと本番（ProductionWafStack を Block にする PR → main のマージ → deploy:waf:prod）。本番は、そのときにこのセッションでユーザーに直接確かめる。
-- その後: #232 が staging に入ったので、main 向けのリリース PR #230（#222 用）にもこの変更が入った。本番の WAF の設定（ProductionWafStack）は Count のままで、#222 の deploy:prod（ProductionStack）は WAF に触れない。#230 の説明に書き足し、coord にも伝えた。本番の WAF を Block にする時期（12/16 ごろ）は、ユーザーに確かめているところ。
+- その後: #232 が main 向けのリリース PR #230（#222 用）にも入ったと書いたが、誤り。#230 は 15:18 にユーザーがマージ済みで、#232（16:4x）は入っていない（18:15 に origin/main で確かめた）。#227 のコードは staging にだけある。#230 の説明と coord への連絡も直した。本番の WAF を Block にする時期（12/16 ごろ）は、ユーザーに確かめているところ。
+
+## 2026-12-14 本番の WAF は 12/16 ごろまで staging で見てから Block にする
+
+- ユーザーの言葉（このセッションで直接）: 「はい、12/16 ごろまで staging で見てから本番にしてください」
+- 段取り（確定）:
+  1. 12/16 ごろまで staging の WAF（Block）を見る。見ること: 日次レポート、WAF のログの BLOCK（社内の IP や業務パスが止まっていないか）、ログインと /common/mf-csv の CSV 取り込みの困りごと。
+  2. 困りごとが無ければ、ProductionWafStack を `mode: "block"`・SizeRestrictions_BODY だけ Count にする PR を staging に出してマージし、staging → main のリリース PR を作る（main のマージはユーザー）。
+  3. `npm run diff:waf:prod` の中身をユーザーに見せ、想定どおりなら `npm run deploy:waf:prod`。想定と違う差分が出たら、deploy せずにユーザーに確かめる。
+  4. 本番で、ログイン・業務パスが通ること、攻撃のリクエストが 403 になることを確かめ、coord に返す。
+- staging で社内の通信が止まっていたら、本番には進まず、方式案の 6 章（ルールを Count に足す、または count に戻す）で直す案をユーザーに出す。
+
+## 2026-12-14 ＃222 を本番に出した（diff:prod の確かめと deploy:prod）
+
+- 18:15 に、#230（15:18 にユーザーがマージ済み）の main で `npm run diff:prod` を流した。
+  - 消えるのは BackendRule と BackendTargetGroup だけ。ECS サービスは置き換えではなく変更（LoadBalancers から backend-tg を外す・DependsOn から規則を外す）。
+  - タスク定義は新しいリビジョン（コンテナにヘルスチェックが付く）。イメージは 1.0.22 と 1.0.27。テンプレートの前の値は 1.0.11・1.0.14 だが、版はテンプレートの外で上げているためで、本番で動いているのは prod-alphasys-unified:37 の 1.0.22・1.0.27（2/2）と確かめた。
+- 想定どおりだったので、承認された段取りのとおり `npm run deploy:prod`（ProductionStack だけ）を流した。結果はこの下に書く。
+- deploy:prod の結果:
+  - 18:18:07 に開始し、18:21:55 に UPDATE_COMPLETE。ECS の入れ替えは 18:22:51 に COMPLETED（prod-alphasys-unified:38、2/2）。
+  - alphaexapi の healthStatus は 2 タスクとも HEALTHY、タスクも HEALTHY。TG は prod-alphasys-frontend-tg だけで、新しい 2 タスクとも healthy。443 の規則は default だけ。
+  - ALB を通して確かめた（https://alphasys.alphacmc.com）: /api/health・/api/auth/providers・/api/auth/session・/login は 200、POST /api/get-role は 401（alphasys に届いている）、/health は 404（ALB からは alphaexapi に行かない）。
+  - backend・frontend とも、直近 15 分の ERROR は 0 件。
+  - ブラウザでの Google ログインは試していない。
+- coord に結果を返した。板の #222 を「完了」にするのは coord。

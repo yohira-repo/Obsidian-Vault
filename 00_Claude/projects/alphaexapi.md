@@ -4322,3 +4322,80 @@ alphasystem-coord-win1 から事前に知らされた段取り。このセッシ
   2. coord が alphasysdeploy の staging を上げ、ログで確かめる。
   3. alphasyscdk（案 A）の staging を出す。
   4. 本番は、alphaexapi → alphasyscdk の順に出す（同じ回にはしない）。
+
+## 2026-12-14 スタック名を英数字と - にそろえる方式案を書いた（alphasystem＃271、了承待ち）
+
+- design（alphasystem-design-win2）から依頼があった。
+  - ユーザーの決定は「案3で進めて、kidotは直した版を待ちます」。alphasystem の docs/conversations/2026-12-14.md に書かれていることを、`git show origin/staging:` で確かめた。
+- 方式案: [docs/design/2026-12-14-スタック名を英数字とハイフンにする-方式案.md](../design/2026-12-14-スタック名を英数字とハイフンにする-方式案.md)
+- 規則は alphasys-win1 とそろえた: `instanceName.trim().replace(/[^A-Za-z0-9-]/g, '-') + '-stack'`。
+  - 続く - はまとめない。切り詰めもせず、128 文字を超えたら 400 にする。
+- alphaexapi で直すこと:
+  - 作成は、API 側でスタック名を作り直す。body.stackName と違えば 400 にする。
+  - 削除は、UserIdParam が一致するときだけ消す。
+  - 進み具合は、形を確かめる。
+  - 同じ名前になったときは、今の 400 に文言を足す。
+  - 版は 1.0.28。
+- 出すのは alphasys と同じ回。直すのは、このセッションでユーザーの了承を得てから。
+
+## 2026-12-14 スタック名の方式案に、テンプレートの取り込みと末尾の「.」を足した（alphaexapi＃371）
+
+- design（alphasystem-design-win2）から、alphacdk の確かめの結果が届いた。テンプレートの UserIdParam の AllowedPattern が `^[A-Za-z0-9_-]{1,12}$` で、「.」と 13 文字以上を受け付けない（alphacdk #63、方式案は #64）。
+  - alphaexapi の cdk.template でも同じだと確かめた。
+  - テンプレートでユーザー ID を使うところ（Name タグ、IAM の training-、SSM の /ssh-keys/、OwnerId）は、どれも「.」を受け付ける。
+- 方式案に足したこと:
+  - alphacdk の案 1（`^[A-Za-z0-9._-]{1,20}$`）で合成し直したテンプレートを、同じ版（1.0.28）で取り込む。作るのは、alphacdk の承認とマージの後。
+  - CreateStack の前に、ユーザー ID を同じ決まりで確かめて 400 にする。
+  - WINDOWS_USER_NAME_PATTERN を `^[A-Za-z0-9._-]{0,19}[A-Za-z0-9_-]$` にし、末尾の「.」を弾く。alphasys-win1 と合意した。
+- 同じ名前になったときは、409 ではなく今の 400 のままにすることも、alphasys と合意した。
+
+## 2026-12-14 スタック名の方式案をユーザーが了承し、1.0.28 を作り始めた（＃374、alphaexapi＃371）
+
+- このセッションで、ユーザーから「方式案のとおり進める」の了承を得た。
+- Draft PR #374（1.0.28）に、テンプレートを除く分を入れた。
+  - typecheck は通った。jest は 124 スイート、1,280 件すべて通った。
+- 方式案からの直しが 1 つある。削除でスタックが無いとき、今の DeleteStack はエラーにならない。方式案の「今のまま CloudFormation のエラーを返す」は誤りだった。
+  - 今の動きを変えないよう、無いときと、UserIdParam を持たない古いスタックのときは、今までどおり DeleteStack を呼ぶ形にした。
+- 段取り:
+  1. alphacdk #64（案 1）のユーザー承認と、staging へのマージを待つ。design によると、待つのは main ではなく staging でよい。
+  2. 合成し直したテンプレートを #374 に取り込み、AllowedPattern と USER_ID_PATTERN が同じであることを確かめるテストを足す。
+  3. テストとビルドが通ったら、staging にマージする。
+  4. 出すのは alphasys #428 と同じ回。
+  5. 本番は、ユーザーが main にマージした後に、client-kidot を作る（ユーザーの言葉「kidotは直した版を待ちます」）。
+
+## 2026-12-14 alphacdk ＃63 の案 1 をユーザーが OK した（alphaexapi のセッションで）
+
+- 私が「alphacdk の案 1（UserIdParam の AllowedPattern を `^[A-Za-z0-9._-]{1,20}$` に広げる）を、alphacdk のセッションで承認するか」と回答待ちに出したところ、ユーザーの答えは「OK」だった。
+- alphacdk は、修正の承認をそのセッションで直接受ける決まり。ほかのセッションでの了承は、coord が alphasystem の記録とユーザーの言葉を付けて伝えたときだけ承認として扱う（~/.claude/CLAUDE.md）。
+  - そのため、coord（alphasystem-coord-win2）に、alphasystem の記録に書いて alphacdk に伝えるよう頼んだ。
+- この後: alphacdk が直して staging にマージする → ハッシュを受け取り、#374 にテンプレートを取り込む。
+
+## 2026-12-14 alphacdk のテンプレートを取り込み、1.0.28 を staging にマージした（＃374）
+
+- alphacdk #63 の案 1 は、ユーザーが alphacdk のセッションで「案1で進めてください」と承認した。coord でも、ユーザーに直接確かめている（「承認する (推奨)」、alphasystem PR #329）。
+- alphacdk #64 は staging にマージされた（492c21f）。
+- 492c21f を scratch の worktree に取り出し、`npm ci && npm run synth:native` をした。
+  - alphacdk の作業フォルダーはほかのセッションと共用なので、切り替えずに worktree を使った。終わった後に消した。
+  - CDK_DEFAULT_ACCOUNT と REGION は .env.staging.example の値を使った。このテンプレートには、アカウント ID も lookup も無い。
+- 今のテンプレートとの差は、UserIdParam の AllowedPattern（`^[A-Za-z0-9_-]{1,12}$` → `^[A-Za-z0-9._-]{1,20}$`）の 1 行だけだった。
+- AllowedPattern と USER_ID_PATTERN が同じであることを確かめるテストを足した。
+- 確かめたこと: typecheck と build は通った。jest は 124 スイート、1,281 件すべて通った。
+- 新しい決まりにしたがって、私が staging にマージした（1a1b475）。板の #371 は「staging で確かめ」にした。
+- この後:
+  1. ECR に 1.0.28 ができたら、coord に知らせる。
+  2. staging で確かめる（client-t.kido のような ID で作る・進み具合・削除）。確かめるのは coord。
+  3. alphacdk に結果を返す。
+  4. 本番は、alphasys #428 と同じ回に出す。
+
+## 2026-12-14 「.」入りの ID の staging での確かめは、alphasys ＃428 も staging に入ってから
+
+- 古い alphasys は、body.stackName に client-t.kido-stack を送ってくる。1.0.28 は、それを API で作った client-t-kido-stack と比べて、400（「スタック名が合いません」）にする。
+- そのため、「.」入りの ID（client-t.kido など）を staging で確かめるのは、alphasys #428 も staging に入ってからにする。英数字と - だけの ID なら、どちらの版でもこれまでどおり作れる。
+- 最初に coord に「作成と削除は API 側で直っている」と書いたのは誤りだった。訂正を送った。
+
+## 2026-12-14 staging のデプロイは、alphasys ＃428 の ECR を待って 1.0.28 と一緒に上げる（coord）
+
+- coord（alphasystem-coord-win2）によると、alphasys #428 の方式案は、ユーザーが coord で承認した（alphasystem PR #331）。
+- staging の alphasysdeploy は、alphasys の直しも ECR にそろってから、alphaexapi 1.0.28 と一緒に上げる。古い alphasys と 1.0.28 を組み合わせると、「.」入りの ID が 400 になるため。
+- alphaexapi がすること: ECR に 1.0.28 ができたら、coord に知らせる。
+  - #374（1a1b475）のビルドは 18:20 に始まった。記録だけの PR の後のビルド（2 つ）は、すぐ終わっている。

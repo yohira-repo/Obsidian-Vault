@@ -3200,3 +3200,34 @@ alphasystemより、alphadb 0.5.0のpublish完了の連絡あり:
   - メッセージ、PR、コミットに issue の番号を書く。PR は `Refs alphacmc/<repo>#<番号>` の形にする。
   - 新しい案件は coord が issue にする。
 - 本番に出たもの（coord から）: Dockerfile のトークンの直し（#421・#422）が、alphasys 1.0.22 として 09:14 に本番に出た。
+
+## 2026-12-14 スタック名の置き換え（案 3）の方式案を書いた（承認待ち、alphasystem＃271）
+
+- 依頼: alphasystem-design-win2 から。ユーザー決定「案3で進めて、kidotは直した版を待ちます」は、alphasystem の docs/conversations/2026-12-14.md に書かれていることを git show origin/staging で確かめた。
+- 方式案: docs/design/2026-12-14-スタック名に使えない文字を置き換える-方式案.md（Draft PR #429）。
+  - インスタンス名はそのままにする。スタック名にするときだけ、英数字と - 以外の文字を - に置き換える（`toStackName`）。
+  - 直すのは、作成の action と進み具合の 2 か所。版は 1.0.23。
+- 段取り:
+  1. alphaexapi-win2 と規則をすり合わせる（送った。返事待ち）。
+  2. ユーザーがこのセッションで方式案を承認する。
+  3. 実装し、staging にマージする。
+  4. 本番は alphaexapi と同じ回に出す（時刻は alphasystem #267）。
+  5. client-kidot は、直した版が本番に出てから作る。
+  6. 結果は design に返す。
+- 追記（issue は alphacmc/alphasys#428。親 alphasystem#326、alphaexapi は #371）。alphaexapi-win2 とそろえたこと:
+  - 規則: `toStackName` で、英数字と - 以外の文字を - にして -stack を付ける。テストの例 4 つは両方で同じにする。
+  - インスタンス名の上限は 122 文字。
+  - 置き換えた名前が重なったときは、今の作りのまま 400 を返す（409 にはしない）。
+  - WINDOWS_USER_NAME_PATTERN は、両方とも末尾を「.」にしない形にする。
+  - ユーザー ID の決まりは alphaexapi が確かめる。alphasys の画面では足さない。
+- 板の #428 は「方式案の承認待ち（ユーザー）」に動かした。方式案（#429）はユーザーの承認待ち。
+
+## 2026-12-14 スタック名の置き換え（1.0.23）を staging にマージした（alphasys＃428）
+
+- 承認: ユーザーが coord で方式案（#429）を承認した（「承認する (推奨)」）。alphasystem の docs/conversations/2026-12-14.md 392 行目にあることを確かめた。
+- 実装: #431 を staging にマージした（09:26 UTC）。新しいマージの決まりで、このセッションがマージした。
+  - jest は全体で 1480 passed。tsc・eslint・build も通った。
+- 段取り:
+  1. coord が alphasysdeploy の staging を上げる（alphaexapi 1.0.28 と alphasys 1.0.23）。
+  2. client-t.kido のような ID で、作成・進み具合・削除を確かめる。
+  3. 本番は alphaexapi 1.0.28 と同じ回に出す（ユーザーの承認は別に要る）。
