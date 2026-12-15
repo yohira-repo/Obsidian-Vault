@@ -228,7 +228,21 @@
       "canonicalText": "daily-sync ですが、alphasystemをサブ分割したので、その単位での表示にするように変更してください。",
       "images": [],
       "contentDigest": "f22e85508cfe3bc8af95f89f205bd8b5f69c081c30407161216f9aa62a4d2cc0",
-      "providerUserMessageId": "13178d8d-403f-47b1-81be-c963340dd93e"
+      "providerUserMessageId": "13178d8d-403f-47b1-81be-c963340dd93e",
+      "providerAssistantMessageId": "0f52b173-0533-412f-83a4-b14cb3dc8adb"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1797375608942-o3yfk2k",
+      "userTurnOrdinal": 17,
+      "state": "accepted",
+      "localMessageId": "msg-1797375608904-sdq2tjf",
+      "timestamp": 1797375608904,
+      "rawDisplayText": "git pull でいつも同じファイルでエラーします。対応お願いします。",
+      "canonicalText": "git pull でいつも同じファイルでエラーします。対応お願いします。",
+      "images": [],
+      "contentDigest": "0746340ce1e6cbc36b307ac44be8b9ce90834517a96ec34670d44384049548fb",
+      "providerUserMessageId": "98dd5d60-66ab-4746-af68-66b446c67621"
     }
   ]
 }
