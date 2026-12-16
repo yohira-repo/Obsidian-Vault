@@ -3231,3 +3231,22 @@ alphasystemより、alphadb 0.5.0のpublish完了の連絡あり:
   1. coord が alphasysdeploy の staging を上げる（alphaexapi 1.0.28 と alphasys 1.0.23）。
   2. client-t.kido のような ID で、作成・進み具合・削除を確かめる。
   3. 本番は alphaexapi 1.0.28 と同じ回に出す（ユーザーの承認は別に要る）。
+
+## 2026-12-14 スタック名の直し（1.0.23）が本番に出た（alphasys＃428 は完了）
+
+- coord からの共有（12/15 に受けた）。
+  - 18:34: coord が staging に 1.0.23 と alphaexapi 1.0.28 を出した（alphasysdeploy #47）。
+  - ユーザーが staging で次を確かめた。
+    - client-t.kido の作成と削除ができる。
+    - 末尾が「.」の ID は、Windows では画面で止まり、Linux では作れる。
+  - 19:21: 本番に出した（alphasys #433、alphaexapi #380）。19:30 に ECS の入れ替えが終わり、エラーは 0 件。
+- alphasys#428 は完了にして閉じた（閉じていることを確かめた）。
+- 親の alphasystem#326 は、ユーザーが本番で client-t.kido を作れたら閉じる。
+- 12/13 から残っている停止の行（14:40・30 分ごと）と server-yohira の件は、coord がユーザーに聞く。
+
+## 2026-12-15 12/13 の定時停止の確かめの後片付けが終わった
+
+- coord から共有された（ユーザーがしたこと）。
+  - ユーザーが staging の画面で、停止の行（id 1、14:40・30 分ごとにしてあったもの）を消した。
+  - server-yohira は staging にもう無い（coord が EC2 を読んで確かめた）。
+- 12/13 の確かめで残っていた 2 つ（停止の行を元に戻すこと、server-yohira を残すか）は、これで終わり。alphasys の側ですることは無い。

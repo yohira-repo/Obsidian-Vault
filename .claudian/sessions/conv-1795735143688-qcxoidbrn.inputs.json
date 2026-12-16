@@ -243,6 +243,20 @@
       "images": [],
       "contentDigest": "0746340ce1e6cbc36b307ac44be8b9ce90834517a96ec34670d44384049548fb",
       "providerUserMessageId": "98dd5d60-66ab-4746-af68-66b446c67621"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1797375925144-gr808sp",
+      "userTurnOrdinal": 18,
+      "state": "accepted",
+      "localMessageId": "msg-1797375925111-j7rkogx",
+      "timestamp": 1797375925111,
+      "rawDisplayText": "/daily-sync",
+      "canonicalText": "/daily-sync",
+      "images": [],
+      "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
+      "providerUserMessageId": "8344a9f4-2542-4080-a434-e76b0e7e622a",
+      "providerAssistantMessageId": "df09bed1-25ad-41ae-8d19-2bece63c7775"
     }
   ]
 }

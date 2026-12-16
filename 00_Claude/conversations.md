@@ -1528,3 +1528,22 @@ Draft PR [#6](https://github.com/yohira-repo/Obsidian-Vault/pull/6) に、先行
 
 ### 残
 - 他の PC での実施と動作確認（利用者）。
+
+## 2026-12-11 daily-sync の状況一覧を alphasystem の役割（coord/design/docs）単位で出す方針
+
+### 確定
+- 利用者の依頼「alphasystem をサブ分割したので、その単位での表示にする」の対象は、**coord / design / docs の役割分割**（`~/git/alphasystem-wt/<役割>` の作業ツリー、12/11 実装）と確認した（利用者が選択）。alphadocs・alphabsmail の同居ディレクトリの扱い見直しではない。
+- 目的は Daily の「プロジェクト状況」表（状況一覧）を、役割ごとの行で出すこと。
+
+### 調査で分かったこと（コードは未着手・方式案の了解待ち）
+- 会話ミラー（`00_Claude/projects/alphasystem*.md`）は、ファイルのパスからソースを分けるため、すでに alphadocs・alphabsmail は別ファイル。変えるのは状況一覧の行だけ。
+- 作業ツリーを構成表（`alphasystem/CLAUDE.md`）に通常の `../` 行で足すと、`cli.py` の会話収集が同じ内容を別ソースで二重に取り込む（同居ディレクトリで過去に起きた不具合と同じ）。「状況だけ出す・会話は収集しない」種別が要る。
+- 作業ツリーの `.git` はファイルのため、`projects.py` の存在判定（`isdir(.git)`）も直す必要がある。
+- 役割ごとの PR は、PR 名の先頭 `[coord]`・`[design]`・`[docs]` で見分ける決まり。
+
+## 2026-12-16 Vault の git pull が毎回同じファイルで止まる件の対応
+
+### 経緯・決定
+- 原因: daily-sync が `00_Claude/projects/*.md`（ミラー）をローカルで追記し、別 PC が同じファイルを push しているため、pull が「ローカル変更が上書きされる」で止まる。
+- 今回の対応（利用者の依頼「対応お願いします」）: ミラーの変更を stash → pull → 戻す。戻すとき 5 ファイルで衝突したため、origin 側を採用し、daily-sync で不足分を再生成した（stash は残してあり、失われた記録は無い）。
+- 恒久対策（pull 前の自動退避、またはミラー更新を片方の PC に寄せる）は方式案を出す段階。利用者の了解待ち。

@@ -1584,3 +1584,13 @@ alphasystem-b9 から連絡。ユーザーの回答（「それ以外は全部�
   その後、グローバル CLAUDE.md（09:04 更新）に同じ決まりが入っていることを確かめ、以後この決まりで動く。
 - 記録だけの PR #205 を Draft 解除・マージしようとしたが、Claude Code の auto mode の判定で `gh pr ready`・`gh pr merge` が止められた。
   回避はせず、ユーザーに「自分でマージするか、許可のルールを足すか」を確認した。PR #205 はユーザーがマージした（09:42 時点で MERGED）。許可のルールを足すかは未回答。
+
+## 2026-12-15 alphadb の許可の設定に gh pr ready と gh pr merge を足した
+
+- 背景: 12/14、記録だけの PR #205 を CLAUDE.md の決まりどおり自分でマージしようとしたら、Claude Code の auto mode の判定で `gh pr ready`・`gh pr merge` が止められた（#205・#207 はユーザーがマージ）。
+- coord（alphasystem-coord-win2）から、ユーザーの決定「1でお願いします」（許可の設定に足す。alphasystem の `docs/conversations/2026-12-15.md`、PR #358）を受け取った。
+  許可の設定の変更は、coord が伝えた承認で動いてよい範囲（方式案の承認・修正の着手・staging へのマージ）に入らないため、このセッションでユーザーに直接確かめた。
+- **ユーザーの承認**（このセッション、16:28 ごろ）: 「はい、足してください」。
+  - `.claude/settings.local.json` を新しく作り、`permissions.allow` に `Bash(gh pr ready:*)` と `Bash(gh pr merge:*)` を足した。
+  - このファイルはリポジトリに入れない（`.git/info/exclude` に足した。ローカルの設定のため）。
+- マージしてよい PR は今までどおり CLAUDE.md の決まりのとおり（記録だけの PR、承認済みで staging 向けのコードの PR）。本番の DB へのマイグレーションは、今までどおりユーザーの承認を得る。
