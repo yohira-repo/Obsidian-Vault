@@ -632,3 +632,20 @@
   - `npm run synth:native` で合成し、alphaexapi の staging の `cdk.template/Ec2NativeTemplateStack.template.json` と比べた。違いは `UserIdParam` の AllowedPattern と、CDKMetadata（CDK が付ける統計用の値）だけ。
   - 合成したテンプレート（`out/`）は git に入らないので、alphaexapi はマージしたコミットで `npm run synth:native` をして `out/Ec2NativeTemplateStack.template.json` を取り込む。
   - 気づいたこと: `lib/` に tsc が作った `.js` が並んでいて、jest はそちらを先に読む。`npm run build` をしないと、テストは古いコードで動く（今回も build の前は失敗のままだった）。直すかは別に決める。
+- **#63 の完了（coord から、2026-12-15 に知らされた）**: 2026-12-14 のうちに、ユーザーが staging で `client-t.kido` の作成と削除を確かめた（スタック `client-t-kido-stack`、UserIdParam `t.kido`）。19:21 に、alphasys 1.0.23・alphaexapi 1.0.28 と一緒に本番に出た。#63 は 2026-12-14 20:22（JST）に閉じられた。
+  - 本番で `client-t.kido`（kidot）を作れたら、design から知らせが来て、alphasystem#326 を閉じる。旧機と AMI の片付けは、design から頼まれる段取りのまま。
+  - jest が `lib/` の古い `.js` を先に読む件は、ユーザーに「今直すか、先送りにするか」を確かめている（まだ返事は無い）。
+
+## 2026-12-16 旧研修機の片付けの段取り（alphacdk＃66、親 alphasystem＃271）
+
+- **依頼（alphasystem-design-win2 から、2026-12-16）**: 案と日程はユーザーが 2026-12-16 に承認した（「全てOKです。」。alphasystem の docs/conversations/2026-12-16.md「旧研修機の片付け・旧 VPN の AWS 側を消す担当・メールの方式案の 3 点にユーザーが了承した」、alphasystem#396。alphacdk で `git show origin/staging:...` により書かれていることを確かめた）。
+  - 承認されたのは案と日程。旧アカウント・本番の操作は、その日に alphacdk のセッションでユーザーに直接確かめてから行う。終わったら design に知らせる。
+- **段取り**:
+  1. **12/17（木）**: 旧アカウント（profile `alphacmc`、525459588860）の自動起動を止める（旧機が毎朝 8:40 ごろ起動している）。止める前に、何が起動しているか（EventBridge・Lambda・Instance Scheduler など）を読んで示す。yohira の AMI（旧アカウント `ami-037dee41f7f943477`、`snap-0ac1d5182d7d18d6e`）の staging（570024666076）への共有を外す。
+  2. **12/24（木）**: 旧アカウントの旧機（client-*・server-*。client-ishidoyar・server-ishidoyar を含む）を消す。旧アカウントの AMI・スナップショットを消す。
+     - 残すもの: nagamatsuh の AMI（旧アカウント `ami-0a807cd5464b60ed2` とそのスナップショット、本番 `ami-045355eaf93848486`）。新しいユーザー nagamatsuh で入れない件を調べるまで。
+     - 本番にコピーした AMI は範囲外。含めるなら、先に ID の一覧をユーザーに見せて承認を得る。
+- **12/24 に確かめること（alphacdk の気づき）**: 旧アカウントには研修機のほかに、alphaconapp・alphanat-*・alpha-cloud9-eks-ope などがある。「旧機」は研修機（client-*・server-*）だけ、「AMI・スナップショット」は移行で作ったものと研修機のものだけ、と読む。消す前に、実物の ID の一覧をユーザーに見せて、その場で承認を得る。
+- fujitat・kidot の本人の確かめは済んだ（alphasystem の 2026-12-16 の記録、ユーザーの言葉「fujitatとkidotの確認は済んでいます」）。
+- **範囲の確かめ（design から、2026-12-16）**: 範囲の読み方は design の案と同じ。「旧機」は研修機（client-*・server-*）だけ、AMI・スナップショットは移行で作ったものと研修機のものだけ。alphaconapp・alphanat-*・alpha-cloud9-eks-ope などは案に入っていない。
+  - 12/17 の自動起動の停止も、研修機の起動を止めるのが目的。同じ仕組みでほかの機も起動していたら、それは止めずに、読んだ結果をユーザーに示して決めてもらう。

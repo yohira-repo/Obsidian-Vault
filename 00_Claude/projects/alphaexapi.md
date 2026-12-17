@@ -4399,3 +4399,89 @@ alphasystem-coord-win1 から事前に知らされた段取り。このセッシ
 - staging の alphasysdeploy は、alphasys の直しも ECR にそろってから、alphaexapi 1.0.28 と一緒に上げる。古い alphasys と 1.0.28 を組み合わせると、「.」入りの ID が 400 になるため。
 - alphaexapi がすること: ECR に 1.0.28 ができたら、coord に知らせる。
   - #374（1a1b475）のビルドは 18:20 に始まった。記録だけの PR の後のビルド（2 つ）は、すぐ終わっている。
+
+## 2026-12-14 1.0.28 を staging で確かめ、本番に出した（coord から 12/15 に聞いた）
+
+- 18:34: alphasys 1.0.23 と alphaexapi 1.0.28 を、staging に出した（alphasysdeploy #47）。ユーザーが、client-t.kido の作成と削除、末尾の「.」を確かめた。
+- 19:21: 本番に出した（alphaexapi #380・alphasys #433）。#380 は、ユーザーが main にマージした（main の版は 1.0.28）。19:30 に ECS の入れ替えが終わり、エラーは 0 件だった。
+- alphaexapi #371 は、完了にして閉じた。
+- 親の alphasystem #326 は、ユーザーが本番で client-t.kido を作れたら、coord が閉じる。
+- このことは、12/15 に coord（alphasystem-coord-win2）から聞き、#380 と #371 の状態を GitHub で確かめた。
+
+## 2026-12-16 研修 PC（Windows）の作成完了メールに IP アドレスをはっきり書く — 方式案を書いた（承認待ち、＃385）
+
+- coord-f2 から、方式案を作るよう依頼があった。方式案を頼むことはユーザーが了承済み（coord が 3 点を並べて聞いた答えが「全てOKです。」。記録: alphasystem の `docs/conversations/2026-12-16.md`、PR #396。`git show origin/staging:` で確かめた）。実装の承認ではない。
+- 「先に確かめること」（社内から新しい研修機に新しい VPN 経由で RDP で入れるか）は、ユーザーが確かめ済み。本番に出す時期を VPN に合わせる必要は無い。
+- 方式案（全文と、アクセスキーを発行できたとき・できなかったときのメールの見本は #385 のコメント）: https://github.com/alphacmc/alphaexapi/issues/385#issuecomment-7762301714
+  - 直すのは `creation-notice.ts` の `buildWindowsCreatedMessage` の文面と、テスト、版（1.0.29 の想定）だけ。呼び出し側・alphasys・alphacdk・DB は変わらない。
+  - 上の並びに「IP アドレス」の行を足し、「■ 社内(VLAN10・VLAN20)からの接続のしかた」を足す（RDP でその IP に接続、キーとトンネルは要らない）。社外からの接続のしかたは今のまま。
+  - アクセスキーを発行できなかったときも、IP アドレスと社内からの接続のしかたは出す。IP を取れなかったときは `<管理者に確認してください>`。
+  - 判断してほしいこと: 見出しに「VLAN10・VLAN20」を付けるか（案は付ける）、キーが無いときの最後の注意書きを「パスワードが入っています。」にするか（案は直す）、文面 2 通りでよいか。
+- 板の状態を「方式案の承認待ち（ユーザー）」にした。ユーザーへの確認は coord がする。
+- 直すのは、方式案をユーザーが承認してから。
+
+## 2026-12-16 ＃385 の方式案をユーザーが承認し、1.0.29 を staging に出した
+
+- coord-f2 から伝言があった。**ユーザーの言葉**（coord のセッション）: 「お勧めのとおりで、修正を始めて staging に出してください。社内のネットワークからでお願いします。」（記録: alphasystem の `docs/conversations/2026-12-16.md`、PR #399。`git show origin/staging:` で確かめた）
+- 方式案から変えたのは見出しだけ: 「■ 社内のネットワークからの接続のしかた」にし、VLAN10・VLAN20 は書かない。キーが無いときの注意書きは「パスワードが入っています。」にする。ほかは方式案の見本のとおり。
+- 承認の範囲は、staging へのマージと staging に出すこと（alphasysdeploy の staging の版を上げることを含む）まで。**本番は coord がユーザーに改めて確認する。**
+- 直した中身（PR #387、1.0.29、staging にマージ済み）: `creation-notice.ts` の文面、テスト 4 件（キーあり・キーなし 2 通り・IP なし）、版。`<管理者に確認してください>` は定数 `UNKNOWN` にまとめた（表示は変わらない）。
+- 確かめたこと: typecheck 通過、`npx jest` 124 suites / 1283 tests 通過（足したテストは直す前に失敗）、build 通過、変えた 2 ファイルの eslint（LF にして）指摘なし。
+- staging に出した:
+  - 16:56 ECR に `alphasys-backend:1.0.29`（sha256:11f75085…6503a、16016c1）。
+  - alphasysdeploy #48（alphaexapi 1.0.28 → 1.0.29、alphasys は 1.0.23 のまま）をマージ。StagingEcsDeployPipeline は Succeeded、17:01 に ECS（staging-alphasys-unified:134）の入れ替えが COMPLETED。
+- 板の状態を「staging で確かめ」にした。staging での確かめは coord に頼んだ。
+- **つまずき**: `npm run lint` は `--fix` 付きで、関係ない 28 ファイルを書き換えた（改行コードなど）。元に戻した。lint は変えたファイルだけに `npx eslint` で掛ける。
+
+## 2026-12-16 【緊急】添付ファイルがスプレッドシートに変換される件を直し、1.0.30 を staging に出した（＃388）
+
+- coord-f2 から依頼があった。本番で、契約に新しく添付したファイルが表示できない。**ユーザーの言葉**（coord のセッション）: 「はい、その通り進めてください。」（記録: alphasystem の `docs/conversations/2026-12-16.md`「契約の添付ファイルの件（alphaexapi #388）の修正と、本番のログの読み取りを承認」、PR #402。`git show origin/staging:` で確かめた）
+- 承認の範囲は、判定の修正と staging に出すこと（版上げと alphasysdeploy の staging を含む）まで。**含まない**: `download` での export、すでに変換されたファイルの直し（coord が本番のログを読んでから別に案を出す）。本番のログは coord が読む（重ねて読まない）。本番に出す前に、ユーザーに改めて確認する。
+- 原因: `google-drive-folder.service.ts` の `isExcelFile` の 2 つ目・3 つ目が比較になっておらず常に真。PDF なども Google スプレッドシートに変換され、拡張子も外れていた（878d1fa、2026-03-25 から）。
+- 直した中身（PR #390、1.0.30、1.0.29 の上に積んだ）: Excel（xls・xlsx）・CSV のときだけ変換し、ほかは元の形式・元のファイル名で保存する。テストを新しく作り（PDF・Word は変換しない、xls・xlsx・csv は変換する）、PDF・Word のテストが直す前に失敗することを確かめた。typecheck・build 通過、`npx jest` 125 suites / 1288 tests 通過。
+- 直さないもの: Excel を契約・請求に添付した場合は、この後もスプレッドシートに変換され、表示できないまま。
+- staging に出した: 17:12 ECR に `alphasys-backend:1.0.30`（sha256:c20453de…189d7f、d383f3b）→ alphasysdeploy #49（1.0.29 → 1.0.30）→ 17:17 ECS（staging-alphasys-unified:135）COMPLETED。板は「staging で確かめ」。
+- #388 だけを先に本番に出せるか: イメージを作るのは staging のビルドだけで、本番は staging で作った同じイメージを使う。1.0.30 には 1.0.29（#385）が入っている。#388 だけにするには、staging で #385 を戻した版（1.0.31）を作るなど、別の手順が要る。coord に伝えた。
+
+## 2026-12-16 1.0.30 の本番向けの PR（＃392）を作った（マージはユーザー）
+
+- coord-f2 から依頼があった。**ユーザーの言葉**（coord のセッション）: 「はい、本番に出してください。」（記録: alphasystem の `docs/conversations/2026-12-16.md`「alphaexapi 1.0.30（添付の変換の修正）を本番に出すことを承認」、PR #408。`git show origin/staging:` で確かめた）。#385 も一緒に出ること（案 A）はユーザーに伝わっている。
+- staging での確かめ: ユーザーが staging の契約 6436 に PDF を添付して開き直し、表示できた。coord もログで確かめた。#385 の実際のメールは staging ではまだ見ていない。
+- 本番向けの PR: #392（staging → main、1.0.28 → 1.0.30）。main との差分は #388・#385・版・会話の記録だけで、ほかの変更が混ざっていないことを確かめた。
+- **段取り**: 18:00 の定時リリースに合わせて、ユーザーが GitHub で #392 をマージする → 本番の ecr-build が alphasysdeploy の main を 1.0.30 にし、ECS が入れ替わる → 反映が終わるまで、本番で契約と請求に添付しない → coord が反映を確かめる → 契約 6415 の直し方の承認を求める。
+- alphaexapi は、マージと本番の AWS の読み取り・操作をしない（PR を作るところまで）。
+
+## 2026-12-17 Drive の保存先のフォルダを先頭の番号で探せるようにする（＃394、alphasys ＃455）
+
+- coord-f2 から依頼があった。**ユーザーの言葉**（coord のセッション）: 「はい、番号でフォルダを探す修正も進めてください。」（staging に出すまで。記録: alphasystem の `docs/conversations/2026-12-17.md`、PR #446。`git show origin/staging:` で確かめた）
+- 主担当は alphasys-win1。API の形はそのセッションと決める。提案を送り、返事を待っている。
+- 提案した形: 省略できる `matchByNumberLevels`（フォルダ名の配列の 0 始まりの位置の配列。契約・請求は `[1, 2]`）。uploadFileWithFolderName は JSON の文字列、moveWithFolderName は配列で受ける。
+  - 指定した階層は、先頭の「番号_」で今あるフォルダを探す。2 つ以上なら作成日時が最も古いもの。無ければ、渡された名前で今までどおり探して作る。
+  - 省略したときは今と同じ動き。だから alphaexapi を先に staging に出せる。
+- 範囲外: renameFolder・renameFiles と、移動元（previousFolderNames）の探し方、入り済みのファイルの移動、本番に出すこと。
+- **段取り**: alphasys-win1 と形が決まる → alphaexapi 1.0.31 を staging に出す → alphasys-win1 と coord に知らせる → alphasys が呼び出し側を直して staging に出す → ユーザーが staging で確かめる → 本番に出す承認を聞く。
+
+## 2026-12-17 ＃394 の API の形を alphasys-win1 と決めた（提案どおり）
+
+- alphasys は、契約・請求の添付の新規と差し替えで `[1, 2]` を送る。プロジェクトと取引先の編集では指定しない。
+- 検索が失敗したときは、フォルダを作らずエラーにする（テストを足した）。
+- **段取り**: alphaexapi 1.0.31 を staging に出す → 版と入れ替えの完了時刻を alphasys-win1 に知らせる → alphasys 1.0.28 をマージする。alphasysdeploy の version.json は、それぞれ自分の分を上げる。
+
+## 2026-12-17 1.0.31（番号でフォルダを探す、＃394）を staging に出した
+
+- PR #395 をマージ → 15:49 ECR に `alphasys-backend:1.0.31`（1ce8413）→ alphasysdeploy #54（1.0.30 → 1.0.31、alphasys は 1.0.27 のまま）→ 15:54 ECS（staging-alphasys-unified:140）の入れ替えが COMPLETED。板は「staging で確かめ」。
+- typecheck・build 通過、`npx jest` 126 suites / 1301 tests 通過。実物の Drive での番号の検索は、まだ確かめていない（alphasys が `[1, 2]` を送るまで使われない）。
+- **段取り**: alphasys-win1 が alphasys 1.0.28 をマージして staging に出す → ユーザーが staging で確かめる → 本番に出す承認を聞く。
+
+## 2026-12-17 1.0.31 の本番向けの PR（＃397）を作った（マージはユーザー）
+
+- coord-f2 から依頼があった。**ユーザーの言葉**（coord のセッション）: 「はい、すぐ に本番へ出す準備を進めてください。」（alphaexapi 1.0.31 と alphasys 1.0.28 の分。記録: alphasystem の `docs/conversations/2026-12-17.md`。`git show origin/staging:` で確かめた）
+- staging での確かめは済んだ: 名前を変えた「217_テスト」の下の 29_2026 に PDF が入り、新しい取引先のフォルダはできなかった（ユーザーと coord が Drive で確認）。
+- main との差分は、#394・版・会話の記録だけ。
+- **段取り**: ユーザーが利用者に知らせる → ユーザーが #397 を先にマージ → 本番の入れ替わりを確かめる（coord がユーザーの承認を得て読む）→ ユーザーが alphasys 1.0.28 をマージ → 本番の ECS とログの確認。契約 6416 などの PDF の移動は、別に承認を得る。
+- #397 のマージが終わるまで、staging には何もマージしない（この記録の PR も、マージの後にする）。
+
+## 2026-12-17 1.0.31（＃394）が本番に出た（coord から）
+
+- ユーザーが #397 を 16:20:27 にマージ（GitHub で確かめた）。以下は coord-f2 から聞いた結果（記録: alphasystem PR #452）: 16:25:19 に ECS の入れ替えが完了（prod-alphasys-unified:44、backend 1.0.31、2 台とも HEALTHY）。16:20〜16:30 の本番のアプリのログにエラーは 0 件。本番の再確認は不要。
+- **段取り**: ユーザーが alphasys #459（1.0.28）をマージする → 番号でフォルダを探す動きが本番で使われ始める → 本番の画面で確かめる → #394 を閉じる。それまで #394 は開いたままにする。

@@ -2480,3 +2480,25 @@
   - backend・frontend とも、直近 15 分の ERROR は 0 件。
   - ブラウザでの Google ログインは試していない。
 - coord に結果を返した。板の #222 を「完了」にするのは coord。
+
+## 2026-12-17 ファイルを送る画面だけ、WAF の XSS（本文）の検査で止めないようにし、staging に反映した（＃236 の案 1）
+
+- 依頼: coord から。ユーザーの承認「はい、WAF の修正を alphasyscdk に頼んでください。」は、alphasystem の origin/staging の docs/conversations/2026-12-17.md（PR #437）で確かめてから始めた。範囲は staging への反映まで。本番の WAF の変更と #227 は含まない。
+- 原因: PDF の先頭 8KB にある XMP メタデータ（`xmlns:x`・`adobe:ns:meta/`）が、CommonRuleSet の CrossSiteScripting_BODY に当たっていた。
+- 直し方（PR #237）: CrossSiteScripting_BODY をグループの中では Count にし、付いたラベルを見る独自の規則 `BlockXssBodyExceptUploads` で、対象のパス以外を Block する。
+  - 対象: /common/mf-csv、/member/skills/infoset/sheet-upload、/sales/bill/add、/sales/contract/confirm（完全一致）、/sales/bill/edit/、/sales/contract/edit/（前方一致）。
+  - 契約の登録 /sales/contract は、ファイルを確認画面（/sales/contract/confirm）から送るので、対象に入れなかった。
+  - ファイルを送る画面が増えたら、bin/app.ts の WAF_UPLOAD_PATHS に足す。
+  - 本番にも同じパスを渡すが、Count の間は WebACL は変わらない（テストあり）。Block にした時点で同じ設定が効く。
+- deploy:waf:staging: 15:05:19 開始、15:05:27 UPDATE_COMPLETE。差分は WebACL の Rules だけ。
+- 確かめたこと（XMP を入れた PDF に似せた約 200KB の本文を、ログインせずに送った）:
+  - 対象の 6 パス: 反映の前は 403、後は 307（ログイン画面へ）。WAF のログも ALLOW。
+  - 対象外（/login・/sales/contract・/sales/contract/detail/edit/1・/sales/customer/add）: 後も 403。止めたのは BlockXssBodyExceptUploads。
+  - 対象のパスでも、クエリの XSS とヘッダーの log4j は 403 のまま。/api/health・/api/auth/session・/login は 200。
+  - `/sales/contract/edit/../../../login` も 403 だが、止めたのは CommonRuleSet の別の規則で、今回の規則のパスの正規化が効くことまでは確かめられていない。
+- 確かめていないこと: 実際に止められた PDF での保存（ログインが要る。ユーザーへの依頼は coord が出す）。
+- ほかの *_BODY の規則（staging のログ、11/24〜12/17）:
+  - 業務のパスに当たったのは、SizeRestrictions_BODY（Count のまま）と今回の CrossSiteScripting_BODY だけ。GenericLFI_BODY 2 件・GenericRFI_BODY 12 件・ReactJSRCE_BODY 130 件は、業務のパスの外だけ。
+  - ただし、staging で契約の PDF を送った記録は 7 件と少ない。PDF に似せた本文では、`http://IP アドレス` のリンクと `../` の参照が先頭にあると、対象のパスでも 403 になった。LFI・RFI の規則は PDF でも誤検知しうる。
+  - 今回の承認は CrossSiteScripting_BODY の分だけなので、入れていない。案: #227 の前に本番の Count のログ（契約・請求の PDF が多い）でこの 2 つが当たっているかを見て、外すかを決める。本番のログを読むのはユーザーの承認の後。
+- 順番（確定）: #227（本番を Block にする）は #236 の後。12/14 に決めた「12/16 ごろまで staging で見てから」は、これに置き換わる。
