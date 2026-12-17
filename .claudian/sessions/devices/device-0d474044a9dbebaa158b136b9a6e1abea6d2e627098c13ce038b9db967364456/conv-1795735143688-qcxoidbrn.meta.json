@@ -4,7 +4,7 @@
   "title": "Daily syncこのセッションを振り返りました。\n\n**記録すべき内容はありません。**\n...",
   "titleGenerationStatus": "success",
   "createdAt": 1795735143696,
-  "lastActivityAt": 1797376441773,
+  "lastActivityAt": 1797462683191,
   "sessionId": "7e22a6a2-23c2-4ade-9225-a620cc6ee36a",
   "selectedModel": "sonnet",
   "providerState": {
@@ -14,11 +14,11 @@
   "usage": {
     "model": "sonnet",
     "inputTokens": 4,
-    "cacheCreationInputTokens": 922,
-    "cacheReadInputTokens": 242653,
+    "cacheCreationInputTokens": 907,
+    "cacheReadInputTokens": 245918,
     "contextWindow": 1000000,
-    "contextTokens": 243579,
-    "percentage": 24,
+    "contextTokens": 246829,
+    "percentage": 25,
     "contextWindowIsAuthoritative": true
   }
 }
