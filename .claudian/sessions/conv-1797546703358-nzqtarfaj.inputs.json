@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "conversationId": "conv-1797546703358-nzqtarfaj",
+  "records": [
+    {
+      "schemaVersion": 1,
+      "id": "msg-1797546703393-pd1gfy8",
+      "userTurnOrdinal": 1,
+      "state": "accepted",
+      "localMessageId": "msg-1797546703356-i3ol0q7",
+      "timestamp": 1797546703356,
+      "rawDisplayText": "Obsidianのgit push が失敗します。マージしてください。",
+      "canonicalText": "Obsidianのgit push が失敗します。マージしてください。",
+      "context": {
+        "linkedContent": {
+          "path": "01_Daily/2026-12-18.md"
+        }
+      },
+      "images": [],
+      "contentDigest": "ebb587d3e23111643319a8b9aa002c1af852fe77a49b0cb51a3171cee1ab7ad3",
+      "providerUserMessageId": "ef9c5f6b-cf0b-4da1-9e39-f40b914dbe7f",
+      "providerAssistantMessageId": "82e5a268-b1cf-433e-a2b5-105296b0f889"
+    }
+  ]
+}
