@@ -9822,6 +9822,11 @@ docs-a5 から、ドキュメント統合の回答待ちのうち 2 件を調整
 - docs/design/PENDING.md の行に #271 を書き足した。行は #268（PENDING を板に置き換える）に合わせて後で外す。
 
 - **ユーザーが docs の PR #275・#292・#295・#299 をマージした**（staging）。coord が alphasystem の staging → main の Draft PR #301 を作った（パネルの板の 2 列、tools/redmine-sync、12/14 の記録。main とはぶつからない）。main 向けなのでマージはユーザー。マージの後、各 PC で `~/git/alphasystem` を `git pull` して VS Code を開き直す（win2 は coord が pull する）。
+- **ユーザーが alphasystem #301（staging → main）をマージし、alphasystem 系のセッションを pull して開き直した**（2026-12-14）。
+  - ほかのセッションについて coord の見解: 作業はそのまま続けてよい。開き直すまでは、パネルの板の 2 列が出ず、CLAUDE.md も古いまま（coord が伝えた承認を受けず、ユーザーに直接確かめる）。作業の切れ目で開き直す。
+  - win1 は、開き直す前に `~/git/claude-config` で `git pull` と `.\sync.ps1 push` が要る（claude-config #21 の分）。win2 のセッションは開き直すだけでよい。
+  - 実装中の alphaexapi-win2（1.0.27・alphasystem #266）は、途中で止めない。
+  - win2 の `~/git/alphasystem` は main ではなく staging に切り替わっている（CLAUDE.md は main のままと決めている）。中身は staging の方が新しいので表示に支障はないが、main に戻すかをユーザーに聞いた。
 
 ## 2026-12-14 PENDING.md の「予定・後回し」を見直して issue にした（alphasystem ＃268）
 
@@ -9918,15 +9923,6 @@ docs-a5 から、ドキュメント統合の回答待ちのうち 2 件を調整
   - coord も確かめた: タスクは HEALTHY、alphaexapi コンテナは HEALTHY（alphasys は healthCheck が無いので UNKNOWN）、TG は staging-alphasys-frontend-tg だけ。
   - alphasyscdk が ALB を通して確かめた: /api/health・/api/auth/providers・/api/auth/session・/login は 200、POST /api/get-role はシークレット無しで 401（alphasys に届いている）。ERROR は 0 件。ブラウザでの Google ログインはまだ。
 - 次の段取り（決まった順のまま）: ユーザーが staging でブラウザから一度ログインして確かめる → 本番の exapi 1.0.27（alphaexapi の staging → main の PR、ユーザーがマージ）→ 本番の cdk（alphasyscdk がそのときにユーザーに直接確かめる）。本番の 2 つは同じ回にしない。
-- **ユーザーが staging でブラウザからログインできることを確かめた**（2026-12-14、「staging でログインを確認しました」）。
-- coord が本番リリースの Draft PR alphaexapi #370（staging → main、1.0.27）を作った。マージはユーザー。マージ後は coord が本番の ecr-build → alphasysdeploy main → MainEcsDeployPipeline を確かめる（読むだけ。本番リリースの承認に含まれない本番の読み取りは、そのときに確かめる）。本番の cdk（alphasyscdk #222）はこのあと別の回。
-- **ユーザーが alphaexapi #370 をマージした**（2026-12-14 12:38、本番リリース 1.0.27）。**本番のビルドと ECS の入れ替えを coord が読むだけで確かめることを、ユーザーが承認した**（「OK」）。coord が本番の ecr-build → alphasysdeploy main → MainEcsDeployPipeline → ECS の入れ替え・起動のログ・ERROR を確かめる。
-- **本番の alphaexapi 1.0.27 が出た**（2026-12-14）。coord が読むだけで確かめた: alphasysdeploy main が 12:40:25 までに `{"alphasys":"1.0.22","alphaexapi":"1.0.27"}` になり、MainEcsDeployPipeline は 12:44:06 に全段 Succeeded。ECS は 12:44:07 に COMPLETED（prod-alphasys-unified:37、2/2）。イメージは alphasys-frontend:1.0.22 と alphasys-backend:1.0.27。2 つのタスクとも「Nest application successfully started」（12:40:49・12:41:02）。直近 20 分の ERROR は backend・frontend とも 0 件。
-- 次は本番の cdk（alphasyscdk #222）。同じ回にはしないと決めているので、次の回（18:00）以降に、alphasyscdk がユーザーに直接確かめてから deploy する。
-- 板: coord が alphaexapi #364 を「完了」にして閉じ、alphasyscdk #222 を「本番の承認待ち（ユーザー）」に動かした。alphasyscdk-win1 に、本番の exapi が出たこと・本番の cdk deploy は次の回（18:00）以降・deploy の前にユーザーに直接確かめることを伝えた。
-- **#222 の本番の cdk: ユーザーが alphasyscdk-win1 のセッションで直接承認した**（2026-12-14、ユーザーの言葉「18:00以降、その段取りで本番に出してください」。記録は alphasyscdk の docs/conversations/2026-12-14.md、PR #229）。
-  - 段取り: (1) alphasyscdk の staging → main の PR #230 をユーザーがマージする。(2) 18:00 以降に alphasyscdk が diff:prod を見てユーザーに見せ、想定どおりなら deploy:prod（ProductionStack だけ）を流す。(3) 結果を coord に返す。
-  - 板の #222 は「本番の承認待ち（ユーザー）」のまま。deploy して確かめた後に coord が「完了」に動かし、親の alphasystem #266 も閉じる。
 
 ## 2026-12-14 旧研修機の移行の確かめの結果と client-fujitat の追加（design、alphasystem＃271）
 
