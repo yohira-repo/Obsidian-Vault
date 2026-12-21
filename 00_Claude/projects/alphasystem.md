@@ -11022,3 +11022,60 @@ alphasyscdk-win1 からの連絡。PR alphacmc/alphasyscdk#247 を staging に�
 - これは段取りを始めることへの go サインで、本番の操作そのものの承認ではない。本番の NAT の IP の読み取り・本番の SSM への登録・deploy:prod は、alphasyscdk-win1 がそれぞれユーザーに直接承認を得る。
 - 順番: alphasyscdk が本番の NAT の IP を読む → ユーザーが win1 の alphaexapi/.env.prod に本番用の鍵を入れる（登録スクリプトを動かす PC。鍵は会話に貼らない）→ alphasyscdk がドライランで確かめてから本番の SSM に JAPANPOST の 2 件を登録 → deploy:prod（backend は 1.0.31 のまま。新しい値を渡すだけ）→ coord に知らせる → alphaexapi の 1.0.33 をリリースで本番に出す（alphasysdeploy の main へのマージはユーザー）→ 本番の画面で確かめる → 1 か月後に zipcode テーブルを消す。
 - 本番の SSM に鍵が無いまま deploy:prod すると alphaexapi が起動しないので、SSM の登録を deploy:prod より先にする。
+
+## 2026-12-21 本番の NAT の IP と、本番の AUTH_SECRET のずれ（＃477）
+
+- alphasyscdk-win1 が、ユーザーの承認（「はい」）を得て本番の NAT の IP を読んだ: 54.65.168.17 と 13.197.37.65。本番の JAPANPOST_SOURCE_IP は "54.65.168.17,13.197.37.65" になる。
+- 本番のドライランは成功 28 / スキップ 0 / 失敗 0。JAPANPOST の 2 件は win1 の alphaexapi/.env.prod から読めた。
+- cdk diff ProductionStack（alphasyscdk main eb9d304。#247・#250 はユーザーが 09:15 に main にマージ済み）で変わるのは、ECS の実行ロールの権限（JAPANPOST の 2 件の読み取り）と、タスク定義の置き換え（JAPANPOST の 3 つ）だけ。WAF などは混ざっていない。
+- 見つかったこと: /alpha/prod/alphasys/AUTH_SECRET だけ、win1 の alphasyscdk/.env.prod と本番の SSM の値が違う。28 件をまとめて登録すると、本番の AUTH_SECRET が上書きされ、ログイン中の人のセッションが切れるおそれがある。今回は JAPANPOST の 2 件だけを登録するので触らない。別の案件にした（https://github.com/alphacmc/alphasystem/issues/496）。
+- 次: alphasyscdk-win1 がユーザーに、本番の SSM への 2 件の登録と deploy:prod の承認を求めている。
+
+## 2026-12-21 日本郵便の鍵を本番の SSM に登録して反映した（＃477）
+
+- ユーザーの承認（alphasyscdk-win1 で直接）: 「はい」（JAPANPOST の 2 件だけを登録し、続けて本番に deploy する、という問いへの答え）。記録は alphasyscdk の docs/conversations/2026-12-21.md。
+- 10:50 に /alpha/prod/alphaexapi/JAPANPOST_CLIENT_ID・CLIENT_SECRET を登録した。AUTH_SECRET には触っていない。
+- 10:51〜10:56 に deploy:prod（main eb9d304）した。タスク定義は :46（backend は 1.0.31 のまま）で、2 つとも HEALTHY。/api/health・/login は 200。
+- 次: coord が alphaexapi-win2 に、alphasysdeploy の main 向けの PR（backend 1.0.33）を頼んだ。staging と main の差に、ほかの版が混ざっていないかも確かめてもらう。main へのマージはユーザー → ユーザーが本番の画面で確かめる。
+- #496 が片付くまでは、本番で登録スクリプトを 28 件まとめて --apply しない。
+
+## 2026-12-21 日本郵便の API の本番リリースの PR（＃477、訂正あり）
+
+- 訂正: 上の段で「alphasysdeploy の main 向けの PR」と書いたのは誤り。12/4 から、本番は alphaexapi の staging → main をマージすると、本番のビルド（scripts/release-prod.sh）が alphasysdeploy の main の version.json を書き換える仕組み（alphasysdeploy の README）。前回の 1.0.31（alphaexapi #397）と同じ。
+- alphaexapi-win2 が alphaexapi #411（staging → main、1.0.33）を作った。コードの差は #401・#405 だけ。書き換わるのは alphaexapi の版だけ（1.0.31 → 1.0.33）で、alphasys は 1.0.28 のまま。
+- 板の #477 を「本番の承認待ち」にした。次: ユーザーが #411 をマージ → ユーザーが本番の画面で確かめる（うまくいかなければ、alphaexapi がユーザーの承認を得て本番の CloudWatch を読む）。
+
+## 2026-12-21 本番の AUTH_SECRET は SSM が正、win1 の .env.prod を合わせた（＃496）
+
+- ユーザーの決定（alphasyscdk-win1 で直接）: 「AUTH_SECRET は、本番の SSM が正です。」
+- ユーザーの承認「はい」を得て、alphasyscdk-win1 が win1 の alphasyscdk/.env.prod の AUTH_SECRET を本番の SSM の値に合わせた（値は表示せず、SSM には書いていない）。win1 では本番の 28 件すべてが .env.prod と同じになった。
+- win2 の .env.prod は確かめていない。本番の登録スクリプトは win1 で動かす。
+- #496 を閉じた。記録は alphasyscdk の docs/conversations/2026-12-21.md。
+
+## 2026-12-21 日本郵便の API（alphaexapi 1.0.33）を本番に出した（＃477）
+
+- ユーザーが alphaexapi #411 を 11:13 にマージした。11:14 に本番のビルドが alphasysdeploy の main を書き換えた（alphaexapi 1.0.31 → 1.0.33、alphaexapi@e2df2fc）。
+- 板の #477 を「本番で確かめ（ユーザー）」にした。ユーザーが 11:22 ごろから、本番の社員情報の変更依頼の画面で郵便番号から住所が入るかを確かめる。
+- 本番の切り替え日は 2026-12-21。zipcode テーブルは 1 か月残し、**2027-01-21 以降**に消す（alphadb。本番の DB のマイグレーションはユーザーの承認を得る）。
+
+## 2026-12-21 日本郵便の API を本番で確かめた（＃477 完了）
+
+- ユーザーが本番の画面で確かめた: 「本番環境で確認しました。」（11:24 ごろ）
+- #477 を閉じ、板を「完了」にした。alphaexapi #399・alphasyscdk #246 は、それぞれのセッションに閉じるよう伝えた。
+- 残り: zipcode テーブルを消す件は alphadb #215 にした（#477 の子。2027-01-21 以降。本番の DB はユーザーの承認を得る）。
+
+## 2026-12-21 WAF の本番の Block を、最初の営業日まで確かめた（alphasyscdk ＃227・＃236 完了）
+
+- ユーザーの依頼: 「WAF の件の本番の確認を進めてください」（本番の WAF のログの読み取り。coord が win2 の prod プロファイルで、読むだけ）。
+- 見た範囲: aws-waf-logs-prod-alphasys、2026-12-18 18:21（Block にした時刻）〜 2026-12-21 11:40 ごろ。WAF のログは BLOCK・COUNT だけを残す設定（ALLOW は残らない）。
+- BLOCK は 1,081 件。ほとんどが IP の評判の規則（AmazonIpReputationList）と、/.env・/admin/config.php・/boaform などの探りの通信。
+- 業務のパスで止まったのは /login・/sales/customer/add の 12/18 18:21:45 の分だけで、これは alphasyscdk-win1 が Block を確かめるためにわざと送った要求（User-Agent が waf-check-227-prod）。それ以外に、業務のパス（/api・/_next・/sales・/member など）の BLOCK は 0 件。独自の規則 BlockXssBodyExceptUploads が業務を止めたことも無い（ほかの 1 件は外国からの /sdk）。
+- 板の #227・#236 を「完了」にした。issue は alphasyscdk-win1 に閉じてもらう。
+
+## 2026-12-21 WAF の日次レポートとバックアップの確認を 7:00 の 1 通にまとめたい（急ぎではない）
+
+ユーザーの言葉:
+> これも急ぎではないですが、毎日チャットでWAFログ速報とバックアップ通知がありますが、これを統合して7:00に1回だけにしたいです。
+
+- 今の作り: WAF の日次レポートが 7:00（WafStack）、バックアップの確認が 7:30（ProductionBackupStack）。別々の Lambda から Google Chat に 1 通ずつ送っている。
+- alphacmc/alphasyscdk#260 を立てて板に載せた（調査中・修正・低）。方式案は alphasyscdk に頼む。コードの修正は、方式案をユーザーが承認してから。

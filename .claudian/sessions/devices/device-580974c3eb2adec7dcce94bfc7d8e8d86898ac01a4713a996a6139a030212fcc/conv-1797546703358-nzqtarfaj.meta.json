@@ -4,7 +4,7 @@
   "title": "Merge Obsidian git repositoryObsidian Vault の g...",
   "titleGenerationStatus": "success",
   "createdAt": 1797546703360,
-  "lastActivityAt": 1797546738888,
+  "lastActivityAt": 1797830759224,
   "sessionId": "5d13541a-99d6-47cc-b945-10f120471dbd",
   "selectedModel": "sonnet",
   "providerState": {
@@ -14,11 +14,11 @@
   "usage": {
     "model": "sonnet",
     "inputTokens": 4,
-    "cacheCreationInputTokens": 1138,
-    "cacheReadInputTokens": 49918,
+    "cacheCreationInputTokens": 1128,
+    "cacheReadInputTokens": 62915,
     "contextWindow": 1000000,
-    "contextTokens": 51060,
-    "percentage": 5,
+    "contextTokens": 64047,
+    "percentage": 6,
     "contextWindowIsAuthoritative": true
   }
 }

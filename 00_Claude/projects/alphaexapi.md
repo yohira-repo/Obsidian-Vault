@@ -4609,3 +4609,29 @@ alphasystem-coord-win1 から事前に知らされた段取り。このセッシ
   - issue にはしない。
 - staging の確認はこれで終わり。
 - 本番（.env.prod・本番の SSM・deploy:prod・リリース）は、段取りが決まったら coord から知らせが来る。
+
+## 2026-12-21 1.0.33 の本番リリースの PR（＃411）を作った（＃399）
+
+- coord から知らせがあった。本番の SSM 登録（10:50）と deploy:prod（10:51〜10:56、:46、backend は 1.0.31 のまま）は、alphasyscdk がユーザーの承認を得て済ませた。
+  - 本番の `JAPANPOST_SOURCE_IP` は、本番の NAT の IP 2 つ。
+- coord の依頼は「alphasysdeploy の main 向けの PR」だった。しかし alphasysdeploy の README に「staging → main の PR はしない」とある。本番は、alphaexapi の staging → main をマージすると、本番のビルドが alphasysdeploy の main の version.json を書き換える仕組み。そのため、前回（#397）と同じく **alphaexapi の staging → main の PR #411** を作った。coord に伝えた。
+- ほかの版が混ざらないことを確かめた。
+  - alphaexapi の main との差は、コードが #401・#405 だけ。そのほかは md だけ。
+  - 本番のビルドが書き換えるのは、version.json の `alphaexapi` だけ（1.0.31 → 1.0.33）。
+  - alphasys の版は、main・staging とも 1.0.28 で変わらない。
+- 段取り:
+  1. ユーザーが #411 をマージする（Claude はマージしない）。
+  2. 本番が入れ替わる。
+  3. ユーザーが、本番の画面で郵便番号から住所が入るかを確かめる。
+  4. 本番の CloudWatch は、ユーザーの承認を得てから読む。
+  5. 本番の切り替えから 1 か月後に、zipcode テーブルを消す。
+
+## 2026-12-21 1.0.33 が本番に出て、ユーザーが本番の画面で確かめた。＃399 を閉じた
+
+- PR #411 は、12/21 11:13 にユーザーがマージした（main は 1.0.33）。
+- ユーザーが本番の画面で確かめた（coord 経由）: 「本番環境で確認しました。」（11:24 ごろ）。
+- 閉じたもの: alphasystem #477（coord が閉じた。記録は alphasystem #502）、alphaexapi #399（このセッションが閉じた）。板は「完了」にした。
+- 本番の CloudWatch は読んでいない。ユーザーの承認を得ていないため。
+- zipcode テーブルを消す件は、alphadb #215（2027-01-21 以降）に移した。
+  - 12/21 の時点で、main に zipcode テーブルを読むコードは無い（`prisma.zipcode` の呼び出しも、alphadb の `Zipcode` の型も使っていない）。
+  - 消すときに、もう一度確かめる。

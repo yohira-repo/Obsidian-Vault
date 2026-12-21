@@ -2621,3 +2621,57 @@
   6. 承認を得て deploy:prod（backend は 1.0.31 のまま）。SSM の登録より前には deploy しない。
   7. coord に知らせる → coord が alphaexapi に 1.0.33 のリリースを頼む（main へのマージはユーザー）。
 - 1 と 2（読むだけ）の承認をユーザーに求めた。まだ答えは無い。
+
+## 2026-12-21 ＃246 本番の NAT の IP・SSM のドライラン・cdk diff（読み取りだけ）
+
+- ユーザーの承認: 「はい」（本番の AWS を読み、NAT の 2 つの IP を調べ、SSM の値を比べ、cdk diff を出すこと）。10:45 ごろから読み取った。本番には何も書いていない。
+- 本番の NAT の Elastic IP: 54.65.168.17（publicSubnet1）と 13.197.37.65（publicSubnet2）。JAPANPOST_SOURCE_IP は "54.65.168.17,13.197.37.65" になる。coord に知らせた。
+- 登録スクリプトのドライラン（本番アカウント）: 成功 28 / スキップ 0 / 失敗 0。JAPANPOST の 2 件は alphaexapi/.env.prod から読めた（各 32 文字）。
+  - python の -I を付けると PYTHONIOENCODING が効かない。-X utf8 で動かした。
+- 本番の SSM と、値を出さずに比べた: 25 件は同じ。JAPANPOST の 2 件は無い。**/alpha/prod/alphasys/AUTH_SECRET だけ、alphasyscdk/.env.prod と値が違う。**
+  - スクリプトで 28 件を --apply すると AUTH_SECRET が上書きされ、ログイン中のセッションが切れるおそれがある。今回は JAPANPOST の 2 件だけを登録するので触らない。どちらが正しいかは、別に確かめる。
+- cdk diff ProductionStack（main eb9d304）: ECS の実行ロールの権限（JAPANPOST 2 件の読み取り）と、タスク定義の置き換え（JAPANPOST の 3 つ）だけ。WAF などの変更は無い。テンプレートの画像の版は 1.0.22/1.0.27→1.0.28/1.0.31 と出るが、動いているタスク定義 :45 はもう 1.0.28/1.0.31 なので、版は変わらない。
+- 次: ユーザーに承認を求める → 本番の SSM に JAPANPOST の 2 件だけを登録 → deploy:prod → coord に知らせる。
+
+## 2026-12-21 ＃246 本番の SSM に日本郵便の鍵 2 件を登録し、ProductionStack を deploy した
+
+- ユーザーの承認: 「はい」（本番の SSM に JAPANPOST の 2 件だけを登録し、続けて本番に deploy すること）
+- 10:50:03 に、本番（938812705475）の SSM に /alpha/prod/alphaexapi/JAPANPOST_CLIENT_ID・JAPANPOST_CLIENT_SECRET を SecureString で登録した（値は alphaexapi/.env.prod、各 32 文字）。登録後、27 件が .env.prod と同じ。AUTH_SECRET だけ違うのは前と同じで、触っていない。
+- main（eb9d304）で cdk diff ProductionStack をやり直し、前の結果と同じことを確かめた。
+- 10:51:53 に npm run deploy:prod を始め、10:56:47 に UPDATE_COMPLETE。新しいタスク定義は :46（frontend 1.0.28・backend 1.0.31 のまま）。タスク 2 つが 10:54〜10:55 に起動し、RUNNING・HEALTHY。/api/health と /login は 200。
+- :46 の backend の環境変数: JAPANPOST_SOURCE_IP = "54.65.168.17,13.197.37.65"。secrets に JAPANPOST_CLIENT_ID・JAPANPOST_CLIENT_SECRET がある。
+- 次: coord に知らせる → coord が alphaexapi に 1.0.33 の本番リリースを頼む（main へのマージはユーザー）。
+- 残り: /alpha/prod/alphasys/AUTH_SECRET が alphasyscdk/.env.prod と違う件は、どちらが正しいかを別に確かめる。それまで、本番でスクリプトを 28 件まとめて --apply しない。
+
+## 2026-12-21 本番の AUTH_SECRET は本番の SSM が正
+
+- ユーザーの決定: 「AUTH_SECRET は、本番の SSM が正です。」
+- つまり alphasyscdk/.env.prod の AUTH_SECRET が古い。このままスクリプトで本番を 28 件まとめて --apply すると、正しい値が古い値で上書きされる。
+- 対応の提案（ユーザーの承認待ち）: 本番の SSM の値を読み、表示せずに alphasyscdk/.env.prod の AUTH_SECRET に書き写す。書いたあと、本番の 28 件すべてが .env.prod と同じになることを確かめる。本番の SSM には書かない。
+- それまでは、本番でスクリプトを 28 件まとめて --apply しない。
+
+## 2026-12-21 alphasyscdk/.env.prod の AUTH_SECRET を本番の SSM の値に合わせた
+
+- ユーザーの承認: 「はい」（本番の SSM から AUTH_SECRET を読み、手元の alphasyscdk/.env.prod の AUTH_SECRET の行をその値に書き換えること）
+- 本番の SSM の値を読み、表示せずに .env.prod の 14 行目（AUTH_SECRET=）だけを書き換えた。長さは前後とも 64 文字。引用符なし・改行 LF のまま。本番の SSM には書いていない。.env.prod は git の管理外なので、元の値は残っていない。
+- 書き換えたあと、本番の 28 件すべてが .env.prod と同じになった。これで、本番でスクリプトを 28 件まとめて --apply しても、値は変わらない。
+
+## 2026-12-21 ＃246 を閉じた
+
+- coord から連絡: alphaexapi 1.0.33 が本番に出て、ユーザーが本番の画面で確かめた。ユーザーの言葉: 「本番環境で確認しました。」（11:24 ごろ。alphasystem docs/conversations/2026-12-21.md、#502。origin/staging で確かめた）。alphasystem #477 と、AUTH_SECRET の件（alphasystem #496）は閉じた。
+- alphasyscdk #246 を閉じ、板の「状態」を「完了」にした。
+
+## 2026-12-21 ＃227・＃236（本番の WAF の Block）を閉じた
+
+- coord から連絡: ユーザーの依頼「WAF の件の本番の確認を進めてください」で、coord が win2 から本番の WAF のログを読んだ（読むだけ。alphasystem docs/conversations/2026-12-21.md、origin/staging で確かめた）。
+  - 範囲: aws-waf-logs-prod-alphasys、12/18 18:21〜12/21 11:40 ごろ。BLOCK は 1,081 件で、ほとんどが IP の評判の規則と探りの通信（/.env・/admin/config.php など）。
+  - 業務のパスの BLOCK は、12/18 18:21:45 に私が確かめのために送った /login・/sales/customer/add（UA waf-check-227-prod）だけ。BlockXssBodyExceptUploads が業務を止めたことも無い。
+- これで、12/18 に残っていた「次の営業日に業務のパスの BLOCK を確かめる」は終わり。私が本番のログを読む必要はなくなった。
+- alphasyscdk #227・#236 を閉じた（板は coord が「完了」にしてある）。
+
+## 2026-12-21 ＃260 WAF の日次レポートとバックアップの確認を 1 通にまとめる方式案
+
+- coord から依頼（急ぎではない）。ユーザーの言葉: 「毎日チャットでWAFログ速報とバックアップ通知がありますが、これを統合して7:00に1回だけにしたいです。」（alphasystem docs/conversations/2026-12-21.md、#504）
+- 方式案: docs/superpowers/specs/2026-12-21-daily-report-merge-design.md。推奨は案 1（本番の WAF の Lambda が 7:00 に、バックアップの確認の Lambda を呼んで本文を受け取り、1 通で送る。片方が失敗しても、もう片方の結果と失敗の行を送る）。
+- ユーザーに決めてほしいこと: 送り先の Chat のスペース、staging の WAF レポートの扱い（推奨: 問題があるときだけ送る）、案 1 でよいか。
+- コードはユーザーの承認後に直す。本番の deploy は 3 回に分ける（Backup で text モードを足す → WAF → Backup の 7:30 を消す）。それぞれユーザーの直接の承認を得る。
