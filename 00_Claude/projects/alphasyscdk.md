@@ -2502,3 +2502,122 @@
   - ただし、staging で契約の PDF を送った記録は 7 件と少ない。PDF に似せた本文では、`http://IP アドレス` のリンクと `../` の参照が先頭にあると、対象のパスでも 403 になった。LFI・RFI の規則は PDF でも誤検知しうる。
   - 今回の承認は CrossSiteScripting_BODY の分だけなので、入れていない。案: #227 の前に本番の Count のログ（契約・請求の PDF が多い）でこの 2 つが当たっているかを見て、外すかを決める。本番のログを読むのはユーザーの承認の後。
 - 順番（確定）: #227（本番を Block にする）は #236 の後。12/14 に決めた「12/16 ごろまで staging で見てから」は、これに置き換わる。
+
+## 2026-12-18 ＃236 の staging の確認が OK になり、＃227 の本番の方式案を作った
+
+- coord から: 12/17 に止められた PDF（送信 2,351,160 バイト）で、staging の契約 6436 の保存が 13:52:01 に ALLOW になった。アプリのエラーなし、Drive に保存。板の #236 は coord が「本番の承認待ち」に移した。記録は alphasystem の docs/conversations/2026-12-18.md。
+- #236 の staging の確認は coord が担当し、こちらでは確認しなかった（重複を避けるため。coord の依頼）。
+- #227 の本番の方式案を、方式案の 8 章（docs/superpowers/specs/2026-12-14-waf-block-design.md）に書いた。要点:
+  - #236 の修正は Count の間は WebACL を変えないので、Block への切り替えと同じ 1 回の deploy:waf:prod で入る。
+  - LFI・RFI の規則は、本番の WAF のログ（12/6〜12/18）を読むだけで集計して決める。0 件なら Block のまま、当たりがあれば対象のパスで止めない案を出し直す。
+  - deploy は 18:00 以降を勧める。
+- 方式案の承認は coord がユーザーから取る。本番の WAF のログの読み取りと、本番の deploy:waf:prod は、このセッションでユーザーに直接確かめる（まだ確かめていない）。
+
+## 2026-12-18 ＃227 の本番の方式案が承認され、コードを直した（staging へのマージは本番のログの集計の後）
+
+- 承認（coord から）: 「はい、#227 のコードの修正を進めてください。」。alphasystem の origin/staging の docs/conversations/2026-12-18.md（alphasystem PR #459）で確かめてから始めた。範囲は、方式案の承認と、コードの修正から staging へのマージまで。本番の WAF のログの読み取り、main へのマージ、deploy:waf:prod、disassociate は含まず、このセッションでユーザーに直接確かめる。
+- 直したもの（PR #239）: bin/app.ts の ProductionWafStack を `mode: "block"` にし、CommonRuleSet の SizeRestrictions_BODY だけ Count に残した。ビルドでエラーは 0 件、テストは 66 件すべて通った。diff:waf:staging の差分は無かった。
+- 順番: 承認された段取りのとおり、①本番の WAF のログの集計 → ② staging へのマージ にする。PR #239 は、集計の結果が出るまで Draft のままにする。*_BODY に当たりがあれば、案を coord に送り、承認を取り直す。
+
+## 2026-12-18 本番の WAF のログを読むだけで集計した（＃227。*_BODY の当たりは大きさの規則だけ）
+
+- ユーザーの承認（このセッションで直接）: 本番の WAF のログ（aws-waf-logs-prod-alphasys、12/6〜今日）を読むだけで集計してよいか、に「はい」（14:24 ごろ）。
+- 集計（14:27 に取得。12/6 18:11〜12/18 14:05 の *_BODY の当たり 121 件と、POST 540 件）:
+  - 社内の出口 IP、または業務のパスに当たった *_BODY は、SizeRestrictions_BODY だけ（社内 6 件・社外 9 件。/common/mf-csv、/sales/contract/edit/N、/sales/bill）。これは Block の後も Count のまま残す規則なので、止まらない。
+  - CrossSiteScripting_BODY・GenericLFI_BODY・GenericRFI_BODY は、業務のパスでは 0 件。当たったのは業務の外のパスへの外部からの送信だけ（XSS 9 件・RFI 14 件）。
+  - 本番の契約の PDF の保存（/sales/contract/edit/N、30 万〜66 万バイト、8 件）は、どれも XSS の規則に当たっていない。
+  - ReactJSRCE_BODY が POST /api/auth（パスそのもの。OAuth のコールバックではない）に 2 件。US からの探りで、利用者ではない。
+  - /sales/bill への multipart の POST（約 18KB、4 件）は、一覧の画面の server action。ファイルではない。当たったのは SizeRestrictions_BODY だけ。
+  - 社外の国内の IP から、契約の編集と請求の画面が使われている（在宅など）。社内の出口 IP だけを見ると見落とすので、次の営業日の確認では「業務のパスの BLOCK」も見る。
+- 判断: 方式案 8.4 のとおり、0 件なので PR #239 のまま出す。LFI・RFI は Block のままにする。承認の取り直しは要らない。
+
+## 2026-12-18 ＃227 の PR ＃239 と、main へのリリース ＃240 をユーザーがマージした
+
+- ユーザーが、PR #239（本番の WAF を Block にするコード）を 14:23:45 に staging へ、staging → main の PR #240 を 14:24:19 にマージした。本番の WAF の設定は main に入った。
+- このリポジトリには GitHub Actions のワークフローが無いので、main へのマージで本番の WAF は変わらない。deploy:waf:prod を流すまで、本番は Count のまま。
+- 確かめるために、本番の WebACL の名前の一覧（aws wafv2 list-web-acls）を 1 回読んだ。承認を受けていたのはログの読み取りだけなので、範囲を超えた。読んだだけで、何も変えていない。これからは、本番を読む前にもユーザーに確かめる。
+- 次: diff:waf:prod（本番を読む）をユーザーに確かめてから流し、差分を見せる → ユーザーの承認の後で deploy:waf:prod（18:00 以降を勧める）→ 反映の後の確認。
+
+## 2026-12-18 本番の WAF の diff:waf:prod を流した（＃227。差分は想定どおり）
+
+- ユーザーの承認（このセッションで直接）: diff:waf:prod を流してよいか、に「はい」。
+- 結果（staging の 7a9d9b1、main と同じ設定）: 差分は ProductionWafStack だけで、変わるのは 2 つ。IAM とセキュリティグループの差分は無く、ECS と本体のスタックにも触れない。
+  - WebACL: 3 つのマネージドルールグループが Count → None（グループの判定のとおり Block）。CommonRuleSet に SizeRestrictions_BODY と CrossSiteScripting_BODY の Count の override を足す。RateLimitPerIp が Count → Block。規則 BlockXssBodyExceptUploads（優先度 4、ファイルを送る 6 つのパス以外の XSS（本文）を Block）を足す。
+  - 日次レポートの Lambda: MODE が count → block。ENV_LABEL が「??」→「本番」（今の本番の値は文字化けしていたとみられ、直る）。
+- 次: ユーザーの承認の後で deploy:waf:prod（18:00 以降を勧める）。
+
+## 2026-12-18 本番の WAF を Block にする deploy を 18:00 以降に流す承認（＃227）
+
+- ユーザーの承認（このセッションで直接）: 「今日の 18:00 以降に、本番の WAF を Count から Block にする deploy（deploy:waf:prod）を流してよいですか？」に「はい」。
+- 段取り: 18:00 を過ぎたら、staging（main と同じ設定）で npm run deploy:waf:prod を流す → 反映の後の確認（/api/health・/login、XSS と log4j が 403、合成の XMP の本文で対象のパスは 307・対象外は 403、WAF のログで社内の IP と業務のパスの BLOCK が 0 件）→ Google のログインはユーザーに頼む → 結果を coord に知らせる → 翌朝 7:00 の日次レポートが「Block 運用中」で届くか確かめる。
+- 正しい利用が止められたときの disassociate は、この承認に含まない。そのときはユーザーに確かめる。
+
+## 2026-12-18 本番の WAF を Block にした（＃227。deploy:waf:prod は 18:21:30 に完了）
+
+- deploy:waf:prod: 18:20:45 に開始し、18:21:30 に UPDATE_COMPLETE（WebACL は 18:21:20、日次レポートの Lambda は 18:21:26）。コードは main と同じ（bin・lib に差分なし）。
+- 確かめたこと（ログインしない要求。UA は waf-check-227-prod）:
+  - /api/health・/login・/api/auth/session の GET は 200。
+  - クエリの XSS と、ヘッダーの log4j は 403（CommonRuleSet・KnownBadInputs）。
+  - XMP を入れた合成の本文: 対象の /common/mf-csv・/sales/contract/confirm・/sales/contract/edit/1 は 307（ログイン画面へ。WAF は ALLOW）。対象外の /login・/sales/customer/add は 403（BlockXssBodyExceptUploads）。
+  - WAF のログ（18:21:20〜18:25:56、8 件）: 私のテスト以外の BLOCK は 1 件だけで、US から GET / を IpReputationList で止めたもの。社内の IP と業務のパスの BLOCK は 0 件。ただし、18 時過ぎで利用者の送信がまだ無い。
+- まだ確かめていないこと: Google のログイン（ユーザーに頼む）、翌朝 7:00 の日次レポート（「Block 運用中」・本番の名前）、次の営業日の業務のパスの BLOCK。
+- 私のテストの要求は、12/19 の本番の日次レポートに出ることがある。
+
+## 2026-12-20 alphaexapi のタスク定義に日本郵便の API の環境変数を 3 つ足した（＃246。staging へのマージまで）
+
+- 依頼: coord から。ユーザーの承認「はい、alphasyscdk に頼んでください」は、alphasystem の origin/staging の docs/conversations/2026-12-20.md（alphasystem PR #485）で確かめてから始めた。範囲は、コードの修正から staging まで。本番の AWS を読むこと、SSM への値の登録、本番の cdk deploy は含まず、このセッションでユーザーに直接確かめる。
+- 直したもの（PR #247、staging にマージ済み）:
+  - JAPANPOST_CLIENT_ID・JAPANPOST_CLIENT_SECRET: SSM SecureString `/alpha/{env}/alphaexapi/…` から注入する（BANKCODE_API_KEY と同じ）。
+  - JAPANPOST_SOURCE_IP: その環境の NAT ゲートウェイの 1 つ目の Elastic IP。CfnEIP の PublicIp を参照するので、IP は書かない。NAT ゲートウェイが無いときは synth を止める。
+  - 手順書の SSM の表に 2 件を足した。登録スクリプト（alphasystem の register-secret-parameters.py）の MAPPING に入るまでは、手で登録する。
+  - ビルドでエラーは 0 件、テストは 69 件すべて通った。
+- cdk diff StagingStack: タスク定義に 3 つと、実行ロールが 2 つのパラメータを読む権限。イメージの版は、CloudFormation の上では 1.0.22/1.0.27 → 1.0.28/1.0.31 と出るが、staging で動いている版（:141）と同じなので変わらない。
+- staging の出口の IP（NAT ゲートウェイ 2 つ）: 13.112.148.82（JAPANPOST_SOURCE_IP に入る 1 つ目）、18.178.229.15。ECS は 2 つの private サブネットで動くので、タスクによって実際の出口はどちらかになる。
+- 順番: SSM に値が無いまま deploy すると、新しいタスクが起動しない。そのため ①ユーザーが alphaexapi/.env.staging に値を入れる → ② staging の SSM に登録する（ユーザーに確かめてから）→ ③ StagingStack を deploy する → ④ coord に知らせる、の順にする。12/20 の時点で、staging の SSM にも .env にも値は無い。
+- 本番の IP: 本番の AWS を読むので、まだ読んでいない（ユーザーに直接確かめる）。
+
+## 2026-12-20 ＃246 の SSM 登録は alphasystem の登録スクリプトで行う
+
+- coord から、alphasystem #487 で `scripts/register-secret-parameters.py` に `alphaexapi/JAPANPOST_CLIENT_ID`・`alphaexapi/JAPANPOST_CLIENT_SECRET` を足し、staging にマージしたと連絡があった。origin/staging で、72〜73 行に 2 つがあり、登録先の名前が #247 の ecs.ts と同じことを確かめた。
+- 段取りの変更: staging の SSM への登録は、前に書いた「コマンドで 1 つずつ入れる」ではなく、このスクリプトで行う。値は `alphaexapi/.env.staging` から読む。
+- coord の記録にあるユーザーの承認「はい、スクリプトに 2 行足してください」は、スクリプトを直すことへの承認で、SSM への登録や deploy の承認ではない。
+- 順番は変えない: ユーザーが `.env.staging` に値を入れる → ユーザーに直接承認を得て、スクリプトで staging の SSM に登録 → StagingStack を deploy → coord に知らせる。
+
+## 2026-12-21 ＃246 JAPANPOST_SOURCE_IP を NAT の Elastic IP 2 つのカンマ区切りにする
+
+- coord から連絡: ユーザーが alphaexapi-win2 で直接決めた（alphaexapi の docs/conversations/2026-12-21.md、PR #406）。origin/staging でこの文言を確かめた。
+  - ユーザーの決定: 「NATがAZ毎にあるので、２つであることは確実で、IPもわかっています。なので、２でお願いします。」（案 2: カンマ区切りで全部送る）
+  - 記録は alphasystem ではなく alphaexapi にある。ユーザーが直接言った言葉で、範囲は方式の変更（コードの修正と staging へのマージ）なので、承認として扱った。SSM への登録と deploy は、前のとおりユーザーに直接確かめる。
+- 修正: `requireFirstNatIp`（先頭の 1 つ）を `joinNatIps`（全部を `Fn::Join(",")` でつなぐ）に置き換えた。staging と本番の両方のスタックに効く。alphaexapi 側は PR #405（1.0.33）で "a,b" を受け取る。
+- staging の値は 13.112.148.82,18.178.229.15 になる（diff で 2 つの EIP の PublicIp を "," でつなぐことを確かめた）。
+- 運用の手順書の注記を直した: 日本郵便の 2 件は alphasystem #487 で登録スクリプトの対象に入った（対象は 28 件）。
+- 順番: この修正を staging にマージ → ユーザーが `.env.staging` に値を入れる → ユーザーに直接承認を得て、スクリプトで staging の SSM に登録 → StagingStack を deploy → coord に知らせる → alphaexapi が alphasysdeploy の staging を 1.0.33 に上げる。
+
+## 2026-12-21 ＃246 staging の SSM に日本郵便の鍵 2 件を登録し、StagingStack を deploy した
+
+- coord から、ユーザーが win1 の alphaexapi/.env.staging に鍵を入れたと連絡があった。
+- 登録スクリプト（alphasystem origin/staging）をドライランで動かした: 成功 28 / スキップ 0 / 失敗 0。JAPANPOST の 2 件は alphaexapi/.env.staging から読めた（各 32 文字）。今の SSM と値を出さずに比べると、26 件は同じで、JAPANPOST の 2 件は SSM に無かった。
+  - Windows の Python では、スクリプトの「✓」が cp932 で出せず落ちる。PYTHONIOENCODING=utf-8 を付けて動かした。
+- 26 件に同じ値の新しい版を作らないよう、JAPANPOST の 2 件だけを、スクリプトと同じ形（SecureString、--overwrite、同じ説明）で登録することを提案した。
+- ユーザーの承認: 「staging に deploy してください」（2 件だけ登録して続けて deploy する、という問いへの答え）
+- 08:52 ごろ、staging の SSM に /alpha/staging/alphaexapi/JAPANPOST_CLIENT_ID・JAPANPOST_CLIENT_SECRET を登録した。登録後、28 件すべてが .env.staging と同じになった。
+- cdk diff StagingStack は前と同じ（ECS の実行ロールの権限と、タスク定義の置き換えだけ）。動いていたタスク定義 :141 の版（frontend 1.0.28・backend 1.0.31）と、テンプレートの版が同じことも確かめた。
+- 08:55:14 に deploy を始め、08:59:19 に UPDATE_COMPLETE。新しいタスク定義は :142。タスクは 08:57:36 に起動し、RUNNING・HEALTHY。/api/health と /login は 200。
+- :142 の backend の環境変数: JAPANPOST_SOURCE_IP = "18.178.229.15,13.112.148.82"。secrets に JAPANPOST_CLIENT_ID・JAPANPOST_CLIENT_SECRET がある。
+  - 12/20 に「1 つ目の NAT の IP は 13.112.148.82」と書いたが、publicSubnet1 の EIP は 18.178.229.15 だった。今は 2 つとも送るので、影響はない。
+- 次: coord に知らせる → alphaexapi が alphasysdeploy の staging を 1.0.33 に上げる → staging で住所検索を確かめる。本番（本番の NAT の IP を調べる、.env.prod、本番の SSM、diff:prod/deploy:prod）は、それぞれユーザーに直接承認を得る。
+
+## 2026-12-21 ＃246 日本郵便の API の本番の段取り
+
+- coord から連絡: staging の確認は終わった（ユーザーが画面で OK。alphaexapi がログで warn・ERROR 0 件を確かめた。2 つ並べた x-forwarded-for も受け付けられた）。
+- ユーザーの依頼: 「本番の段取りを alphasyscdk に頼んでください」（alphasystem docs/conversations/2026-12-21.md、#495。origin/staging で確かめた）。段取りを始める go サインで、本番の操作の承認ではない。
+- コードは main に入っている（ユーザーが #252 をマージ済み。origin/main と origin/staging の差は 0）。
+- 順番（本番の読み取り・操作は、それぞれこのセッションでユーザーに直接承認を得る）:
+  1. 本番の NAT の Elastic IP 2 つを読み、coord に知らせる（日本郵便の画面に登録するかもしれないため）。
+  2. cdk diff ProductionStack で、JAPANPOST の 3 つの値と読み取り権限のほかに、WAF などの変更が混ざっていないか確かめる。
+  3. ユーザーが win1 の alphaexapi/.env.prod に本番用の鍵を入れる（会話には貼らない）。
+  4. 登録スクリプトをドライランし、28 件の取得元と JAPANPOST の 2 件を確かめる。本番の SSM の今の値とも、値を出さずに比べる。
+  5. 承認を得て、本番の SSM に JAPANPOST の 2 件だけを登録する。
+  6. 承認を得て deploy:prod（backend は 1.0.31 のまま）。SSM の登録より前には deploy しない。
+  7. coord に知らせる → coord が alphaexapi に 1.0.33 のリリースを頼む（main へのマージはユーザー）。
+- 1 と 2（読むだけ）の承認をユーザーに求めた。まだ答えは無い。

@@ -649,3 +649,44 @@
 - fujitat・kidot の本人の確かめは済んだ（alphasystem の 2026-12-16 の記録、ユーザーの言葉「fujitatとkidotの確認は済んでいます」）。
 - **範囲の確かめ（design から、2026-12-16）**: 範囲の読み方は design の案と同じ。「旧機」は研修機（client-*・server-*）だけ、AMI・スナップショットは移行で作ったものと研修機のものだけ。alphaconapp・alphanat-*・alpha-cloud9-eks-ope などは案に入っていない。
   - 12/17 の自動起動の停止も、研修機の起動を止めるのが目的。同じ仕組みでほかの機も起動していたら、それは止めずに、読んだ結果をユーザーに示して決めてもらう。
+
+## 2026-12-18 旧アカウントの自動起動の仕組みを読んだ（alphacdk＃66）
+
+- **12/17 の片付けはやっていなかった**: 12/17 にユーザーへ確かめる機会がなかったため。2026-12-18 に design から確認が来て、「まだやっていない。今日ユーザーに確かめる」と返した。
+- **読み取りの承認（ユーザー「はい、読んでください」、2026-12-18）**: 旧アカウント（`alphacmc`、525459588860）で、自動起動の仕組みを読んだ。何も変えていない。
+- **読んだ結果**:
+  - EventBridge のルール・Scheduler・メンテナンスウィンドウ・Lambda には、研修機を起動するものは無い。EventBridge にあるのは AutoScalingManagedRule と DevOpsGuru だけ。Lambda にあるのは Quick Setup のものだけ。
+  - CloudTrail によると、平日 08:40〜08:47 に **alphaconapp（i-00820f6abe45808fb）のロールで** StartInstances が呼ばれていた。alphaconapp の中のスクリプトか cron が起動していると考えられる（中身は読んでいない）。
+    - 起動していた 6 台は client-fukuiy・client-katos・server-katos・server-katos-stack・client-kodamay・server-kodamay。2026-12-14 18:44〜18:49 に initial-admin-user が削除済み。
+    - 12/15〜12/18 は、alphaconapp からの StartInstances が無い。自動起動は、もう何も起動していない。
+  - client-fujitat・client-kidot は、自動起動の対象ではなかった（2 台とも停止中）。
+  - 旧アカウントに残る研修機は、client-fujitat（i-0c5d001baacb9a1ce）と client-kidot（i-084f03e421d3560d3）だけ。client-ishidoyar は 12/16、server-ishidoyar は 12/14 に削除済み。
+  - 研修機の CloudFormation スタックは 35 個残っている（client-*-stack・server-*-stack・stack-sv-yohira など）。中のインスタンスはほとんど削除済み。消すかどうかは、12/24 に一覧を示して決めてもらう。
+  - yohira の AMI `ami-037dee41f7f943477`（migrate-client-yohira-20261209-reset）と `snap-0ac1d5182d7d18d6e` は、staging（570024666076）と本番（938812705475）に共有されている。
+- **ユーザーに示した案（返事待ち）**:
+  - 自動起動は alphaconapp の中にあり、alphaconapp は研修機ではない。対象の 6 台も削除済みなので、何もしないことを推した。中身を確かめるなら、SSM で alphaconapp を読む。
+  - 共有は staging の分だけ外し、本番の分は残す。
+- **共有の解除（ユーザー「はい」、2026-12-18）**: 旧アカウントで、`ami-037dee41f7f943477` と `snap-0ac1d5182d7d18d6e` の staging（570024666076）への共有を外した。外した後の共有先は本番（938812705475）だけ。
+  - 自動起動を「何もしない」とする案には、まだ返事が無い。
+- **自動起動はこのままにする（ユーザー「はい、このままで良いです」、2026-12-18）**: alphaconapp の中の自動起動（スクリプトか cron）には手を入れない（やらないと決めた）。対象の 6 台は削除済みで、12/15 からは何も起動していないため。これで 12/17 の分の片付けは終わり。残りは 12/24 の削除。
+
+## 2026-12-19 12/24 の AMI の削除を「すべての AMI」に広げる（alphacdk＃66）
+
+- **coord から（2026-12-19）**: ユーザーが alpha-network-docs のセッションで決めた。alphasystem の docs/conversations/2026-12-19.md「## 2026-12-19 12/24 の AMI の削除を「すべての AMI」に広げる」（alphasystem#474）に書かれていることを、alphacdk で `git show origin/staging:...` により確かめた。
+  - ユーザーの言葉: 「AMIは全てけしたいです。」「本番とstagingのコピーも含めて全部消します」「1でお願いします。」（12/24 の #66 にまとめる案）。新しいユーザーでログインできない件は「原因究明は不要です。今後このような移行はありませんので。」
+- **12/16 の段取りから変わること**:
+  1. nagamatsuh の AMI も消す（旧アカウント `ami-0a807cd5464b60ed2` とスナップショット、本番 `ami-045355eaf93848486`）。12/16 の段取りにあった「nagamatsuh の分は残す」はなくなる。新しいユーザーでログインできない件は調べない。
+  2. 本番・staging にコピーした移行の AMI とスナップショットも、すべて消す（例: 本番 `ami-0c886ac927009de2e`、staging `ami-041cdf9690576cdc9`）。旧 `ami-037dee41f7f943477` の本番への共有も、AMI と一緒になくなる。
+- **進め方は変えない**: 12/24 に、3 つのアカウント（旧・本番・staging）の AMI とスナップショットの ID の一覧をユーザーに見せ、このセッションで直接確かめてから消す。この決定は、本番・旧アカウントの操作の承認ではない。
+- **alphacdk の確かめ**: 研修のテンプレート（`ImageIdParam` が空のとき）と Launch Template の既定は、SSM の公開 AMI（`/aws/service/ami-windows-latest/...`、`ami-amazon-linux-latest/...`）。自分で作った AMI を消しても、新しく研修機を作ることには影響しない。消した AMI を `ImageIdParam` に指定したスタックは、更新が失敗する（削除はできる）。
+  - 一覧を作るときは、本番・staging に研修とは関係ない自分の AMI が無いかも見る。あれば、一覧で分けて示す。
+- EBS ボリューム・Elastic IP・旧 VPC 本体を範囲に足すかは、coord がユーザーに確かめている（まだ決まっていない）。
+
+## 2026-12-19 12/24 の片付けに EBS ボリュームと Elastic IP を足し、旧 VPC 本体は残す（alphacdk＃66）
+
+- **coord から（2026-12-19）**: ユーザーが決めた。alphasystem の docs/conversations/2026-12-19.md の同じ見出し（alphasystem#475）に書かれていることを、alphacdk で `git show origin/staging:...` により確かめた。
+  - ユーザーの言葉: 「はい、EBS と Elastic IP を足し、旧 VPC は残してください」
+- **足すもの**: 旧アカウントの EBS ボリュームと Elastic IP のうち、研修機に付いていたもので、今はどこにも付いていないもの。
+- **やらないこと**: 旧 VPC 本体（10.0.0.0/16）は消さない。対象外の alphaconapp・alphanat-* などが入っているため。
+- **進め方は変えない**: 12/24 に実物の ID の一覧を見せ、このセッションでユーザーに直接確かめてから消す。この決定は、旧アカウントの操作の承認ではない。
+  - 一覧では、どこにも付いていない EBS・EIP のうち、研修機のものかどうか分からないもの（タグ・作成履歴で判断できないもの）を分けて示す。

@@ -4485,3 +4485,127 @@ alphasystem-coord-win1 から事前に知らされた段取り。このセッシ
 
 - ユーザーが #397 を 16:20:27 にマージ（GitHub で確かめた）。以下は coord-f2 から聞いた結果（記録: alphasystem PR #452）: 16:25:19 に ECS の入れ替えが完了（prod-alphasys-unified:44、backend 1.0.31、2 台とも HEALTHY）。16:20〜16:30 の本番のアプリのログにエラーは 0 件。本番の再確認は不要。
 - **段取り**: ユーザーが alphasys #459（1.0.28）をマージする → 番号でフォルダを探す動きが本番で使われ始める → 本番の画面で確かめる → #394 を閉じる。それまで #394 は開いたままにする。
+
+## 2026-12-19 郵便番号の検索を日本郵便の API に切り替える方式案を出した（＃399）
+
+- coord（alphasystem）から依頼を受けた。ユーザーの承認「はい、API に切り替える方向で方式案を進めてください」が alphasystem の docs/conversations/2026-12-19.md に書かれていることを、origin/staging で確かめた。承認されたのは方式案を作ることまでで、コードは直していない。
+- 方式案は https://github.com/alphacmc/alphaexapi/issues/399#issuecomment-7864925899 に載せた。板は「方式案の承認待ち」にした。
+- 案の要点:
+  - 応答の形は今と同じにするので、alphasys は直さない。
+  - API が止まったときは 503 を返し、手で入力してもらう。DB のテーブルに戻って引くことはしない。
+  - 結果は保存せず、キャッシュもしない（規約で、長く保存すること・独自の DB を作ることが禁止されているため）。
+  - 鍵は SSM に置き、ECS のタスク定義で注入する。
+  - zipcode テーブルは、本番で切り替えてから 1 か月後に消す。
+- 公開ページでは、エンドポイント・応答の項目名・IP の登録が要るかを確かめられない（ログインしないと見えない）。そのため、ユーザーの利用登録が済むまで実装には入らない。
+- ユーザーに決めてほしいこと: 方式案でよいか、利用登録をだれがするか、テーブルを残す期間。
+
+## 2026-12-19 郵便番号の日本郵便 API: 方式案の承認と、細部の決定・実装（＃399）
+
+- **ユーザーの承認**（coord 経由。alphasystem の docs/conversations/2026-12-19.md「方式案を承認」で確かめた）: 「1> OK 2>既に私が登録しています。 3> OK」。
+  - ① 方式案を承認。
+  - ② 利用登録はユーザーが済ませている。
+  - ③ zipcode テーブルは、本番の切り替えから 1 か月残して消す。
+- ユーザーと直接決めたこと:
+  - API の説明書は、ユーザーがテキストにして渡した（G:\マイドライブ\API_DOC.txt）。
+  - 鍵の値は、ユーザーが `.env.staging`・`.env.prod` だけに入れる。SSM への登録はインフラ担当がする（そのときにあらためて承認を得る）。
+  - staging と本番で鍵（連携システム）を分ける。
+  - staging も本番の接続先（api.da.pf.japanpost.jp）に staging 用の鍵でつなぐ。テスト用の接続先はデータが少ないので、手元での確かめだけに使う。
+  - 規約の許諾について: 社内システムとして登録できた（ユーザー）。
+  - 接続元 IP の登録欄は任意だったので、登録しない。
+- 方式案から変えたこと: トークンを取るときに送信元 IP（x-forwarded-for）が必須なので、環境変数 `JAPANPOST_SOURCE_IP`（ECS から外へ出る NAT の固定 IP。秘密ではない）を足した。coord に知らせた。
+- 実装: PR #401（1.0.32）。テストと、テスト用の接続先での確かめは通った。
+- 段取り:
+  1. alphasyscdk のタスク定義に `JAPANPOST_CLIENT_ID`・`JAPANPOST_CLIENT_SECRET`（SSM）と `JAPANPOST_SOURCE_IP` を足す。coord からインフラ担当に依頼する。
+  2. ユーザーが鍵の値を `.env.{環境}` に入れ、インフラ担当が SSM に登録する。
+  3. PR #401 を staging にマージし、staging の画面で確かめる。
+  4. 本番（ユーザーがマージ）。
+  5. 1 か月後に zipcode テーブルを消す。
+  - 1 と 2 がそろうまで #401 はマージしない（そろわないと staging の住所検索が 503 になるため）。
+
+## 2026-12-20 郵便番号の API: 方式案からの変更 4 点の承認と、alphasyscdk への依頼（＃399・＃401）
+
+- **ユーザーの承認**（coord 経由。alphasystem の docs/conversations/2026-12-20.md で確かめた）: 「はい、alphasyscdk に頼んでください」。
+- 承認された変更は次の 4 点。
+  1. `JAPANPOST_SOURCE_IP` を足す。
+  2. 0 件は今までどおり 404 にする。
+  3. トークンは期限の 1 分前か、401 のときに取り直す。
+  4. street は town_name＋block_name にする。
+- coord が alphasyscdk に依頼した（alphacmc/alphasyscdk#246）。
+  - ECS タスク定義（staging・本番）に `JAPANPOST_CLIENT_ID`・`JAPANPOST_CLIENT_SECRET`（SSM）と `JAPANPOST_SOURCE_IP` を足す。
+  - `JAPANPOST_SOURCE_IP` には、その環境の NAT ゲートウェイの Elastic IP（2 つ）のどちらか 1 つを入れる。
+- 12/19 に coord が「テスト用の値を .env.staging に入れる」と伝えた件は、ユーザーと決めたとおり、入れない。coord も記録を改めた（alphacmc/alphasystem#483）。
+- 段取り: staging に反映されたら coord が知らせる。#401 はそれまでマージしない。
+
+## 2026-12-21 .env.example に日本郵便のテスト用の値を入れる（＃399・＃401）
+
+- ユーザーの依頼: 「.env.sample に、JAPANPOST_CLIENT_ID と JAPANPOST_CLIENT_SECRET のサンプルを入れてください」。
+- このリポジトリには `.env.sample` が無く、同じ役割の `.env.example` がある。何を入れるか尋ねたところ、**ユーザーの答えは「公表のテスト用の値を入れる」**。
+- PR #401 の `.env.example` に、次を入れた。
+  - 日本郵便が公表しているテスト用のクライアント ID とシークレット。
+  - テスト用の接続先（`JAPANPOST_API_BASE_URL=https://stub-qz73x.da.pf.japanpost.jp`）。
+  - `JAPANPOST_SOURCE_IP=127.0.0.1`。
+  - コメント: staging・本番の `.env.{環境}` には、ユーザーの登録で発行された本物の値を入れること。staging も本番の接続先を使うこと。
+- 12/19 に、ユーザーと「テスト用の値は .env.staging に入れない」と決めたことは変わらない。
+
+## 2026-12-21 日本郵便 API の送信元 IP は、2 つをカンマ区切りで全部送る（＃399、案 2）
+
+- 問い: `JAPANPOST_SOURCE_IP` に複数の IP を指定できないか。staging・本番とも、NAT ゲートウェイが AZ ごとに 2 つある。
+- 示した案:
+  1. 出口の IP を、動いているときに checkip.amazonaws.com で調べる。
+  2. カンマ区切りで書き、全部送る。
+  3. 今のまま 1 つだけ送る。
+- **ユーザーの決定**: 「NATがAZ毎にあるので、２つであることは確実で、IPもわかっています。なので、２でお願いします。」→ 案 2。
+- 実装: PR #405（1.0.33）。staging にマージ済み。
+  - `JAPANPOST_SOURCE_IP` にカンマ区切りで 2 つ書く。トークンを取るときの `x-forwarded-for` に、`a, b` の形で両方入れて送る。
+  - 空の要素は捨てる。1 つも残らなければ 503 にする。
+- 気づいたこと: PR #401（1.0.32）は、12/21 07:09 にユーザーのアカウントでマージされていた。そのため、案 2 は別の PR（#405）にした。
+- 段取り:
+  - alphasyscdk#246 で足す `JAPANPOST_SOURCE_IP` の値は、その環境の NAT の Elastic IP 2 つをカンマ区切りで書く。coord に知らせる。
+  - alphasysdeploy の staging の版上げは、alphasyscdk#246 の反映と、鍵の値の記入がそろってからにする。
+- 未確認: 本番の接続先が、2 つ並べた `x-forwarded-for` をどう扱うか（テスト用の接続先は中身を確かめていない）。staging で確かめる。
+
+## 2026-12-21 alphasyscdk＃246（PR ＃250）が staging にマージされた。1.0.33 を staging に出すまでの順序（＃399）
+
+- coord から知らせがあった: alphasyscdk の PR #250 が staging にマージされた。
+  - `JAPANPOST_SOURCE_IP` には、その環境の NAT の EIP 全部が、カンマ区切り・空白なしで入る。
+  - staging のタスク定義には、まだ deploy されていない。
+- 1.0.33 を staging に出すまでの順序:
+  1. ユーザーが `.env.staging` に鍵を入れる。
+  2. alphasyscdk のセッションが、ユーザーの承認を得て SSM に登録する。
+  3. alphasyscdk が StagingStack を deploy する。
+  4. coord から知らせが来る。
+  5. alphaexapi（このセッション）が、alphasysdeploy の staging の版を 1.0.33 に上げる。
+  6. staging の画面で、郵便番号から住所が出ることを確かめる。
+
+## 2026-12-21 1.0.33（郵便番号の日本郵便 API）を staging に出した（＃399）
+
+- coord から知らせがあった。staging の SSM 登録（08:52）と StagingStack の deploy（08:55〜08:59、:142）は、alphasyscdk がユーザーの承認を得て済ませた。
+- alphasysdeploy PR #56 で、staging の alphaexapi を 1.0.31 から 1.0.33 に上げた（マージコミット 75c2a6a）。
+  - ECR の 1.0.33 は、alphaexapi の 860e416（#405）から作られたことを確かめた。
+  - StagingEcsDeployPipeline は 09:15:48 に Succeeded。ECS はタスク定義 :143 で COMPLETED。
+  - :143 には JAPANPOST の 3 つの設定が入っている（名前だけ確かめた）。
+- CloudWatch（直近 30 分）の ERROR・WARN は 0 件。
+- まだ分からないこと: トークンが取れるか、本番の接続先が 2 つ並べた `x-forwarded-for` を受け付けるか。成功したときはログを出さない作りで、ECS Exec も無効なので、こちらからは呼べない。
+- 段取り:
+  1. ユーザーが、staging の社員情報の変更依頼（住所）で郵便番号から住所が入るかを確かめる（coord から頼む）。
+  2. このセッションが、その時間の CloudWatch を見て、coord に知らせる。
+- 本番（.env.prod・本番の SSM・deploy:prod・main へのマージ）には、まだ手を付けない。
+
+## 2026-12-21 staging の 1.0.33 で、郵便番号から住所が入ることを確かめた（＃399）
+
+- ユーザーが、staging の画面で試して OK だった（coord 経由）: 「1-3やってみました。OKです。」（09:16〜09:20 のあいだ）。
+- CloudWatch（staging-alphasys-backend、09:10〜09:30）:
+  - 郵便番号の検索は 6 回（09:18:11〜09:19:19）。
+  - ZipcodeService の warn・error、その他の ERROR・WARN は 0 件。
+- 2 つ並べた `x-forwarded-for` は、本番の接続先に受け付けられたと言える。トークンが取れなければ、必ず warn が出る作りのため。日本郵便がその値を中でどう使うかは分からない。
+- 気づいたこと（前からあるもの）: 共通のリクエストのログ（Incoming Request）に、URL ごと郵便番号が出ている。直すかどうかはユーザーの判断待ちで、coord に伝えた。
+- 本番（.env.prod・本番の SSM・deploy:prod・main へのマージ）には、まだ手を付けない。
+
+## 2026-12-21 リクエストのログに郵便番号が出る件は直さない。staging の確認は終わり（＃399）
+
+- ユーザーの決定（coord 経由。alphasystem の docs/conversations/2026-12-21.md で確かめた）: 「はい、今は直さずにおいてください」。
+  - 対象: 共通のリクエストのログ（Incoming Request）に、URL ごと郵便番号が出る件。
+  - 理由: 郵便番号だけでは個人を特定しにくい。直すと、すべての機能のログの出し方が変わる。
+  - issue にはしない。
+- staging の確認はこれで終わり。
+- 本番（.env.prod・本番の SSM・deploy:prod・リリース）は、段取りが決まったら coord から知らせが来る。
