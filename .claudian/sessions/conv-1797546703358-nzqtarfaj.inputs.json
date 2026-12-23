@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "conversationId": "conv-1797546703358-nzqtarfaj",
+  "records": [
+    {
+      "schemaVersion": 1,
+      "id": "msg-1797546703393-pd1gfy8",
+      "userTurnOrdinal": 1,
+      "state": "accepted",
+      "localMessageId": "msg-1797546703356-i3ol0q7",
+      "timestamp": 1797546703356,
+      "rawDisplayText": "Obsidianのgit push が失敗します。マージしてください。",
+      "canonicalText": "Obsidianのgit push が失敗します。マージしてください。",
+      "context": {
+        "linkedContent": {
+          "path": "01_Daily/2026-12-18.md"
+        }
+      },
+      "images": [],
+      "contentDigest": "ebb587d3e23111643319a8b9aa002c1af852fe77a49b0cb51a3171cee1ab7ad3",
+      "providerUserMessageId": "ef9c5f6b-cf0b-4da1-9e39-f40b914dbe7f",
+      "providerAssistantMessageId": "82e5a268-b1cf-433e-a2b5-105296b0f889"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1797830242615-6t4hgdd",
+      "userTurnOrdinal": 2,
+      "state": "accepted",
+      "localMessageId": "msg-1797830242600-gh8o7bb",
+      "timestamp": 1797830242600,
+      "rawDisplayText": "/dailt-sync",
+      "canonicalText": "/dailt-sync",
+      "images": [],
+      "contentDigest": "1ccd75fba35cbcc4b8b4b00505d44ff336a7823784cdd56bb5051b7043861a63",
+      "providerUserMessageId": "17f4661e-8638-4972-8e9b-d5afdb6f29ce",
+      "providerAssistantMessageId": "69ba9d55-12e0-4edf-b8ee-c401299985c0"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1797830252046-qia7ty6",
+      "userTurnOrdinal": 3,
+      "state": "accepted",
+      "localMessageId": "msg-1797830252044-m08tdz0",
+      "timestamp": 1797830252044,
+      "rawDisplayText": "/daily-sync",
+      "canonicalText": "/daily-sync",
+      "images": [],
+      "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
+      "providerUserMessageId": "dec6a965-7e7e-4c5b-849f-c7affc055bde",
+      "providerAssistantMessageId": "3938c872-a4e0-473f-9275-b1cdc670f70d"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1797888845216-ti6l7tm",
+      "userTurnOrdinal": 4,
+      "state": "accepted",
+      "localMessageId": "msg-1797888845213-t15j874",
+      "timestamp": 1797888845213,
+      "rawDisplayText": "/daily-sync",
+      "canonicalText": "/daily-sync",
+      "images": [],
+      "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
+      "providerUserMessageId": "7b0813ce-5498-4974-a95a-6cd149c00311",
+      "providerAssistantMessageId": "14caed99-1209-4b80-8543-4e765ad2b8ff"
+    }
+  ]
+}

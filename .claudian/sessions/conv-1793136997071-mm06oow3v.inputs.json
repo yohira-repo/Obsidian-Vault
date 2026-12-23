@@ -327,6 +327,19 @@
       "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
       "providerUserMessageId": "476c6240-ca8f-41b4-88f1-b4e4a5f794de",
       "providerAssistantMessageId": "23dae1c7-7f33-4671-913a-0ed031492578"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1797546436335-q4qlv1l",
+      "userTurnOrdinal": 22,
+      "state": "accepted",
+      "localMessageId": "msg-1797546436312-0kto5qz",
+      "timestamp": 1797546436312,
+      "rawDisplayText": "git push が失敗します。マージお願いします。",
+      "canonicalText": "git push が失敗します。マージお願いします。",
+      "images": [],
+      "contentDigest": "6b5b948289599a7d75282d98cec8aa63b5ba1f566c1f291cfa6815ac106c68da",
+      "providerUserMessageId": "a7a48e60-33c9-4060-ba1f-a7a219268b79"
     }
   ]
 }

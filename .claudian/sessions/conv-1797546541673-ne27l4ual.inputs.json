@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "conversationId": "conv-1797546541673-ne27l4ual",
+  "records": [
+    {
+      "schemaVersion": 1,
+      "id": "msg-1797546541713-qvopch7",
+      "userTurnOrdinal": 1,
+      "state": "accepted",
+      "localMessageId": "msg-1797546541671-516os0g",
+      "timestamp": 1797546541671,
+      "rawDisplayText": "git push が失敗します。マージお願いします。",
+      "canonicalText": "git push が失敗します。マージお願いします。",
+      "context": {
+        "linkedContent": {
+          "path": "01_Daily/2026-12-15.md"
+        }
+      },
+      "images": [],
+      "contentDigest": "6b5b948289599a7d75282d98cec8aa63b5ba1f566c1f291cfa6815ac106c68da",
+      "providerUserMessageId": "13abe894-fcea-41dc-9133-2c1ed4589588"
+    }
+  ]
+}

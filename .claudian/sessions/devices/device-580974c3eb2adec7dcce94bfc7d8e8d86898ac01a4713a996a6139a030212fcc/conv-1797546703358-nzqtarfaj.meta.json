@@ -1,0 +1,24 @@
+{
+  "id": "conv-1797546703358-nzqtarfaj",
+  "providerId": "claude",
+  "title": "Merge Obsidian git repositoryObsidian Vault の g...",
+  "titleGenerationStatus": "success",
+  "createdAt": 1797546703360,
+  "lastActivityAt": 1797889292145,
+  "sessionId": "5d13541a-99d6-47cc-b945-10f120471dbd",
+  "selectedModel": "sonnet",
+  "providerState": {
+    "providerSessionId": "5d13541a-99d6-47cc-b945-10f120471dbd"
+  },
+  "linkedContentPath": "01_Daily/2026-12-18.md",
+  "usage": {
+    "model": "sonnet",
+    "inputTokens": 4,
+    "cacheCreationInputTokens": 1033,
+    "cacheReadInputTokens": 67256,
+    "contextWindow": 1000000,
+    "contextTokens": 68293,
+    "percentage": 7,
+    "contextWindowIsAuthoritative": true
+  }
+}
