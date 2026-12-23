@@ -272,6 +272,34 @@
       "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
       "providerUserMessageId": "6a292fd6-a4e4-41df-8e78-d98e3e9ba9a8",
       "providerAssistantMessageId": "63df9607-ac95-4d70-a3a8-12c1dc9d1208"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1797986186437-f7bl620",
+      "userTurnOrdinal": 20,
+      "state": "accepted",
+      "localMessageId": "msg-1797986186391-uxnmi6x",
+      "timestamp": 1797986186391,
+      "rawDisplayText": "git push でconflictが発生しています。修正お願いします。",
+      "canonicalText": "git push でconflictが発生しています。修正お願いします。",
+      "images": [],
+      "contentDigest": "2076d59a4d83c9414f785d1d013b9e2aaa91468714a188d50ee0734c91029e2b",
+      "providerUserMessageId": "342ef350-f87a-4f1b-a890-13eacc44fc34",
+      "providerAssistantMessageId": "c123a6a9-0aa6-4c61-b626-f1ff3d4f530b"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1797986297496-y930fzu",
+      "userTurnOrdinal": 21,
+      "state": "accepted",
+      "localMessageId": "msg-1797986297479-digblt5",
+      "timestamp": 1797986297479,
+      "rawDisplayText": "/daily-sync",
+      "canonicalText": "/daily-sync",
+      "images": [],
+      "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
+      "providerUserMessageId": "bf0870ee-026f-4d31-ad38-4413bb349de3",
+      "providerAssistantMessageId": "f1a956e6-8ebd-4adc-bd3d-0d4143f3e9a6"
     }
   ]
 }
