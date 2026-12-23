@@ -4450,3 +4450,242 @@ alphasystem-coord-win1 から事前に知らされた段取り。このセッシ
 - 本番向けの PR: #392（staging → main、1.0.28 → 1.0.30）。main との差分は #388・#385・版・会話の記録だけで、ほかの変更が混ざっていないことを確かめた。
 - **段取り**: 18:00 の定時リリースに合わせて、ユーザーが GitHub で #392 をマージする → 本番の ecr-build が alphasysdeploy の main を 1.0.30 にし、ECS が入れ替わる → 反映が終わるまで、本番で契約と請求に添付しない → coord が反映を確かめる → 契約 6415 の直し方の承認を求める。
 - alphaexapi は、マージと本番の AWS の読み取り・操作をしない（PR を作るところまで）。
+
+## 2026-12-17 Drive の保存先のフォルダを先頭の番号で探せるようにする（＃394、alphasys ＃455）
+
+- coord-f2 から依頼があった。**ユーザーの言葉**（coord のセッション）: 「はい、番号でフォルダを探す修正も進めてください。」（staging に出すまで。記録: alphasystem の `docs/conversations/2026-12-17.md`、PR #446。`git show origin/staging:` で確かめた）
+- 主担当は alphasys-win1。API の形はそのセッションと決める。提案を送り、返事を待っている。
+- 提案した形: 省略できる `matchByNumberLevels`（フォルダ名の配列の 0 始まりの位置の配列。契約・請求は `[1, 2]`）。uploadFileWithFolderName は JSON の文字列、moveWithFolderName は配列で受ける。
+  - 指定した階層は、先頭の「番号_」で今あるフォルダを探す。2 つ以上なら作成日時が最も古いもの。無ければ、渡された名前で今までどおり探して作る。
+  - 省略したときは今と同じ動き。だから alphaexapi を先に staging に出せる。
+- 範囲外: renameFolder・renameFiles と、移動元（previousFolderNames）の探し方、入り済みのファイルの移動、本番に出すこと。
+- **段取り**: alphasys-win1 と形が決まる → alphaexapi 1.0.31 を staging に出す → alphasys-win1 と coord に知らせる → alphasys が呼び出し側を直して staging に出す → ユーザーが staging で確かめる → 本番に出す承認を聞く。
+
+## 2026-12-17 ＃394 の API の形を alphasys-win1 と決めた（提案どおり）
+
+- alphasys は、契約・請求の添付の新規と差し替えで `[1, 2]` を送る。プロジェクトと取引先の編集では指定しない。
+- 検索が失敗したときは、フォルダを作らずエラーにする（テストを足した）。
+- **段取り**: alphaexapi 1.0.31 を staging に出す → 版と入れ替えの完了時刻を alphasys-win1 に知らせる → alphasys 1.0.28 をマージする。alphasysdeploy の version.json は、それぞれ自分の分を上げる。
+
+## 2026-12-17 1.0.31（番号でフォルダを探す、＃394）を staging に出した
+
+- PR #395 をマージ → 15:49 ECR に `alphasys-backend:1.0.31`（1ce8413）→ alphasysdeploy #54（1.0.30 → 1.0.31、alphasys は 1.0.27 のまま）→ 15:54 ECS（staging-alphasys-unified:140）の入れ替えが COMPLETED。板は「staging で確かめ」。
+- typecheck・build 通過、`npx jest` 126 suites / 1301 tests 通過。実物の Drive での番号の検索は、まだ確かめていない（alphasys が `[1, 2]` を送るまで使われない）。
+- **段取り**: alphasys-win1 が alphasys 1.0.28 をマージして staging に出す → ユーザーが staging で確かめる → 本番に出す承認を聞く。
+
+## 2026-12-17 1.0.31 の本番向けの PR（＃397）を作った（マージはユーザー）
+
+- coord-f2 から依頼があった。**ユーザーの言葉**（coord のセッション）: 「はい、すぐ に本番へ出す準備を進めてください。」（alphaexapi 1.0.31 と alphasys 1.0.28 の分。記録: alphasystem の `docs/conversations/2026-12-17.md`。`git show origin/staging:` で確かめた）
+- staging での確かめは済んだ: 名前を変えた「217_テスト」の下の 29_2026 に PDF が入り、新しい取引先のフォルダはできなかった（ユーザーと coord が Drive で確認）。
+- main との差分は、#394・版・会話の記録だけ。
+- **段取り**: ユーザーが利用者に知らせる → ユーザーが #397 を先にマージ → 本番の入れ替わりを確かめる（coord がユーザーの承認を得て読む）→ ユーザーが alphasys 1.0.28 をマージ → 本番の ECS とログの確認。契約 6416 などの PDF の移動は、別に承認を得る。
+- #397 のマージが終わるまで、staging には何もマージしない（この記録の PR も、マージの後にする）。
+
+## 2026-12-17 1.0.31（＃394）が本番に出た（coord から）
+
+- ユーザーが #397 を 16:20:27 にマージ（GitHub で確かめた）。以下は coord-f2 から聞いた結果（記録: alphasystem PR #452）: 16:25:19 に ECS の入れ替えが完了（prod-alphasys-unified:44、backend 1.0.31、2 台とも HEALTHY）。16:20〜16:30 の本番のアプリのログにエラーは 0 件。本番の再確認は不要。
+- **段取り**: ユーザーが alphasys #459（1.0.28）をマージする → 番号でフォルダを探す動きが本番で使われ始める → 本番の画面で確かめる → #394 を閉じる。それまで #394 は開いたままにする。
+
+## 2026-12-19 郵便番号の検索を日本郵便の API に切り替える方式案を出した（＃399）
+
+- coord（alphasystem）から依頼を受けた。ユーザーの承認「はい、API に切り替える方向で方式案を進めてください」が alphasystem の docs/conversations/2026-12-19.md に書かれていることを、origin/staging で確かめた。承認されたのは方式案を作ることまでで、コードは直していない。
+- 方式案は https://github.com/alphacmc/alphaexapi/issues/399#issuecomment-7864925899 に載せた。板は「方式案の承認待ち」にした。
+- 案の要点:
+  - 応答の形は今と同じにするので、alphasys は直さない。
+  - API が止まったときは 503 を返し、手で入力してもらう。DB のテーブルに戻って引くことはしない。
+  - 結果は保存せず、キャッシュもしない（規約で、長く保存すること・独自の DB を作ることが禁止されているため）。
+  - 鍵は SSM に置き、ECS のタスク定義で注入する。
+  - zipcode テーブルは、本番で切り替えてから 1 か月後に消す。
+- 公開ページでは、エンドポイント・応答の項目名・IP の登録が要るかを確かめられない（ログインしないと見えない）。そのため、ユーザーの利用登録が済むまで実装には入らない。
+- ユーザーに決めてほしいこと: 方式案でよいか、利用登録をだれがするか、テーブルを残す期間。
+
+## 2026-12-19 郵便番号の日本郵便 API: 方式案の承認と、細部の決定・実装（＃399）
+
+- **ユーザーの承認**（coord 経由。alphasystem の docs/conversations/2026-12-19.md「方式案を承認」で確かめた）: 「1> OK 2>既に私が登録しています。 3> OK」。
+  - ① 方式案を承認。
+  - ② 利用登録はユーザーが済ませている。
+  - ③ zipcode テーブルは、本番の切り替えから 1 か月残して消す。
+- ユーザーと直接決めたこと:
+  - API の説明書は、ユーザーがテキストにして渡した（G:\マイドライブ\API_DOC.txt）。
+  - 鍵の値は、ユーザーが `.env.staging`・`.env.prod` だけに入れる。SSM への登録はインフラ担当がする（そのときにあらためて承認を得る）。
+  - staging と本番で鍵（連携システム）を分ける。
+  - staging も本番の接続先（api.da.pf.japanpost.jp）に staging 用の鍵でつなぐ。テスト用の接続先はデータが少ないので、手元での確かめだけに使う。
+  - 規約の許諾について: 社内システムとして登録できた（ユーザー）。
+  - 接続元 IP の登録欄は任意だったので、登録しない。
+- 方式案から変えたこと: トークンを取るときに送信元 IP（x-forwarded-for）が必須なので、環境変数 `JAPANPOST_SOURCE_IP`（ECS から外へ出る NAT の固定 IP。秘密ではない）を足した。coord に知らせた。
+- 実装: PR #401（1.0.32）。テストと、テスト用の接続先での確かめは通った。
+- 段取り:
+  1. alphasyscdk のタスク定義に `JAPANPOST_CLIENT_ID`・`JAPANPOST_CLIENT_SECRET`（SSM）と `JAPANPOST_SOURCE_IP` を足す。coord からインフラ担当に依頼する。
+  2. ユーザーが鍵の値を `.env.{環境}` に入れ、インフラ担当が SSM に登録する。
+  3. PR #401 を staging にマージし、staging の画面で確かめる。
+  4. 本番（ユーザーがマージ）。
+  5. 1 か月後に zipcode テーブルを消す。
+  - 1 と 2 がそろうまで #401 はマージしない（そろわないと staging の住所検索が 503 になるため）。
+
+## 2026-12-20 郵便番号の API: 方式案からの変更 4 点の承認と、alphasyscdk への依頼（＃399・＃401）
+
+- **ユーザーの承認**（coord 経由。alphasystem の docs/conversations/2026-12-20.md で確かめた）: 「はい、alphasyscdk に頼んでください」。
+- 承認された変更は次の 4 点。
+  1. `JAPANPOST_SOURCE_IP` を足す。
+  2. 0 件は今までどおり 404 にする。
+  3. トークンは期限の 1 分前か、401 のときに取り直す。
+  4. street は town_name＋block_name にする。
+- coord が alphasyscdk に依頼した（alphacmc/alphasyscdk#246）。
+  - ECS タスク定義（staging・本番）に `JAPANPOST_CLIENT_ID`・`JAPANPOST_CLIENT_SECRET`（SSM）と `JAPANPOST_SOURCE_IP` を足す。
+  - `JAPANPOST_SOURCE_IP` には、その環境の NAT ゲートウェイの Elastic IP（2 つ）のどちらか 1 つを入れる。
+- 12/19 に coord が「テスト用の値を .env.staging に入れる」と伝えた件は、ユーザーと決めたとおり、入れない。coord も記録を改めた（alphacmc/alphasystem#483）。
+- 段取り: staging に反映されたら coord が知らせる。#401 はそれまでマージしない。
+
+## 2026-12-21 .env.example に日本郵便のテスト用の値を入れる（＃399・＃401）
+
+- ユーザーの依頼: 「.env.sample に、JAPANPOST_CLIENT_ID と JAPANPOST_CLIENT_SECRET のサンプルを入れてください」。
+- このリポジトリには `.env.sample` が無く、同じ役割の `.env.example` がある。何を入れるか尋ねたところ、**ユーザーの答えは「公表のテスト用の値を入れる」**。
+- PR #401 の `.env.example` に、次を入れた。
+  - 日本郵便が公表しているテスト用のクライアント ID とシークレット。
+  - テスト用の接続先（`JAPANPOST_API_BASE_URL=https://stub-qz73x.da.pf.japanpost.jp`）。
+  - `JAPANPOST_SOURCE_IP=127.0.0.1`。
+  - コメント: staging・本番の `.env.{環境}` には、ユーザーの登録で発行された本物の値を入れること。staging も本番の接続先を使うこと。
+- 12/19 に、ユーザーと「テスト用の値は .env.staging に入れない」と決めたことは変わらない。
+
+## 2026-12-21 日本郵便 API の送信元 IP は、2 つをカンマ区切りで全部送る（＃399、案 2）
+
+- 問い: `JAPANPOST_SOURCE_IP` に複数の IP を指定できないか。staging・本番とも、NAT ゲートウェイが AZ ごとに 2 つある。
+- 示した案:
+  1. 出口の IP を、動いているときに checkip.amazonaws.com で調べる。
+  2. カンマ区切りで書き、全部送る。
+  3. 今のまま 1 つだけ送る。
+- **ユーザーの決定**: 「NATがAZ毎にあるので、２つであることは確実で、IPもわかっています。なので、２でお願いします。」→ 案 2。
+- 実装: PR #405（1.0.33）。staging にマージ済み。
+  - `JAPANPOST_SOURCE_IP` にカンマ区切りで 2 つ書く。トークンを取るときの `x-forwarded-for` に、`a, b` の形で両方入れて送る。
+  - 空の要素は捨てる。1 つも残らなければ 503 にする。
+- 気づいたこと: PR #401（1.0.32）は、12/21 07:09 にユーザーのアカウントでマージされていた。そのため、案 2 は別の PR（#405）にした。
+- 段取り:
+  - alphasyscdk#246 で足す `JAPANPOST_SOURCE_IP` の値は、その環境の NAT の Elastic IP 2 つをカンマ区切りで書く。coord に知らせる。
+  - alphasysdeploy の staging の版上げは、alphasyscdk#246 の反映と、鍵の値の記入がそろってからにする。
+- 未確認: 本番の接続先が、2 つ並べた `x-forwarded-for` をどう扱うか（テスト用の接続先は中身を確かめていない）。staging で確かめる。
+
+## 2026-12-21 alphasyscdk＃246（PR ＃250）が staging にマージされた。1.0.33 を staging に出すまでの順序（＃399）
+
+- coord から知らせがあった: alphasyscdk の PR #250 が staging にマージされた。
+  - `JAPANPOST_SOURCE_IP` には、その環境の NAT の EIP 全部が、カンマ区切り・空白なしで入る。
+  - staging のタスク定義には、まだ deploy されていない。
+- 1.0.33 を staging に出すまでの順序:
+  1. ユーザーが `.env.staging` に鍵を入れる。
+  2. alphasyscdk のセッションが、ユーザーの承認を得て SSM に登録する。
+  3. alphasyscdk が StagingStack を deploy する。
+  4. coord から知らせが来る。
+  5. alphaexapi（このセッション）が、alphasysdeploy の staging の版を 1.0.33 に上げる。
+  6. staging の画面で、郵便番号から住所が出ることを確かめる。
+
+## 2026-12-21 1.0.33（郵便番号の日本郵便 API）を staging に出した（＃399）
+
+- coord から知らせがあった。staging の SSM 登録（08:52）と StagingStack の deploy（08:55〜08:59、:142）は、alphasyscdk がユーザーの承認を得て済ませた。
+- alphasysdeploy PR #56 で、staging の alphaexapi を 1.0.31 から 1.0.33 に上げた（マージコミット 75c2a6a）。
+  - ECR の 1.0.33 は、alphaexapi の 860e416（#405）から作られたことを確かめた。
+  - StagingEcsDeployPipeline は 09:15:48 に Succeeded。ECS はタスク定義 :143 で COMPLETED。
+  - :143 には JAPANPOST の 3 つの設定が入っている（名前だけ確かめた）。
+- CloudWatch（直近 30 分）の ERROR・WARN は 0 件。
+- まだ分からないこと: トークンが取れるか、本番の接続先が 2 つ並べた `x-forwarded-for` を受け付けるか。成功したときはログを出さない作りで、ECS Exec も無効なので、こちらからは呼べない。
+- 段取り:
+  1. ユーザーが、staging の社員情報の変更依頼（住所）で郵便番号から住所が入るかを確かめる（coord から頼む）。
+  2. このセッションが、その時間の CloudWatch を見て、coord に知らせる。
+- 本番（.env.prod・本番の SSM・deploy:prod・main へのマージ）には、まだ手を付けない。
+
+## 2026-12-21 staging の 1.0.33 で、郵便番号から住所が入ることを確かめた（＃399）
+
+- ユーザーが、staging の画面で試して OK だった（coord 経由）: 「1-3やってみました。OKです。」（09:16〜09:20 のあいだ）。
+- CloudWatch（staging-alphasys-backend、09:10〜09:30）:
+  - 郵便番号の検索は 6 回（09:18:11〜09:19:19）。
+  - ZipcodeService の warn・error、その他の ERROR・WARN は 0 件。
+- 2 つ並べた `x-forwarded-for` は、本番の接続先に受け付けられたと言える。トークンが取れなければ、必ず warn が出る作りのため。日本郵便がその値を中でどう使うかは分からない。
+- 気づいたこと（前からあるもの）: 共通のリクエストのログ（Incoming Request）に、URL ごと郵便番号が出ている。直すかどうかはユーザーの判断待ちで、coord に伝えた。
+- 本番（.env.prod・本番の SSM・deploy:prod・main へのマージ）には、まだ手を付けない。
+
+## 2026-12-21 リクエストのログに郵便番号が出る件は直さない。staging の確認は終わり（＃399）
+
+- ユーザーの決定（coord 経由。alphasystem の docs/conversations/2026-12-21.md で確かめた）: 「はい、今は直さずにおいてください」。
+  - 対象: 共通のリクエストのログ（Incoming Request）に、URL ごと郵便番号が出る件。
+  - 理由: 郵便番号だけでは個人を特定しにくい。直すと、すべての機能のログの出し方が変わる。
+  - issue にはしない。
+- staging の確認はこれで終わり。
+- 本番（.env.prod・本番の SSM・deploy:prod・リリース）は、段取りが決まったら coord から知らせが来る。
+
+## 2026-12-21 1.0.33 の本番リリースの PR（＃411）を作った（＃399）
+
+- coord から知らせがあった。本番の SSM 登録（10:50）と deploy:prod（10:51〜10:56、:46、backend は 1.0.31 のまま）は、alphasyscdk がユーザーの承認を得て済ませた。
+  - 本番の `JAPANPOST_SOURCE_IP` は、本番の NAT の IP 2 つ。
+- coord の依頼は「alphasysdeploy の main 向けの PR」だった。しかし alphasysdeploy の README に「staging → main の PR はしない」とある。本番は、alphaexapi の staging → main をマージすると、本番のビルドが alphasysdeploy の main の version.json を書き換える仕組み。そのため、前回（#397）と同じく **alphaexapi の staging → main の PR #411** を作った。coord に伝えた。
+- ほかの版が混ざらないことを確かめた。
+  - alphaexapi の main との差は、コードが #401・#405 だけ。そのほかは md だけ。
+  - 本番のビルドが書き換えるのは、version.json の `alphaexapi` だけ（1.0.31 → 1.0.33）。
+  - alphasys の版は、main・staging とも 1.0.28 で変わらない。
+- 段取り:
+  1. ユーザーが #411 をマージする（Claude はマージしない）。
+  2. 本番が入れ替わる。
+  3. ユーザーが、本番の画面で郵便番号から住所が入るかを確かめる。
+  4. 本番の CloudWatch は、ユーザーの承認を得てから読む。
+  5. 本番の切り替えから 1 か月後に、zipcode テーブルを消す。
+
+## 2026-12-21 1.0.33 が本番に出て、ユーザーが本番の画面で確かめた。＃399 を閉じた
+
+- PR #411 は、12/21 11:13 にユーザーがマージした（main は 1.0.33）。
+- ユーザーが本番の画面で確かめた（coord 経由）: 「本番環境で確認しました。」（11:24 ごろ）。
+- 閉じたもの: alphasystem #477（coord が閉じた。記録は alphasystem #502）、alphaexapi #399（このセッションが閉じた）。板は「完了」にした。
+- 本番の CloudWatch は読んでいない。ユーザーの承認を得ていないため。
+- zipcode テーブルを消す件は、alphadb #215（2027-01-21 以降）に移した。
+  - 12/21 の時点で、main に zipcode テーブルを読むコードは無い（`prisma.zipcode` の呼び出しも、alphadb の `Zipcode` の型も使っていない）。
+  - 消すときに、もう一度確かめる。
+
+## 2026-12-22 研修インスタンスの接続に SSM のポート転送を足す件（alphacdk ＃75）で、alphaexapi も直す
+
+coord（alphasystem-coord-win2）から、ユーザーが承認したと知らせが来た。alphasystem の `docs/conversations/2026-12-22.md`（PR #507）の 26〜35 行目に書かれていることを、`git show origin/staging:` で確かめた。
+
+ユーザーの言葉:
+
+> 研修の接続は案 B、今いる研修生も対象で進めてください
+
+alphaexapi で直すところ:
+
+- `cdk.template/Ec2NativeTemplateStack.template.json` を、alphacdk-win1 が作るテンプレートで取り込み直す。
+- 案内のメール `src/admin/aws-instance/instance-create/creation-notice.ts` に SSM の手順を先に書く。open-tunnel の手順は、plugin を入れられないときの逃げ道として残す。
+- 版は 1.0.34 に上げて、staging 向けの PR にする。
+
+段取り（alphasystem の記録のとおり）:
+
+1. alphacdk のコード → staging の NetworkStack
+2. alphaexapi（テンプレートとメール）。alphacdk-win1 からテンプレートを受け取るまで待つ。
+3. staging で確かめる（2 時間以上切れない・open-tunnel も使える・ほかは拒否）。
+4. 本番は NetworkStack → alphaexapi の順に出す（逆だとつながらない）。本番はそれぞれユーザーに直接確かめ、研修の時間の外に出す。
+5. 今いる研修生のスタックの更新（一覧を見せてから、ユーザーに直接確かめる）。
+
+## 2026-12-22 alphacdk ＃75 の alphaexapi 側（1.0.34）を staging にマージ。staging への反映は coord の「よい」を待つ
+
+- alphacdk-win1 から、テンプレートとメールの取り込みを頼まれた（alphacdk #77、681f9ea。staging の NetworkStack は 08:52 に出た）。
+- PR #415（マージコミット caca501）を staging にマージした。ECR の `alphasys-backend:1.0.34` は 09:02 に push された。
+  - テンプレートは、681f9ea の `npm run synth:native` で取り込み直した。違いは RemoteAccessUser のポリシーの 2 文だけ。
+  - メールは、社外からは SSM のポート転送を先に書き、open-tunnel は「Session Manager plugin を入れられないとき」の逃げ道として残した（1 時間で切れることも書いた）。
+- **staging への反映（alphasysdeploy の staging の版を 1.0.34 に上げること）は、coord が「よい」と言うまで待つ**（coord の指示）。
+  - 理由: 今いる研修生のスタックの更新を staging で確かめるには、古いテンプレートで作った Windows の研修機が要る。今の staging には無いので、新しいテンプレートに変わる前に、ユーザーに staging で 1 台作ってもらう。
+- 反映したら alphacdk-win1 に知らせる。alphacdk-win1 が staging で接続を確かめる（2 時間以上切れない・open-tunnel も使える・ほかは拒否される）。
+
+## 2026-12-22 alphacdk ＃75 の alphaexapi 1.0.34 を staging に反映した
+
+- coord から、ユーザーが staging で研修機を作り終えたと知らせが来た（ユーザーの言葉「staging で研修機を作りました」）。反映の指示も受けた。
+- alphasysdeploy #57（b9ac23d）で、staging の alphaexapi を 1.0.33 から 1.0.34 に上げた。
+- StagingEcsDeployPipeline は 09:08 に始まり、09:12 に Succeeded になった。ECS は `staging-alphasys-unified:144`（alphasys-backend:1.0.34）で COMPLETED。
+- coord と alphacdk-win1 に知らせた。次は alphacdk-win1 が、staging で接続を確かめる。
+- 本番は、alphacdk の本番の NetworkStack を先に出し、alphaexapi はその後に出す。どちらも、出す前にユーザーに直接確かめる。
+
+## 2026-12-22 alphacdk ＃81: Windows の研修機のメールに日本時間にする方法を 1 行足し、1.0.35 を staging に反映した
+
+coord から、ユーザーの承認を受けた。alphasystem の `docs/conversations/2026-12-22.md`（PR #513）の 85〜87 行目に書かれていることを、`git show origin/staging:` で確かめた。
+
+ユーザーの言葉:
+
+> はい、メールに 1 行足してください
+
+- 研修機は UTC のまま作り、自動では変えない（ユーザーの決定）。
+- alphaexapi #418（a23fb2c、1.0.35）を staging にマージした。「ログイン後、パスワードを変更してください。」の次に、「時刻を日本時間にしたいときは、管理者の PowerShell で tzutil /s "Tokyo Standard Time" を実行してください。」を足した。
+- alphasysdeploy #58 で、staging の版を 1.0.35 に上げた。パイプラインは 10:19 に Succeeded になり、ECS は `staging-alphasys-unified:145` で動いている。
+- 本番は、#75 の 1.0.34 とまとめて 1.0.35 を 1 回で出す（本番の回数を増やさない）。alphacdk の本番の NetworkStack の後に出す。staging→main の PR を作る前に、ユーザーに直接確かめる。
+- alphacdk #81 は、この修正が本番に出たら閉じる。

@@ -242,7 +242,8 @@
       "canonicalText": "git pull でいつも同じファイルでエラーします。対応お願いします。",
       "images": [],
       "contentDigest": "0746340ce1e6cbc36b307ac44be8b9ce90834517a96ec34670d44384049548fb",
-      "providerUserMessageId": "98dd5d60-66ab-4746-af68-66b446c67621"
+      "providerUserMessageId": "98dd5d60-66ab-4746-af68-66b446c67621",
+      "providerAssistantMessageId": "df09bed1-25ad-41ae-8d19-2bece63c7775"
     },
     {
       "schemaVersion": 1,

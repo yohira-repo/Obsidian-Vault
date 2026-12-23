@@ -9923,6 +9923,15 @@ docs-a5 から、ドキュメント統合の回答待ちのうち 2 件を調整
   - coord も確かめた: タスクは HEALTHY、alphaexapi コンテナは HEALTHY（alphasys は healthCheck が無いので UNKNOWN）、TG は staging-alphasys-frontend-tg だけ。
   - alphasyscdk が ALB を通して確かめた: /api/health・/api/auth/providers・/api/auth/session・/login は 200、POST /api/get-role はシークレット無しで 401（alphasys に届いている）。ERROR は 0 件。ブラウザでの Google ログインはまだ。
 - 次の段取り（決まった順のまま）: ユーザーが staging でブラウザから一度ログインして確かめる → 本番の exapi 1.0.27（alphaexapi の staging → main の PR、ユーザーがマージ）→ 本番の cdk（alphasyscdk がそのときにユーザーに直接確かめる）。本番の 2 つは同じ回にしない。
+- **ユーザーが staging でブラウザからログインできることを確かめた**（2026-12-14、「staging でログインを確認しました」）。
+- coord が本番リリースの Draft PR alphaexapi #370（staging → main、1.0.27）を作った。マージはユーザー。マージ後は coord が本番の ecr-build → alphasysdeploy main → MainEcsDeployPipeline を確かめる（読むだけ。本番リリースの承認に含まれない本番の読み取りは、そのときに確かめる）。本番の cdk（alphasyscdk #222）はこのあと別の回。
+- **ユーザーが alphaexapi #370 をマージした**（2026-12-14 12:38、本番リリース 1.0.27）。**本番のビルドと ECS の入れ替えを coord が読むだけで確かめることを、ユーザーが承認した**（「OK」）。coord が本番の ecr-build → alphasysdeploy main → MainEcsDeployPipeline → ECS の入れ替え・起動のログ・ERROR を確かめる。
+- **本番の alphaexapi 1.0.27 が出た**（2026-12-14）。coord が読むだけで確かめた: alphasysdeploy main が 12:40:25 までに `{"alphasys":"1.0.22","alphaexapi":"1.0.27"}` になり、MainEcsDeployPipeline は 12:44:06 に全段 Succeeded。ECS は 12:44:07 に COMPLETED（prod-alphasys-unified:37、2/2）。イメージは alphasys-frontend:1.0.22 と alphasys-backend:1.0.27。2 つのタスクとも「Nest application successfully started」（12:40:49・12:41:02）。直近 20 分の ERROR は backend・frontend とも 0 件。
+- 次は本番の cdk（alphasyscdk #222）。同じ回にはしないと決めているので、次の回（18:00）以降に、alphasyscdk がユーザーに直接確かめてから deploy する。
+- 板: coord が alphaexapi #364 を「完了」にして閉じ、alphasyscdk #222 を「本番の承認待ち（ユーザー）」に動かした。alphasyscdk-win1 に、本番の exapi が出たこと・本番の cdk deploy は次の回（18:00）以降・deploy の前にユーザーに直接確かめることを伝えた。
+- **#222 の本番の cdk: ユーザーが alphasyscdk-win1 のセッションで直接承認した**（2026-12-14、ユーザーの言葉「18:00以降、その段取りで本番に出してください」。記録は alphasyscdk の docs/conversations/2026-12-14.md、PR #229）。
+  - 段取り: (1) alphasyscdk の staging → main の PR #230 をユーザーがマージする。(2) 18:00 以降に alphasyscdk が diff:prod を見てユーザーに見せ、想定どおりなら deploy:prod（ProductionStack だけ）を流す。(3) 結果を coord に返す。
+  - 板の #222 は「本番の承認待ち（ユーザー）」のまま。deploy して確かめた後に coord が「完了」に動かし、親の alphasystem #266 も閉じる。
 
 ## 2026-12-14 旧研修機の移行の確かめの結果と client-fujitat の追加（design、alphasystem＃271）
 
@@ -10581,3 +10590,591 @@ docs-a5 から、ドキュメント統合の回答待ちのうち 2 件を調整
   - **B（#447 に含める）**: 請求の追加・編集の画面で、仮契約の発注（0）を「受領（発注契約）」の側にする。
   - **C（別の issue）**: プロジェクト名を変えても発注側のフォルダ名が変わらない件は、alphasys #449（優先度は低）。
 - **段取り**: alphasys-win1 が #447（1・3・A・B）を staging に出す → ユーザーが確かめる → #440 と一緒に本番に出す案（本番の承認は別）。
+
+## 2026-12-17 本番で、番号でフォルダを探す修正を確認（alphasys ＃455）。付け直した契約の PDF 5 件も、正しいフォルダに入った
+
+- **ユーザー**: 「1終わりました。」（契約 6415 に PDF を付け直した）
+- **coord の確認（本番の Drive の読み取り）**:
+  - 6415: 17:13:30 に、古いほうの取引先のフォルダ「007_ＤＴＳ」→ 14300 → 29_2026 に入った。新しい「007_株式会社DTS」の側には入っていない。**同じ番号のフォルダが 2 つあるとき古いほうに入る動きを、本物の Drive で確認できた**。
+  - 付け直した 6431・6432・6433（取引先 245）は、今あるフォルダに入った。6438（取引先 241）は、取引先のフォルダは今あるものを使い、プロジェクト 86800 のフォルダだけ新しく作られた（86800 のフォルダは、それまでどこにも無かった。初めての添付なので、作られるのが正しい）。
+- **まだ確かめていないこと**: #440（1MB を超える PDF）。今回の 5 件はどれも 1MB 未満。#447（発注契約の PDF が 02_発注 に入る）は、次に実際の発注契約に付けたときに見る。
+- **残り**: 6416 の PDF を正しいフォルダへ移すこと（差し替えると自動で移る）と、「007_株式会社DTS」に残る 6415 の古い文書・空になるフォルダの片付け。どちらもユーザーの承認を得る。
+
+## 2026-12-17 alphasys ＃447 の修正を staging に出した（1.0.26）
+
+- **反映**: alphasys #448・alphasysdeploy #52。ECS の入れ替えは 14:41:07 に完了（alphasys-win1 の報告）。#440 の修正（1.0.25）も入っている。
+- **自動テストで確かめたこと（alphasys-win1）**: 受注・発注・仮契約の保存先、取引先の変更、請求の画面の区分。**まだのもの**: staging の画面と、本物の Drive で 02_発注 に入ること。
+- **段取り**: ユーザーが staging で、契約 6436 の PDF を一度外して付け直し 02_発注 に入ること、仮契約の発注の請求が「受領」になること、#440 の残り（請求の画面で 1MB 超・10MB 超で止まる）を確かめる → #440 と #447 を一緒に本番に出す承認を聞く。
+
+## 2026-12-17 staging の WAF が契約の PDF の添付を止めていた（alphasyscdk ＃236）
+
+- **ユーザー**: staging の確認中に「An unexpected response was received from the server.」が出た。再読み込みの後も「同じ結果です。」
+- **原因（staging の WAF と ALB のログ）**: WAF の `CrossSiteScripting_BODY` が、契約 6436 の保存（約 2.35MB の PDF）を XSS と誤って判定し、403 で止めた（14:47:06・14:49:42・14:51:32）。staging は 12/14 から Block。PDF の中身で結果が変わり、13:36 の別の PDF は通っていた。
+- **訂正**: coord は初め「入れ替えの前から開いていた画面を操作したため」と説明したが、誤りだった。
+- **本番への影響**: 本番の WAF は全規則が Count なので、今は止まらない。**本番を Block にする alphasyscdk #227 は、#236 を直してからにする必要がある**。
+- **方式案（ユーザーの承認待ち）**: 添付を送る画面のパスだけ、この規則のブロックから外す（alphasyscdk #236）。
+- **#447 の確認の状態**: 6436 の前の PDF の削除は 14:50:51 に受け付けられた。付け直しは WAF で止まったので、02_発注 に入ることはまだ確かめられていない。13:36 に通った PDF で試してもらう。
+
+## 2026-12-17 WAF の修正（alphasyscdk ＃236 の案 1）を承認
+
+- **ユーザーの承認**: 「はい、WAF の修正を alphasyscdk に頼んでください。」（coord の問い「案 1 で WAF の設定を修正し、staging に反映するところまで頼んでよいですか」への返事）
+- **範囲**: 添付を送る画面のパスだけ、誤判定した検査（`CrossSiteScripting_BODY`）で止めないようにする。ほかの画面は Block のまま。staging への反映まで。本番の WAF の変更と、本番を Block にすること（#227）は含まない。
+- **段取り**: alphasyscdk-win1 が直して staging に反映 → 止められた PDF で保存できることをユーザーが確かめる。#440・#447 を本番に出すのは、この修正を待たない。
+
+## 2026-12-17 発注契約 6436 の PDF が「02_発注」に入ることをユーザーが確認（alphasys ＃447）
+
+- **ユーザー**: 「6436 は「02_発注」に入りました。」（staging）
+- **coord も Drive で確認**: 14:57:45 に、staging の共有ドライブの「02_発注 > 217 の取引先 > プロジェクト > 30_2027」に、2,302,013 バイトの PDF が新しく保存されていた。1MB を超える PDF の保存（#440）も、契約の画面では確認済み。
+- **残り**: 請求の画面で 1MB 超の保存と表示、10MB 超で止まること（#440）、仮契約の請求の区分（#447 の B、該当があれば）→ #440 と #447 を一緒に本番に出す承認を聞く。
+
+## 2026-12-17 請求の画面の添付の試験は行わない（alphasys ＃440）
+
+- **ユーザーの決定**: 「請求は2026/09以降はGoogleDrive添付せずMFクラウドBOXからの表示なので、試験は不要です。」→ staging で、請求の画面に 1MB を超える PDF を付ける確認は行わない。
+- **業務の前提**: 2026/09 以降の請求は、Google Drive に添付せず、MF クラウド BOX のファイルを表示する。Drive の請求の添付があるのは 2026/08 以前の分。
+- **ユーザーの確認（staging、契約の画面）**: 40.7MB のファイルは「付けられるファイルは 10MB までです」と出て付けられない。想定どおり。
+- **これで #440 と #447 の staging の確認は終わり**（請求の画面の添付と、仮契約の請求の区分は、画面では未確認。自動テストは通過）。**本番に出す承認（12/17 18:00 の案）はユーザー待ち**。
+
+## 2026-12-17 alphasys ＃440・＃447 を今すぐ本番に出す準備を承認（1.0.26）
+
+- **ユーザーの承認**: 「はい、今すぐ #440 と #447 を本番に出す準備を進めてください。」（coord の 18:00 の案を、今すぐに変更）
+- **段取り**: ① alphasys-win1 が staging → main の PR を用意する → ② 利用者に、作業中の内容を保存し、リリース後に画面を再読み込みするよう知らせる（文面は coord が用意、知らせるのはユーザー）→ ③ ユーザーが main 向けの PR をマージする → ④ 約 5 分で ECS が入れ替わる → ⑤ 本番の ECS とログの読み取りは、別にユーザーの承認を得てから行う。
+- **WAF の修正（alphasyscdk #236）は待たない**（本番の WAF は Count）。
+
+## 2026-12-17 alphasys 1.0.26（＃440・＃447）を本番向けにマージ
+
+- **ユーザー**: 「本番向けのPRをマージしました。」（alphasys #452、15:13:45 にマージ）
+- **GitHub で確かめたこと**: 本番のビルドは成功し、15:14:48 に alphasysdeploy の main の version.json が 1.0.26 になった。ECS の入れ替えは、前回の実績では、ここから 5 分ほど。
+- **まだのもの**: 本番の ECS とログの読み取り（ユーザーの承認待ち）、本番の画面の確認（契約に 1MB を超える PDF を付ける、発注契約の PDF が 02_発注 に入る）。
+- **WAF の修正（alphasyscdk #236）**: 15:05:27 に staging に反映済み（alphasyscdk #237）。止められた PDF で保存できるかの確認はユーザー待ち。LFI・RFI の規則も PDF で誤検知しうるため、本番を Block にする前（#227）に、本番の Count のログを見て決める案（読み取りは alphasyscdk-win1 がユーザーに聞く）。
+
+## 2026-12-17 alphasys 1.0.26 の本番の入れ替えを確認
+
+- **ユーザーの承認**: 「はい、本番の ECS とログを読んでください。」（1.0.26 のリリースの確認の分）
+- **結果（読み取りのみ）**: ECS の入れ替えは 15:19:23 に完了。`prod-alphasys-unified:43`、frontend 1.0.26・backend 1.0.30、2 台とも HEALTHY。アプリのログ（15:13〜15:20 ごろ）にエラーは 0 件。入れ替えの直後で、添付の保存の記録はまだ無い。
+- **残り**: ユーザーが本番の画面で、1MB を超える PDF の保存と表示、発注契約の PDF が 02_発注 に入ることを確かめる → #440・#447 を完了にする。
+
+## 2026-12-17 「01_受注」に誤って入った発注契約の PDF の洗い出し（該当なしの見込み）と、フォルダ名の違い（alphasys ＃455）
+
+- **ユーザーの依頼**: 「仕入契約で間違って 01_発注 側に保存されているドキュメントを洗い出してください。なお旧システムではこの事象は発生していませんので、12月以降に添付した契約のデータとなります。」→「01_受注の誤りです。仕入先の契約データでありながら、受注側に入ったものです。」
+- **結果（本番の Drive の一覧。本番の DB は読んでいない）**: 12/1 以降に本番の「営業」フォルダに作られたファイルは 2 つだけで、どちらも「01_受注」の取引先 007 の下。契約 6415（Google ドキュメントに変換されたもの。登録は 12/16 に外し済み）と契約 6416（PDF、12/16 17:37）。
+- **2 件とも受注契約と見られる**: 同じプロジェクトのフォルダが、旧システムでも「01_受注」の同じ取引先 007 の下にあるため。誤って入った発注契約は 0 件の見込み。確定には、契約の画面の「受注契約／発注契約」の表示を見る（ユーザーに依頼）。
+- **別に見つかったこと（alphasys #455、方式案の承認待ち）**: ①年度のフォルダが、旧システムは 29_2026、新システムは 30_2027（2026/7〜2027/6 の契約）。②取引先 007 のフォルダが、略称と会社名で 2 つになった。
+
+## 2026-12-17 誤って「01_受注」に入った発注契約の PDF は 0 件で確定（alphasys ＃447）
+
+- **ユーザーの確認**: 「契約 6415 と 6416は両方とも受注契約です。」→ 12/1 以降に本番で「01_受注」に入った発注契約の PDF は 0 件。#447 の方式案 4（入り済みの PDF の移動）は行わない。
+- **残り**: 本番の画面で、発注契約の PDF が 02_発注 に入ることの確認（ユーザー）。年度のフォルダ名の修正（alphasys #455）の承認はユーザー待ち。
+
+## 2026-12-17 年度のフォルダ名の修正（alphasys ＃455 の方式案 1）を承認
+
+- **ユーザーの承認**: 「はい、年度のフォルダ名の修正を staging に出してください。」
+- **範囲**: 年度を旧システムに合わせる（7〜12 月はその年、1〜6 月は前の年。期は 年 − 1997。2026/7〜2027/6 は 29_2026）。staging に出すまで。
+- **含まないもの**: 取引先・プロジェクトのフォルダを番号で探す変更（方式案 2。方式を詰めてから承認を得る）、入り済みのファイルの移動（方式案 3）、本番に出すこと。
+- **段取り**: alphasys-win1 が直して staging に出す → ユーザーが staging で確かめる → 本番に出す承認を聞く。
+
+## 2026-12-17 番号でフォルダを探す修正（alphasys ＃455 の方式案 2）を承認
+
+- **原因の確認（ユーザー）**: 「取引先 007 の略称は「株式会社DTS」です。」→ 今までの Drive のフォルダは以前の略称の名前で、完全一致で見つからず、新しいフォルダが作られた。
+- **ユーザーの承認**: 「はい、番号でフォルダを探す修正も進めてください。」（staging に出すまで）
+- **方式**: 契約・請求の添付の保存先で、取引先とプロジェクトのフォルダは先頭の番号（`007_`・`14300_`）で今あるフォルダを探し、あればそこに入れ、無ければ今までどおり作る。略称は変えない。同じ番号のフォルダが 2 つあるときは、作成日時が古いほう（旧システムから使っているフォルダ）に入れる（coord が決めてユーザーに伝える）。
+- **段取り**: ① 年度の修正（方式案 1）→ ② alphaexapi と alphasys で番号で探す修正 → staging でユーザーが確かめる → 本番に出す承認を聞く → ③ 本番に出た後、契約 6416 の PDF と、それまでに付け直した PDF を正しいフォルダへ移す（別に承認を得る）。
+
+## 2026-12-17 年度のフォルダ名の修正を staging に出した（alphasys 1.0.27）、番号で探す修正に着手
+
+- **反映**: alphasys #456・alphasysdeploy #53。ECS の入れ替えは 15:43:59 に完了。境目の日付の自動テストは通過。staging の画面と本物の Drive では未確認。
+- **番号で探す修正**: alphaexapi（#395）を先に staging に出し、その後に alphasys 1.0.28 を出す。
+- **段取り**: ユーザーの staging の確認は、1.0.28 が出てから 1 回にまとめる（年度、番号で探すこと、WAF に止められた PDF の保存）。
+- **コードから分かった残りの問題（実際には試していない）**: プロジェクトの取引先の変更でのフォルダの移動は、完全一致のまま。Drive のフォルダ名が略称と違う取引先では、移動しない、または同じプロジェクトの PDF が 2 か所に分かれることがある。alphasys #449（プロジェクト名の変更）と同じ画面の問題なので、#449 にまとめる。
+- **ユーザーに聞くこと**: 請求のフォルダの年月（旧 202602、新 20262）を #455 に含めて直すか。
+
+## 2026-12-17 請求のフォルダの年月（20262 の形）は直さない（alphasys ＃455）
+
+- **ユーザーの決定**: 「ありませんので、請求の年月の修正は不要です。」（2026/08 以前の請求に、今後 PDF を付けたり差し替えたりすることはない。2026/09 以降の請求は Drive に添付しない）
+- **coord の確認（本番の Drive の一覧）**: 「20262」の形の 2026 年のフォルダも、12/1 以降に保存された請求の PDF も 0 件。
+- プログラムには 0 が抜ける書き方が残る（`google-api-property.ts` の `createUploadBillProperty`）。請求を Drive に添付する運用に戻すときは、先に直す。
+
+## 2026-12-17 番号でフォルダを探す修正も staging に出した（alphasys 1.0.28・alphaexapi 1.0.31）
+
+- **反映**: alphaexapi #395（15:54）、alphasys #457（16:03:27 に完了）。年度の修正（1.0.27）も入っている。自動テストは通過。本物の Drive での番号の検索は未確認。
+- **ユーザーの依頼**: 「1.0.28 が staging に出たら確認手順を出してください。」→ 契約 6436 で 1 回で確かめる手順を出す: staging の「02_発注」の 217 の取引先のフォルダの名前を番号を残して変え、WAF に止められた PDF に差し替え、名前を変えたフォルダの下の 29_2026 に入ることを見る。
+- **本番に出すときの注意**: ① alphaexapi 1.0.31 を先に、alphasys 1.0.28 を後に出す。② 本番に出た後に PDF を差し替えると、その PDF は正しい（古いほうの）フォルダへ自動で移る。
+
+## 2026-12-17 番号と年度のフォルダの修正を staging で確認（alphasys ＃455）
+
+- **ユーザー**: 「6436 は「217_テスト」の「29_2026」に入りました。」
+- **coord も Drive とログで確認**: 16:14:57 に、名前を変えた「217_テスト」の下の 29_2026 に PDF（2,302,013 バイト）が入り、217 の取引先のフォルダは新しくできていない。PDF の読み込みも成功。**年度と番号で探す修正は、どちらも想定どおり**。
+- **WAF の修正（alphasyscdk #236）は、まだ確かめられていない**: 今回の PDF は、前にも WAF を通ったほう（送信 2,303,620 バイト）で、止められた PDF（送信 2,351,160 バイト）ではなかった。本番の WAF は Count なので、本番に出すことには影響しない。
+- **次**: alphaexapi 1.0.31 → alphasys 1.0.28 の順に本番に出す承認をユーザーに聞く。
+
+## 2026-12-17 alphaexapi 1.0.31・alphasys 1.0.28（alphasys ＃455）をすぐ本番に出す準備を承認
+
+- **ユーザーの承認**: 「はい、すぐ に本番へ出す準備を進めてください。」（coord の 18:00 の案を、すぐに変更）
+- **段取り**: ① alphaexapi-48 と alphasys-win1 が staging → main の PR を用意する → ② ユーザーが利用者に知らせる（作業中の内容を保存し、更新後に再読み込み）→ ③ ユーザーが **alphaexapi を先に**マージ → ④ 本番の入れ替わりを確かめる → ⑤ ユーザーが alphasys をマージ → ⑥ 本番の ECS とログの確認。④と⑥で本番を読むときは、ユーザーの承認を得る。
+- **本番に出た後**: 契約 6416 などの PDF の移動は、別に承認を得る（差し替えた PDF は自動で正しいフォルダへ移る）。
+
+## 2026-12-17 alphaexapi 1.0.31 が本番に出た、次は alphasys 1.0.28
+
+- **ユーザー**: 「alphaexapi #397 をマージしました。」（16:20:27）。「はい、本番の ECS とログを 2 回分読んでください。」（alphaexapi の今回の分と、この後の alphasys の分）
+- **結果（読み取りのみ）**: ECS の入れ替えは 16:25:19 に完了。`prod-alphasys-unified:44`、backend 1.0.31・frontend 1.0.26、2 台とも HEALTHY。16:20〜16:30 のアプリのログにエラーは 0 件。
+- **次**: ユーザーが alphasys #459 をマージ → 入れ替わりを確かめる → 契約 6415（取引先 007、フォルダが 2 つある）の PDF の付け直しで、古いほうのフォルダの 29_2026 に入ることを確かめる案。
+
+## 2026-12-17 alphasys 1.0.28 も本番に出た（alphasys ＃455 の本番への反映が完了）
+
+- **ユーザー**: 「alphasys #459マージしました。」（16:32:10）
+- **結果（読み取りのみ。承認済みの 2 回目）**: ECS の入れ替えは 16:37:39 に完了。`prod-alphasys-unified:45`、frontend 1.0.28・backend 1.0.31、2 台とも HEALTHY。16:32〜16:38 のアプリのログにエラーは 0 件。本番を読む承認は、これで使い切った。
+- **次（ユーザー）**: 本番の画面を再読み込みし、契約 6415（取引先 007）に PDF を付けて、古いほうの取引先のフォルダ → 14300 → 29_2026 に入ることを見る。同じ番号のフォルダが 2 つあるときの動きは、今まで自動テストだけで、本物の Drive では初めて確かめる。
+- **その後**: 契約 6416 の PDF を正しいフォルダへ移す（別に承認を得る）。#440（1MB を超える PDF）・#447（発注契約の PDF が 02_発注 に入る）の本番の画面の確認も残っている。
+
+## 2026-12-18 契約の PDF の保存先の件を完了（alphasys ＃455・alphaexapi ＃394・alphaexapi ＃388）
+
+- **ユーザー**: 「1-3完了しました。」（① 付け直した 5 件の PDF が画面から開けることを確認、② 契約 6416 の PDF を差し替え、③ 誤ってできた「007_株式会社DTS」のフォルダを Drive で削除）
+- **coord の確認（本番の Drive の読み取り）**: 6416 の PDF は 13:21 に、古いほうの取引先のフォルダ → 14300 → 29_2026 に移った（ファイル ID は同じ）。「007_株式会社DTS」とその下の 14300・30_2027 は、ごみ箱に入っている（30 日で完全に消える）。
+- **完了にしたもの**: alphasys #455、alphaexapi #394、alphaexapi #388（板も完了）。
+- **残り**: #440（1MB を超える PDF の保存と表示）・#447（発注契約の PDF が 02_発注 に入る）は、本番の画面で確かめてから完了にする。次に該当する PDF を付けるときにユーザーが見る。
+
+## 2026-12-18 staging の WAF の修正（alphasyscdk ＃236）の確認を始める
+
+- **ユーザーの依頼**: 「WAF の件の staging の確認を進めてください。」
+- **担当**: coord（alphasyscdk-win1 には、確認を重ねないよう知らせた）。
+- **事前の確認（coord、staging の読み取り）**: 規則は 5 つで、最後が独自の規則 `BlockXssBodyExceptUploads`（添付の画面以外の XSS を止める）。12/17 15:10 以降に止められたのは外からの攻撃・探りだけで、利用者の添付は 0 件。
+- **段取り**: ① ユーザーが、12/17 14:47 に止められた PDF（約 2.3MB。無ければ 2MB を超える PDF）を staging の契約 6436 に差し替えて保存 → ② coord が WAF のログ・アプリのログ・Drive（「217_テスト」→ … →「29_2026」）で確かめる → ③ 結果を alphasyscdk-win1 に知らせる → ④ 本番の WAF を Block にする件（alphasyscdk #227）へ進む。
+
+## 2026-12-18 staging の WAF の修正（alphasyscdk ＃236）を、止められていた PDF で確認
+
+- **ユーザー**: 「6436 に PDF を差し替えて保存できました。」
+- **coord の確認（staging の読み取り）**:
+  - WAF: 13:52:01 の契約 6436 の保存（送信 2,351,160 バイト。12/17 14:47〜14:51 に 3 回止められたものと同じ大きさ）は **ALLOW**。XSS の規則（`CrossSiteScripting_BODY`）には今回も当たっているが Count で、添付の画面は独自の規則の対象外なので止まらない。13:25 以降、利用者の送信で止められたものは 0 件。
+  - アプリ: 13:52:02 にフォルダの移動、13:52:03 にファイルの更新。エラーなし。
+  - Drive: PDF（2,349,525 バイト）は staging の「217_テスト」の下の 29_2026 に入っている。
+- **板**: alphasyscdk #236 を「本番の承認待ち」へ。**次**は、本番の WAF を Block にする件（alphasyscdk #227）。この修正を本番にも入れてから Block にする。本番の cdk deploy と本番の WAF のログの読み取りは、alphasyscdk-win1 がユーザーに直接確かめる。
+
+## 2026-12-18 本番の WAF を Block にする方式案（alphasyscdk ＃227）が届いた。ユーザーの承認待ち
+
+- **方式案**: alphasyscdk の `docs/superpowers/specs/2026-12-14-waf-block-design.md` の 8 章（alphasyscdk #238）。本番の WafStack を staging と同じにする（`mode: "block"`、`SizeRestrictions_BODY` を Count に。添付のパスで XSS を止めない #236 の修正は、同じ 1 回の deploy で入る）。
+- **段取り（案）**: ① 本番の WAF のログ（12/6〜12/18）を読み、業務のパスと社内の出口 IP に当たった `*_BODY` の規則を数える（alphasyscdk-win1 がユーザーに直接確かめる。0 件ならそのまま、当たりがあれば案を出し直す）→ ② staging へのマージ → ③ staging → main（ユーザーがマージ）→ ④ `diff:waf:prod` を見せ、ユーザーの承認の後で `deploy:waf:prod`（18:00 以降を勧める）→ ⑤ 反映の後の確認（/api/health・/login、攻撃の形が 403、翌朝の日次レポート、次の営業日の BLOCK）。戻し方は ALB から WAF を外す（承認の後）。
+- **coord の確認**: 方式案と `bin/app.ts` を読み、staging の設定と同じになることを確かめた。板の #227 を「方式案の承認待ち」へ。
+- **ユーザーに聞いていること**: 方式案と、コードの修正から staging へのマージまでの承認。
+
+## 2026-12-18 本番の WAF を Block にする方式案（alphasyscdk ＃227）を承認
+
+- **ユーザーの承認**: 「はい、#227 のコードの修正を進めてください。」
+- **範囲**: alphasyscdk の方式案（`docs/superpowers/specs/2026-12-14-waf-block-design.md` の 8 章）の承認と、コードの修正の着手から staging へのマージまで（`bin/app.ts` の ProductionWafStack を `mode: "block"`、`SizeRestrictions_BODY` を Count に）。
+- **含まないもの（その都度、alphasyscdk-win1 がユーザーに直接確かめる）**: 本番の WAF のログの読み取り、staging → main のマージ（ユーザーがする）、`deploy:waf:prod`、戻すときの disassociate。
+- **段取り**: ① 本番の WAF のログの集計（`*_BODY` の当たりが 0 件ならそのまま、当たりがあれば案を出し直して承認を取り直す）→ ② staging へのマージ → ③ main へのリリース PR → ④ diff を見せて承認の後に deploy（18:00 以降を勧める）→ ⑤ 反映の後の確認。板の #227 は「実装中」へ。
+
+## 2026-12-18 Redmine に案件の状態を写した（14:00 時点）
+
+- **ユーザーの依頼**: 「Redmine の写しを進めてください。」（試し実行で中身を確かめてから実行）
+- **作ったチケット**: alphaexapi#385 → #1773、alphasystem#404 → #1774、alphasys#438 → #1775、alphasys#440 → #1776、alphasys#447 → #1777、alphasys#449 → #1778、alphasyscdk#236 → #1779、alphasys#455 → #1780。
+- **状態を変えたもの**: alphasyscdk#227（#1755）を「着手中」、alphaexapi#388（#1771）を「完了」。ほかの 21 件は変わりなし。
+
+## 2026-12-18 プロジェクト情報の画面の折りたたみを issue にした（alphasys ＃462）
+
+- **ユーザーの要望**: 「プロジェクト情報画面の、契約一覧を受注契約、発注契約とも開いたままで表示したいです。そのために添付のように、プロジェクト情報のプロジェクト名より下の部分を折りたたんで表示したいです。（プロジェクト情報画面の新規登録時は、いまのように入力欄をひらいたまま表示したい）」（画面の写しでは、部門・開始日・終了日・記事を折りたたむ対象として囲んでいる）
+- **issue**: alphasys #462。板に「調査中」・種別「新規」・優先度「中」で載せた（優先度は coord が付けた）。
+- **coord が分かったこと（staging のコードを読んだだけ）**: 契約一覧の部品には、受注・発注の両方を開いて表示する `fullyExpanded` がもうある（プロジェクト一覧の「契約を見る」で使用中）。編集の画面では使っていない。
+- **段取り**: 方式案を出し、ユーザーの承認を得てから直す（まだ alphasys-win1 には頼んでいない）。
+
+## 2026-12-18 本番の WAF の集計は問題なし、Block への切り替えはユーザーの承認待ち（alphasyscdk ＃227）
+
+- **alphasyscdk-win1 の報告（ユーザーに直接確かめてから、本番の WAF のログを読むだけ）**: 12/6 18:11〜12/18 14:05 の `*_BODY` 121 件のうち、社内の IP と業務のパスに当たったのは `SizeRestrictions_BODY`（Count に残す規則）だけ。XSS・LFI・RFI は業務のパスで 0 件。本番の契約の PDF の保存 8 件も XSS に当たっていない → 案の出し直しは要らない。社外の国内の IP からも契約・請求の画面が使われているので、反映の後は業務のパスの BLOCK も見る。
+- **マージ（coord が GitHub で確認）**: alphasyscdk #239（staging、14:23:45）、#240（staging → main、14:24:19、ユーザー）、記録の #241・#242。main へのマージでは deploy されないので、本番の WAF はまだ Count。
+- **板**: #227 を「本番の承認待ち」へ。
+- **次**: alphasyscdk-win1 が `diff:waf:prod` をユーザーに直接確かめてから見せる → ユーザーの承認の後で `deploy:waf:prod`（18:00 以降を勧める）→ 反映の後の確認。
+
+## 2026-12-18 板に「本番で確かめ（ユーザー）」の列を足した
+
+- **ユーザーの承認**: 「はい、「本番で確かめ」の列を足してください。」（「本番の承認待ち」の 5 件のうち 3 件は、もう本番に出ていて、承認ではなく本番での確認を待っていたため）
+- **したこと**: 板の「状態」に「本番で確かめ（ユーザー）」を足した（本番の承認待ちと完了の間。今の選択肢の ID はそのまま）。alphasys #440・#447、alphaexapi #385 を移した。「本番の承認待ち」に残るのは、alphasyscdk #227・#236（本番の WAF の反映、承認待ち）。CLAUDE.md の「案件の管理」も直した。
+- **Redmine への写し**: スクリプト（`tools/redmine-sync/lib.mjs` の `STATUS_MAP`）に新しい状態の対応が無いので、この 3 件は写すときに飛ばされる（Redmine は「解決」のまま）。対応をどうするかは、ユーザーに聞いている。
+
+## 2026-12-18 Redmine への写しとパネルを「本番で確かめ」に合わせた
+
+- **ユーザーの承認**: 「はい、Redmine とパネルの修正を進めてください。」（coord の推奨: Redmine では本番で確かめも「解決」、パネルに 3 列目を出す）
+- **Redmine への写し**（`tools/redmine-sync`）: 「本番で確かめ（ユーザー）」→「解決」。本番の承認待ちと本番で確かめの間で動いても、Redmine は変えず注記も足さない。そこから完了へ動いたときの注記の「前の状態」は「本番の承認待ち（ユーザー）・本番で確かめ（ユーザー）」と出る。試し実行で、移した 3 件（alphasys #440・#447、alphaexapi #385）が「変わりなし」になることを確かめた。テスト 15 件が通った。
+- **パネル**（`tools/claude-mods/alpha-projects`）: 「本番で確かめ（ユーザー）」を 3 列目として出す。ステータスの行にも「確かめ N」を足し、新しく入った項目はトーストで知らせる。テスト 5 件が通った。パネルは、各 PC で main に入ってから（元の `~/git/alphasystem` を pull して、パネルを読み込み直してから）変わる。
+
+## 2026-12-18 alphasystem の staging → main の PR を作った（＃465）
+
+- **ユーザーの依頼**: 「alphasystem の staging から main への PR を作ってください」
+- **PR**: alphasystem #465（Draft、MERGEABLE）。12/14 の #311 より後の分。中身は、パネルと Redmine への写しの「本番で確かめ」（#464）、CLAUDE.md（#463）、12/14〜12/18 の記録など 20 ファイル。
+- **段取り**: ユーザーが Ready for review にしてマージ → 各 PC で `~/git/alphasystem` を pull し、パネルを読み込み直す（win2 は coord が行う）。
+
+## 2026-12-18 旧研修機の片付けの 12/17 の分は 12/18 に行う（design）
+
+- alphacdk-win1 から: 12/17 の分（旧アカウントの研修機の自動起動の停止、yohira の AMI ami-037dee41f7f943477 の staging への共有の解除。alphacmc/alphacdk#66）は、まだやっていない。12/17 にユーザーに確かめる機会が無く、旧アカウントの操作は alphacdk のセッションでユーザーの承認が要るため、止めていた。
+- 12/18 に alphacdk のセッションでユーザーに確かめる。承認が得られたら、まず自動起動の仕組みを読んで見せ、その後、操作ごとに承認を得て進める。結果は #66 に書く。12/24 の削除より前に済ませる。
+- design の回答待ちに残っていた旧研修機の行は、答え（12/16 の承認）が出ていて日程待ちだったため、予定・後回しに移した（#467）。
+
+## 2026-12-18 旧研修機の片付けの 12/17 の分は本日午後に行う（ユーザー）
+
+- **ユーザーの言葉**: 「本日行後実施します」（12/18 の午後に、alphacdk のセッションで行う、と読んだ）。対象は旧アカウントの研修機の自動起動の停止と、yohira の AMI ami-037dee41f7f943477 の staging への共有の解除（alphacmc/alphacdk#66）。
+- ユーザーの問い「RTX1300 の tunnel および AWS VPN 設定の取り外しは 12/21 では？」: 記録では、RTX の設定の削除は 12/21（月）の業務終了後、旧アカウントの AWS 側（VPN 接続・VGW・CGW）は 1 週間ほど空けて 12/28 以降が目安（12/16、#380・#396）。AWS 側も 12/21 にそろえるかをユーザーに聞いた。
+
+## 2026-12-18 旧研修機の片付けの 12/17 の分が済んだ（alphacdk から、design）
+
+- alphacdk-win1 が 12/18 にユーザーの承認を得て行った。結果は alphacmc/alphacdk#66 のコメント（issuecomment-7836123509）。
+  - 共有の解除: yohira の AMI ami-037dee41f7f943477 と snap-0ac1d5182d7d18d6e の staging への共有を外した。本番への共有は残す。
+  - 自動起動: 平日 08:40 ごろに起動していたのは alphaconapp（i-00820f6abe45808fb、研修機ではない）のロールで、EventBridge や Lambda ではない。対象だった旧機 6 台は 12/14 の夜に削除済みで、12/15 からは何も起動していない。alphaconapp には触っていない。何もしない案をユーザーに示していて、返事待ち。
+  - 12/24 に向けて: 旧アカウントに残る研修機は client-fujitat と client-kidot だけ（client-ishidoyar・server-ishidoyar も削除済み）。研修機の CloudFormation スタックが 35 個残っていて、消すかは 12/24 に一覧を見せてユーザーに決めてもらう。
+- **気づいたこと**: 旧機 6 台と ishidoyar の 2 台が 12/14 の夜に消えていたことは、alphasystem の記録に無い（記録では 12/24 に消す予定だった）。誰が消したか（ユーザーが旧システムの画面で消したか）をユーザーに聞いた。
+
+## 2026-12-18 旧アカウントの自動起動はこのままにする（ユーザー決定、alphacdk から）
+
+- alphacdk-win1 から: ユーザーが alphacdk のセッションで「はい、このままで良いです」と決めた。alphaconapp（i-00820f6abe45808fb）の起動の仕組みには手を入れない（対象の旧機がもう無く、何も起動しないため）。記録は alphacmc/alphacdk#66。
+- これで 12/17 の分の片付けは終わり。残りは 12/24 の削除で、当日 alphacdk が一覧をユーザーに見せて承認を得てから行う。
+
+## 2026-12-18 本番の WAF を Block にした（alphasyscdk ＃227・＃236）
+
+alphasyscdk-win1 からの連絡（記録は alphasyscdk の docs/conversations/2026-12-18.md、PR #244・#245）。
+
+- 承認: alphasyscdk-win1 がユーザーに直接確かめた（「今日の 18:00 以降に deploy:waf:prod を流してよいか」に「はい」）。
+- 18:20:45 に開始、18:21:30 に UPDATE_COMPLETE。
+- 確かめたこと（ログインしない要求）: /api/health・/login・/api/auth/session は 200。クエリの XSS とヘッダーの log4j は 403。XMP を入れた合成の本文は、対象の 3 つのパス（mf-csv・契約の確認・契約の編集）が 307、対象外のパスが 403。
+- 18:21:20〜18:25:56 の WAF のログで、社内の IP と業務のパスの BLOCK は 0 件（18 時過ぎで、利用者の送信はまだ無い）。
+- まだ確かめていないこと: Google のログイン（ユーザーに頼んでいる）、12/19 7:00 の日次レポート（テストの要求 UA waf-check-227-prod が出ることがある）、次の営業日の業務のパスの BLOCK。
+- 戻すとき（disassociate）は、alphasyscdk-win1 がユーザーに確かめてから行う。
+- 板: #227・#236 を「本番で確かめ（ユーザー）」に移した。次の営業日に業務のパスが止められていないことを確かめたら完了にする。
+
+## 2026-12-18 RTX1300 から旧 AWS VPN の設定を削除した（alphasystem ＃380）
+
+alpha-network-docs-win2 からの連絡（記録は alpha-network-docs の conversations.md、Draft PR #10）。
+
+- 12/18 の業務終了後に、ユーザーが削除して save した。12/21 の予定を、ユーザーの決定で前倒しした。
+- 削除したもの: BGP neighbor 1/2・bgp import 10124・tunnel 2/3・SA ポリシー 201/202・IKE gateway 1/2・フィルタ 2105。
+- 削除の後: 新しい VPN（tunnel 4/5、neighbor 3/4）は Established。VLAN10 から研修機 10.100.2.210:3389 に接続でき、インターネットも問題なし。
+- 旧アカウントの AWS のリソース（VPN 接続 vpn-02dfe4cb7fb8d8155・VGW vgw-4e66d04f・CGW cgw-0c4eb6ae228af69d1）は、12/8 の決定どおり、ユーザーがコンソールで削除する。時期は RTX の削除から 1 週間ほど後で、**2026-12-25 以降**が目安（これまでの 12/28 以降から、RTX の前倒しに合わせて早まった）。
+
+## 2026-12-19 12/24 の AMI の削除を「すべての AMI」に広げる（alphacdk ＃66）
+
+alpha-network-docs-win2 からの取り次ぎ。ユーザーが alpha-network-docs のセッションで決めた（記録: alpha-network-docs の conversations.md「## 2026-12-19 移行機の新ユーザーでログインできない件は原因を調べない」、Draft PR alphacmc/alpha-network-docs#11、コミット f6340d6。coord が記録を読んで確かめた）。
+
+ユーザーの言葉:
+- 「administratorユーザでsysprepしなかったものは、全て（nagamatsuh ,fujitat,kidot ）新しいユーザアカウントでのログインは失敗しています。こちらではそういうものだと理解していますので、原因究明は不要です。今後このような移行はありませんので。」
+- 「AMIは全てけしたいです。」
+- 「本番とstagingのコピーも含めて全部消します」
+- 「1でお願いします。」（12/24 の alphacdk #66 にまとめ、coord から alphacdk に伝える案）
+
+#66 から変わること:
+1. nagamatsuh の AMI も消す（旧 ami-0a807cd5464b60ed2 とスナップショット、本番 ami-045355eaf93848486）。新しいユーザーで入れない件は、原因を調べない。
+2. 本番・staging にコピーした移行の AMI とスナップショットも、すべて消す（例: 本番 ami-0c886ac927009de2e、staging ami-041cdf9690576cdc9）。旧 ami-037dee41f7f943477 の本番への共有も、AMI と一緒になくなる。
+3. 進め方は変えない。12/24 に alphacdk のセッションが 3 つのアカウント（旧・本番・staging）の AMI とスナップショットの ID の一覧を見せ、ユーザーに直接確かめてから消す。本番・旧アカウントの操作の承認は、この決定に含まれない。
+
+注意: 本番で動いている研修機は止まらないが、AMI から作り直せなくなる。消した AMI を ImageIdParam に指定している研修機のスタックは、更新が失敗する（削除はできる）。
+
+EBS ボリューム・Elastic IP・旧 VPC 本体を 12/24 の範囲に足すかは、12/18 にユーザーに聞いていて、まだ返事が無い（おすすめ: 研修機に付いていた、今はどこにも付いていない EBS と EIP だけ足し、旧 VPC は残す）。
+
+## 2026-12-19 12/24 の片付けに EBS ボリュームと Elastic IP を足し、旧 VPC 本体は残す（alphacdk ＃66）
+
+ユーザーの承認: 「はい、EBS と Elastic IP を足し、旧 VPC は残してください」（coord への返事。問い合わせのきっかけは 12/18 の alpha-network-docs-win2 からの質問）。
+
+- 12/24 の alphacdk #66 の片付けに足す: 旧アカウントの EBS ボリュームと Elastic IP のうち、研修機に付いていたもので、今はどこにも付いていないもの。
+- 旧 VPC 本体（10.0.0.0/16）は消さずに残す。片付けの対象外の alphaconapp・alphanat-* などが入っているため。
+- 進め方は変えない: 当日、alphacdk のセッションが実物の ID の一覧を見せ、ユーザーに直接確かめてから消す。この決定は、旧アカウントの操作の承認ではない。
+
+## 2026-12-19 Redmine に案件の状態を写した（09:58）
+
+ユーザーの依頼（「Redmine の写しを進めてください。」）で、node tools/redmine-sync/sync.mjs を実行した（案件 32 件）。
+
+- alphasyscdk #227 → Redmine #1755: 状態を「着手中」から「解決」に（板は「本番で確かめ」）。
+- alphasys #462 → Redmine #1781 を作った（優先度「通常」）。
+- ほかは変わりなし。
+
+## 2026-12-19 郵便番号テーブル（zipcode）の運用を案件にした（alphasystem ＃477）
+
+ユーザーの依頼: 新システムに zipcode の更新の運用が無いはず。旧システムは日本郵便のデータを毎日ダウンロードし、変わっていれば全件入れ替え（truncate/copy）。新システムは Prisma のため serial の主キーを足している。今は API もある。API への切り替えも含めて、新システムでの運用を検討してほしい。
+
+coord が読んで確かめたこと:
+- zipcode（124,822 件）は夜間移行で写していた。夜間移行は 12/3 に止めたので、12/3 の時点のデータのまま更新されていない。
+- 使っているのは、社員情報の変更依頼（住所）の入力補助だけ（alphasys member/employees → alphaexapi GET /zipcode/getAddress）。スキルの画面の郵便番号は表示だけで、テーブルは使っていない。
+- alphaexapi には @nestjs/schedule の定期実行がもうある。
+
+案件にした: alphasystem #477（ラベル 案件、板は 調査中・運用・中）。方式の選択肢をユーザーに示し、選んでもらう。
+
+## 2026-12-19 郵便番号の検索は日本郵便の API に切り替える方向で方式案を作る（alphasystem ＃477）
+
+- 日本郵便の「郵便番号・デジタルアドレス API」は無料（2025-05 開始。ゆうID → 郵便番号・デジタルアドレス for Biz のビジネスアカウントで使う）。上限などの細かい規約は未確認。
+- **ユーザーの承認**: 「はい、API に切り替える方向で方式案を進めてください」（A 案）。テーブルを毎日入れ替える B 案は採らない。
+- 方式案は alphaexapi のセッション（alphaexapi-win2）が作る: https://github.com/alphacmc/alphaexapi/issues/399（#477 の子）。規約、認証と鍵の置き場所、応答の形、API が止まったときの動き、zipcode テーブルを残す期間と消す時期、利用登録の担当を書く。
+- 方式案ができたら、ユーザーの承認を得てからコードを直す。
+
+## 2026-12-19 郵便番号を日本郵便の API に切り替える方式案を承認（alphaexapi ＃399）
+
+方式案: https://github.com/alphacmc/alphaexapi/issues/399#issuecomment-7864925899 （alphaexapi-win2 が作成）。
+
+ユーザーの言葉: 「1> OK 2>既に私が登録しています。 3> OK」
+
+- **① 方式案を承認**: 応答の形は今のまま（alphasys は直さない）、API が止まったら 503 で手入力、DB に戻って引かない、結果を保存・キャッシュしない、鍵は JAPANPOST_CLIENT_ID・JAPANPOST_CLIENT_SECRET を SSM から alphasyscdk のタスク定義で注入。
+- **② 利用登録はユーザーが済ませている**（郵便番号・デジタルアドレス for Biz）。
+- **③ zipcode テーブルは、本番の切り替えから 1 か月残して消す**（本番の DB のマイグレーションは、そのときにユーザーの承認を得る）。
+- 次: alphaexapi が、登録済みのアカウントで見える API リファレンス（エンドポイント、トークン、応答の項目名、IP 登録の要否、テスト用の接続先）の受け取り方と、鍵の置き場所（SSM・.env）をユーザーと決める。秘密の値は会話に書かない。細部が方式案と食い違えば coord に知らせる。
+- 順序（方式案の 7.）: リファレンスを見て細部を決める → alphasyscdk・SSM・.env → alphaexapi を staging に出して画面で確かめる → 本番（ユーザーがマージ）→ 1 か月後にテーブルを消す。
+
+## 2026-12-19 日本郵便の API のリファレンスとテスト用の接続先を alphaexapi に渡した（alphaexapi ＃399）
+
+- ユーザーが、ログインした後でしか見えない API リファレンスをテキストにして渡した（win2 の G:\マイドライブ\API_DOC.txt、版 1.1.0.260723）。API は token・searchcode・addresszip の 3 つ。token はヘッダー x-forwarded-for（送信元 IP）と User-Agent が必須。
+- ユーザーが、日本郵便が公表しているテスト用のホスト名・クライアント ID・シークレットを貼り付けた（ホスト名 stub-qz73x.da.pf.japanpost.jp。値は alphaexapi-win2 に伝えた）。
+- 扱い（coord の回答）: テスト用の値は公表されているので会話に貼ってよい。コードには書かず、staging の設定（.env.staging など）に入れる。シークレットの値は記録・PR・issue に写さない。**本番用のクライアント ID・シークレットは会話に貼らず**、alphaexapi とユーザーが決めた置き場所（SSM・.env.prod）に直接入れる。
+- まだもらっていないもの: 本番の接続先のホスト名、addresses の項目名（リファレンスの例が畳まれている）。alphaexapi がユーザーに直接聞く。
+
+## 2026-12-19 Redmine に案件の状態を写した（19:37）
+
+ユーザーの依頼（「Redmine の写しを進めてください。」）で、node tools/redmine-sync/sync.mjs を実行した（案件 33 件）。
+
+- alphasystem #477（郵便番号テーブルの運用）→ Redmine #1782 を作った（優先度「通常」、状態「新規」）。子の alphaexapi #399 は写さない。
+- ほかは変わりなし。
+
+## 2026-12-19 郵便番号の API の実装の PR ができた・テスト用の値の扱いを改めた（alphaexapi ＃399・＃401）
+
+alphaexapi-win2 からの報告。Draft PR alphacmc/alphaexapi#401（1.0.32、base staging、未マージ）。板の #399 は「実装中」。
+
+ユーザーが alphaexapi のセッションで直接決めたこと（2026-12-19）:
+- 鍵の値は、ユーザーが .env.staging・.env.prod だけに入れる。SSM への登録はインフラ担当がする（そのときにあらためて承認を得る）。
+- staging と本番で鍵（連携システム）を分ける。
+- **staging も本番の接続先（api.da.pf.japanpost.jp）に、staging 用の鍵でつなぐ**。テスト用の stub-qz73x はデータが少なく、画面での確かめに向かないため。**テスト用の値は手元での確かめだけに使い、.env.staging には入れない**（上の「日本郵便の API のリファレンスとテスト用の接続先を alphaexapi に渡した」の coord の回答「staging の設定に入れる」を、これで改める）。
+- 規約の許諾: 社内システムとして登録できた。接続元 IP の登録欄は任意で、登録しない。
+
+方式案からの変更（ユーザーの承認待ち）:
+1. トークンの取得に x-forwarded-for が必須のため、環境変数 JAPANPOST_SOURCE_IP（ECS から外へ出る IP、秘密ではない）を足す。値が無ければ 503。
+2. 0 件のとき API は 404（error_code 404-1034-0002）を返す → 空の配列に直し、今までどおり 404「該当する住所が見つかりません」。
+3. トークンは 600 秒で切れる → 期限の 1 分前か 401 で取り直す。
+4. 住所の項目は pref_name・city_name・town_name・block_name など。street は town_name の後に block_name を続ける。
+
+coord が気づいた点: alphasyscdk の VPC は NAT が 2 台（natGateways の既定 2、NAT インスタンス）なので、外へ出る IP は AZ によって 2 つある。1 つの値を固定で送ってよいか、NAT の IP が作り直しで変わらないかを、alphasyscdk に確かめる。
+
+順序: ユーザーが鍵の値を .env.staging・.env.prod に入れる → alphasyscdk が ECS タスク定義（staging・本番）に JAPANPOST_CLIENT_ID・JAPANPOST_CLIENT_SECRET（SSM SecureString）・JAPANPOST_SOURCE_IP を足す（SSM の登録は承認を得てから、本番は本番の操作として直接） → #401 を staging にマージして画面で確かめる。
+
+## 2026-12-20 社内システムの出口の IP は固定（12/19 の記録の訂正、alphaexapi ＃399）
+
+12/19 の「郵便番号の API の実装の PR ができた…」で「NAT が 2 台（NAT インスタンス）」「作り直しで IP が変わらないか」と書いたのは誤り。alphasyscdk の cdk.json は useNatInstance: false なので、出口は AWS の NAT ゲートウェイ 2 つ（natGateways の既定 2）で、それぞれ CDK が作る Elastic IP が付く。VPC を作り直さない限り IP は変わらない。
+
+- JAPANPOST_SOURCE_IP には、その環境の出口の IP のどちらか 1 つを入れる（実際の出口と合わないことがある。IP を登録していないので止められない見込み）。
+- 日本郵便の画面の「固定 IP アドレス」は登録できる。登録するなら、その環境の 2 つとも。coord のおすすめは、まず登録せずに staging で確かめ、動いたら登録する（ユーザーの返事待ち）。
+- staging 用は、別のシステム（例: 社内業務システム（staging））として登録し、鍵は .env.staging に入れる（coord がおすすめした。ユーザーの返事待ち）。
+
+## 2026-12-20 郵便番号の API の方式案からの変更 4 点を承認し、alphasyscdk に依頼する（alphaexapi ＃399・＃401）
+
+ユーザーの言葉: 「はい、alphasyscdk に頼んでください」（coord の問い「方式案から変わった 4 点を認めて、alphasyscdk に、staging と本番のインフラの設定に郵便番号の API の 3 つの値を足すことと、出口の IP を 2 つずつ調べることを頼んでよいか」への返事）。
+
+- 承認した変更（12/19 の記録の 1〜4）: JAPANPOST_SOURCE_IP を足す、0 件は今までどおり 404、トークンは期限の 1 分前か 401 で取り直す、street は town_name＋block_name。
+- alphasyscdk への依頼: ECS タスク定義（staging・本番）に JAPANPOST_CLIENT_ID・JAPANPOST_CLIENT_SECRET（SSM SecureString /alpha/{env}/alphaexapi/…）と JAPANPOST_SOURCE_IP（その環境の NAT ゲートウェイの Elastic IP のどちらか 1 つ）を足す。staging・本番の出口の IP（2 つずつ）を調べる。
+- 本番の AWS を読むこと（本番の IP を調べる）、SSM への値の登録、本番の cdk deploy は、alphasyscdk のセッションがユーザーに直接確かめる（この承認に含まれない）。
+- まだ返事が無いもの: 日本郵便の画面に固定 IP を登録するか、staging 用を別のシステムとして登録するか。
+
+## 2026-12-20 日本郵便の API の環境変数を足すコードが staging に入った・staging に出す順番（alphasyscdk ＃246・＃247）
+
+alphasyscdk-win1 からの連絡。PR alphacmc/alphasyscdk#247 を staging にマージ（反映はまだ）。
+
+- JAPANPOST_CLIENT_ID・JAPANPOST_CLIENT_SECRET は SSM /alpha/{env}/alphaexapi/ から注入。JAPANPOST_SOURCE_IP は NAT ゲートウェイの 1 つ目の Elastic IP を CDK で参照する。
+- staging の出口の IP: 13.112.148.82（JAPANPOST_SOURCE_IP に入る）と 18.178.229.15。タスクによって実際の出口はどちらかになる。日本郵便が実際の送信元も見るなら、18.178.229.15 から出たタスクは失敗するかもしれない（staging で確かめる）。固定 IP を登録するなら 2 つとも。
+- 本番の出口の IP は未読（本番の AWS の読み取りなので、alphasyscdk がユーザーに直接確かめる）。
+- **順番**（SSM に値が無いまま deploy するとタスクが起動しないため）: ① ユーザーが alphaexapi/.env.staging に staging 用の鍵を入れる → ② alphasyscdk が staging の SSM に登録（ユーザーに確かめてから）→ ③ StagingStack を deploy → ④ coord に知らせる → alphaexapi #401 を staging にマージして画面で確かめる。
+- 登録スクリプト scripts/register-secret-parameters.py の MAPPING に JAPANPOST_CLIENT_ID・JAPANPOST_CLIENT_SECRET を足すかは、ユーザーの返事待ち（coord のおすすめは足す）。足すまでは alphasyscdk が aws ssm put-parameter で入れる。
+
+## 2026-12-20 SSM 登録スクリプトに日本郵便の鍵の 2 行を足す（承認）
+
+ユーザーの承認: 「はい、スクリプトに 2 行足してください」
+
+- `scripts/register-secret-parameters.py` の一覧に `alphaexapi/JAPANPOST_CLIENT_ID`・`alphaexapi/JAPANPOST_CLIENT_SECRET` を足した。
+  登録先は `/alpha/<env>/alphaexapi/JAPANPOST_*` で、alphasyscdk の ecs.ts（#247）が読む名前と同じ。
+- 値は alphaexapi/.env.<env> からスクリプトが読む。手で打ち込まない。本番も同じ手順で入れる。
+- staging の順番は変わらない: ユーザーが .env.staging に値を入れる → alphasyscdk が承認を得て SSM に登録 → staging に反映 → alphaexapi #401 を staging に入れて確かめる。
+
+## 2026-12-21 日本郵便 API の送信元 IP を、NAT の 2 つのカンマ区切りにする（＃477）
+
+- ユーザーの決定（alphaexapi-win2 で直接）: 「NATがAZ毎にあるので、２つであることは確実で、IPもわかっています。なので、２でお願いします。」
+  記録は alphaexapi の docs/conversations/2026-12-21.md（alphaexapi #406）。coord は origin/staging で、この文言があることを確かめた。
+- alphaexapi は PR #405（1.0.33）で対応して、staging にマージ済み。`JAPANPOST_SOURCE_IP` に `a,b` と書くと、トークンを取るときの x-forwarded-for に `a, b` と送る。
+- alphasyscdk #246 の変更: `JAPANPOST_SOURCE_IP` は、その環境の NAT の EIP 2 つのカンマ区切りにする（staging は 13.112.148.82,18.178.229.15）。coord が alphasyscdk-win1 に伝えた。SSM の登録と deploy は、今までどおり alphasyscdk がユーザーに直接承認を得る。
+- alphaexapi #401（1.0.32）は、12/21 07:09 にマージ済み。alphasysdeploy の staging の版は、まだ上げていない。
+- 順番: #246 の修正を staging にマージ → ユーザーが .env.staging に鍵を入れる → alphasyscdk が承認を得て SSM に登録 → StagingStack を deploy → coord に知らせる → alphaexapi が staging を 1.0.33 に上げる → 画面で確かめる（本番の接続先が、2 つ並べた x-forwarded-for を受け付けるかも見る）。
+
+## 2026-12-21 日本郵便の鍵の SSM 登録は win1 で行う（＃477）
+
+- .env.staging は git に上げないファイルなので、PC ごとに中身が違う。登録スクリプト（scripts/register-secret-parameters.py）は、28 件すべてを、動かした PC の .env の値で上書きする。
+- coord の案 1（win1 の .env.staging にも同じ鍵を入れ、alphasyscdk-win1 が登録する）に沿って、ユーザーが「win1 の .env.staging にも入れました」（win2 にも入れてある）。
+- coord が alphasyscdk-win1 に SSM への登録を頼んだ。ドライランで 28 件の取得元と、JAPANPOST の 2 件が飛ばされないことを確かめてから、ユーザーに直接承認を得て --apply → StagingStack の deploy → coord に知らせる → alphaexapi が staging を 1.0.33 に上げる。
+- 本番も同じで、.env.prod に鍵を入れるのは、登録スクリプトを動かす PC にする。
+
+## 2026-12-21 日本郵便の鍵を staging の SSM に登録して反映した（＃477）
+
+- ユーザーの承認（alphasyscdk-win1 で直接）: 「staging に deploy してください」（JAPANPOST の 2 件だけを登録して deploy する、という問いへの答え）。記録は alphasyscdk の docs/conversations/2026-12-21.md（alphasyscdk #251）。
+- 08:52 に /alpha/staging/alphaexapi/JAPANPOST_CLIENT_ID・CLIENT_SECRET を登録した。08:55〜08:59 に StagingStack を deploy した。タスク定義は :142（backend は 1.0.31 のまま）で、HEALTHY。
+- 訂正: staging の JAPANPOST_SOURCE_IP は "18.178.229.15,13.112.148.82" で、先頭は 18.178.229.15。12/20 に「13.112.148.82 を送る」と書いたのは誤り。2 つとも送るので、影響はない。
+- 次: coord が alphaexapi-win2 に、alphasysdeploy の staging を 1.0.33 に上げるよう頼んだ → alphaexapi が CloudWatch でトークンと住所を確かめる → ユーザーが社員情報の変更依頼の画面で確かめる。本番（本番の NAT の IP・.env.prod・本番の SSM・deploy:prod）はまだ何もしていない。
+
+## 2026-12-21 日本郵便の API を staging の画面で確かめた（＃477）
+
+- 09:15 に staging の alphaexapi を 1.0.33 にした（alphasysdeploy #56、タスク定義 :143）。
+- ユーザーが staging の社員情報の変更依頼の画面で、郵便番号から住所が入るか（2 回続けて検索）を試した: 「1-3やってみました。OKです。」（09:16〜09:20 のあいだ）
+- coord が alphaexapi-win2 に、その時間のログ（warn・エラーが無いか、2 つ並べた x-forwarded-for が受け付けられたか）を確かめるよう頼んだ。
+- 本番の順番（それぞれ作業するセッションがユーザーに直接承認を得る）: alphasyscdk が本番の NAT の IP を読む → ユーザーが、登録スクリプトを動かす PC の alphaexapi/.env.prod に本番用の鍵を入れる → alphasyscdk が本番の SSM に登録して deploy:prod → alphaexapi の 1.0.33 をリリースで本番に出す（main へのマージはユーザー）→ 本番の切り替えから 1 か月後に zipcode テーブルを消す（alphadb、本番の DB は承認を得る）。
+
+## 2026-12-21 日本郵便の API の staging のログの確認と、要求のログの郵便番号は直さないこと（＃477）
+
+- alphaexapi-win2 が、staging-alphasys-backend の 09:10〜09:30 のログを確かめた。郵便番号の検索は 6 回あり、warn・ERROR はどれも 0 件。2 つ並べた x-forwarded-for（18.178.229.15, 13.112.148.82）で、トークンが取れて住所が返った。4 回続けて検索しても失敗はなく、トークンも使い回せている。staging の確認はこれで終わり。
+- 今回より前からあること: 共通の要求のログ（Incoming Request）に、URL ごと郵便番号が出る。
+- ユーザーの決定: 「はい、今は直さずにおいてください」。郵便番号だけでは個人を特定しにくいことと、直すとすべての機能のログの出し方が変わることが理由。issue にはしない。
+
+## 2026-12-21 日本郵便の API の本番の段取りを alphasyscdk に頼む（＃477）
+
+- ユーザーの依頼: 「本番の段取りを alphasyscdk に頼んでください」
+- これは段取りを始めることへの go サインで、本番の操作そのものの承認ではない。本番の NAT の IP の読み取り・本番の SSM への登録・deploy:prod は、alphasyscdk-win1 がそれぞれユーザーに直接承認を得る。
+- 順番: alphasyscdk が本番の NAT の IP を読む → ユーザーが win1 の alphaexapi/.env.prod に本番用の鍵を入れる（登録スクリプトを動かす PC。鍵は会話に貼らない）→ alphasyscdk がドライランで確かめてから本番の SSM に JAPANPOST の 2 件を登録 → deploy:prod（backend は 1.0.31 のまま。新しい値を渡すだけ）→ coord に知らせる → alphaexapi の 1.0.33 をリリースで本番に出す（alphasysdeploy の main へのマージはユーザー）→ 本番の画面で確かめる → 1 か月後に zipcode テーブルを消す。
+- 本番の SSM に鍵が無いまま deploy:prod すると alphaexapi が起動しないので、SSM の登録を deploy:prod より先にする。
+
+## 2026-12-21 本番の NAT の IP と、本番の AUTH_SECRET のずれ（＃477）
+
+- alphasyscdk-win1 が、ユーザーの承認（「はい」）を得て本番の NAT の IP を読んだ: 54.65.168.17 と 13.197.37.65。本番の JAPANPOST_SOURCE_IP は "54.65.168.17,13.197.37.65" になる。
+- 本番のドライランは成功 28 / スキップ 0 / 失敗 0。JAPANPOST の 2 件は win1 の alphaexapi/.env.prod から読めた。
+- cdk diff ProductionStack（alphasyscdk main eb9d304。#247・#250 はユーザーが 09:15 に main にマージ済み）で変わるのは、ECS の実行ロールの権限（JAPANPOST の 2 件の読み取り）と、タスク定義の置き換え（JAPANPOST の 3 つ）だけ。WAF などは混ざっていない。
+- 見つかったこと: /alpha/prod/alphasys/AUTH_SECRET だけ、win1 の alphasyscdk/.env.prod と本番の SSM の値が違う。28 件をまとめて登録すると、本番の AUTH_SECRET が上書きされ、ログイン中の人のセッションが切れるおそれがある。今回は JAPANPOST の 2 件だけを登録するので触らない。別の案件にした（https://github.com/alphacmc/alphasystem/issues/496）。
+- 次: alphasyscdk-win1 がユーザーに、本番の SSM への 2 件の登録と deploy:prod の承認を求めている。
+
+## 2026-12-21 日本郵便の鍵を本番の SSM に登録して反映した（＃477）
+
+- ユーザーの承認（alphasyscdk-win1 で直接）: 「はい」（JAPANPOST の 2 件だけを登録し、続けて本番に deploy する、という問いへの答え）。記録は alphasyscdk の docs/conversations/2026-12-21.md。
+- 10:50 に /alpha/prod/alphaexapi/JAPANPOST_CLIENT_ID・CLIENT_SECRET を登録した。AUTH_SECRET には触っていない。
+- 10:51〜10:56 に deploy:prod（main eb9d304）した。タスク定義は :46（backend は 1.0.31 のまま）で、2 つとも HEALTHY。/api/health・/login は 200。
+- 次: coord が alphaexapi-win2 に、alphasysdeploy の main 向けの PR（backend 1.0.33）を頼んだ。staging と main の差に、ほかの版が混ざっていないかも確かめてもらう。main へのマージはユーザー → ユーザーが本番の画面で確かめる。
+- #496 が片付くまでは、本番で登録スクリプトを 28 件まとめて --apply しない。
+
+## 2026-12-21 日本郵便の API の本番リリースの PR（＃477、訂正あり）
+
+- 訂正: 上の段で「alphasysdeploy の main 向けの PR」と書いたのは誤り。12/4 から、本番は alphaexapi の staging → main をマージすると、本番のビルド（scripts/release-prod.sh）が alphasysdeploy の main の version.json を書き換える仕組み（alphasysdeploy の README）。前回の 1.0.31（alphaexapi #397）と同じ。
+- alphaexapi-win2 が alphaexapi #411（staging → main、1.0.33）を作った。コードの差は #401・#405 だけ。書き換わるのは alphaexapi の版だけ（1.0.31 → 1.0.33）で、alphasys は 1.0.28 のまま。
+- 板の #477 を「本番の承認待ち」にした。次: ユーザーが #411 をマージ → ユーザーが本番の画面で確かめる（うまくいかなければ、alphaexapi がユーザーの承認を得て本番の CloudWatch を読む）。
+
+## 2026-12-21 本番の AUTH_SECRET は SSM が正、win1 の .env.prod を合わせた（＃496）
+
+- ユーザーの決定（alphasyscdk-win1 で直接）: 「AUTH_SECRET は、本番の SSM が正です。」
+- ユーザーの承認「はい」を得て、alphasyscdk-win1 が win1 の alphasyscdk/.env.prod の AUTH_SECRET を本番の SSM の値に合わせた（値は表示せず、SSM には書いていない）。win1 では本番の 28 件すべてが .env.prod と同じになった。
+- win2 の .env.prod は確かめていない。本番の登録スクリプトは win1 で動かす。
+- #496 を閉じた。記録は alphasyscdk の docs/conversations/2026-12-21.md。
+
+## 2026-12-21 日本郵便の API（alphaexapi 1.0.33）を本番に出した（＃477）
+
+- ユーザーが alphaexapi #411 を 11:13 にマージした。11:14 に本番のビルドが alphasysdeploy の main を書き換えた（alphaexapi 1.0.31 → 1.0.33、alphaexapi@e2df2fc）。
+- 板の #477 を「本番で確かめ（ユーザー）」にした。ユーザーが 11:22 ごろから、本番の社員情報の変更依頼の画面で郵便番号から住所が入るかを確かめる。
+- 本番の切り替え日は 2026-12-21。zipcode テーブルは 1 か月残し、**2027-01-21 以降**に消す（alphadb。本番の DB のマイグレーションはユーザーの承認を得る）。
+
+## 2026-12-21 日本郵便の API を本番で確かめた（＃477 完了）
+
+- ユーザーが本番の画面で確かめた: 「本番環境で確認しました。」（11:24 ごろ）
+- #477 を閉じ、板を「完了」にした。alphaexapi #399・alphasyscdk #246 は、それぞれのセッションに閉じるよう伝えた。
+- 残り: zipcode テーブルを消す件は alphadb #215 にした（#477 の子。2027-01-21 以降。本番の DB はユーザーの承認を得る）。
+
+## 2026-12-21 WAF の本番の Block を、最初の営業日まで確かめた（alphasyscdk ＃227・＃236 完了）
+
+- ユーザーの依頼: 「WAF の件の本番の確認を進めてください」（本番の WAF のログの読み取り。coord が win2 の prod プロファイルで、読むだけ）。
+- 見た範囲: aws-waf-logs-prod-alphasys、2026-12-18 18:21（Block にした時刻）〜 2026-12-21 11:40 ごろ。WAF のログは BLOCK・COUNT だけを残す設定（ALLOW は残らない）。
+- BLOCK は 1,081 件。ほとんどが IP の評判の規則（AmazonIpReputationList）と、/.env・/admin/config.php・/boaform などの探りの通信。
+- 業務のパスで止まったのは /login・/sales/customer/add の 12/18 18:21:45 の分だけで、これは alphasyscdk-win1 が Block を確かめるためにわざと送った要求（User-Agent が waf-check-227-prod）。それ以外に、業務のパス（/api・/_next・/sales・/member など）の BLOCK は 0 件。独自の規則 BlockXssBodyExceptUploads が業務を止めたことも無い（ほかの 1 件は外国からの /sdk）。
+- 板の #227・#236 を「完了」にした。issue は alphasyscdk-win1 に閉じてもらう。
+
+## 2026-12-21 WAF の日次レポートとバックアップの確認を 7:00 の 1 通にまとめたい（急ぎではない）
+
+ユーザーの言葉:
+> これも急ぎではないですが、毎日チャットでWAFログ速報とバックアップ通知がありますが、これを統合して7:00に1回だけにしたいです。
+
+- 今の作り: WAF の日次レポートが 7:00（WafStack）、バックアップの確認が 7:30（ProductionBackupStack）。別々の Lambda から Google Chat に 1 通ずつ送っている。
+- alphacmc/alphasyscdk#260 を立てて板に載せた（調査中・修正・低）。方式案は alphasyscdk に頼む。コードの修正は、方式案をユーザーが承認してから。
+
+## 2026-12-22 WAF の日次レポートとバックアップの確認のまとめ方を承認
+
+alphasyscdk の方式案（alphacmc/alphasyscdk#260、方式案は alphasyscdk #261 の docs/superpowers/specs/2026-12-21-daily-report-merge-design.md）に、ユーザーが答えた。
+
+ユーザーの言葉:
+> はい、案 1・WAF のスペース・staging は問題時だけ・2 回のリリースで進めてください。
+
+- 案 1: 本番の WAF の Lambda が 7:00 にバックアップの確認の Lambda を呼び、1 通で送る（バックアップが先頭の行。片方が失敗しても、もう片方は届く）。
+- 送り先: WAF の Webhook（`WAF_REPORT_WEBHOOK_URL`）のスペース。
+- staging の WAF レポート: 問題があるとき（基準 A〜E・集計の失敗）だけ送る。
+- 本番のリリースは 2 回（方式案の 3 回ではなく）:
+  1. ProductionBackupStack（text モード）と ProductionWafStack（まとめた 1 通）を一緒に deploy。7:30 のスケジュールは残す。
+  2. 翌朝、まとめた 1 通が届いたのを確かめてから、ProductionBackupStack の 7:30 のスケジュールを消す deploy。
+  - 本番の deploy は、それぞれ alphasyscdk がユーザーに直接確かめる。直近 2 週間の取得の終わった時刻を本番のログで見るのも、本番の読み取りなので同じ。
+
+## 2026-12-22 研修インスタンスの接続に SSM の方式を足すかの検討を alphacdk に頼む
+
+ユーザーの言葉:
+> 研修インスタンスの接続方法が現在 open tunnel 方式ですが、1時間で切断されます。SSM方式も検討したいのですが、方式の比較、どちらも許可する場合の変更点、リリース手順などを検討してください。今すぐやるかどうかは今後の検討になります。
+
+- alphacmc/alphacdk#75 を立てて板に載せた（調査中・調査・中）。方式の比較・両方を許す場合の変更点・リリースの手順・推奨を、alphacdk に方式案としてまとめてもらう。
+- 研修インスタンスのロールには、すでに AmazonSSMManagedInstanceCore が付いている。
+- 今すぐやるかどうかは、方式案を見てユーザーが決める。コードは直さない。
+
+## 2026-12-22 研修インスタンスの接続は案 B（SSM と open-tunnel の両方）、今いる研修生も対象
+
+alphacdk の方式案（alphacmc/alphacdk#75、方式案は alphacdk #76 の docs/design/2026-12-22-研修インスタンスの接続にSSMのポート転送を足す-方式案.md）に、ユーザーが答えた。
+
+ユーザーの言葉:
+> 研修の接続は案 B、今いる研修生も対象で進めてください
+
+- 案 B: SSM のポート転送（3389 に固定した独自のドキュメント、自分のインスタンスだけ）を足し、open-tunnel も残す。案内のメールは SSM の手順を先に、open-tunnel は plugin を入れられないときの逃げ道として残す。
+- 今いる研修生も対象: staging で、スタックの更新（パラメーターは前の値のまま）でインスタンスを作り直さずに IAM のポリシーだけ変わることを確かめてから、対象の一覧をユーザーに見せて、更新する。
+- いつやるかは「進めてください」なので今から。順番: alphacdk のコード → staging の NetworkStack → alphaexapi（テンプレートとメール）→ staging で確かめ（2 時間以上切れない・open-tunnel も使える・ほかは拒否）→ 本番は NetworkStack → alphaexapi の順（それぞれユーザーに直接確かめる。研修の時間の外に出す）→ 今いる研修生のスタックの更新（一覧を見せてから、本番の操作なのでユーザーに直接確かめる）。
+
+## 2026-12-22 研修の SSM: alphaexapi の staging への反映は、古いテンプレートの研修機を作ってから
+
+- alphacdk #77 が staging にマージされ、staging の NetworkStack を 08:52 に出した（置き換えなし）。
+- 今いる研修生のスタックの更新を staging で確かめるには、古いテンプレートで作った Windows の研修機が要る。今の staging には研修機が無い（alphacdk-win1 の指摘）。
+- 順番: ① ユーザーが staging で Windows の研修機を 1 台作る（作り方は alphacdk-win1 が案内する）→ ② その後に alphaexapi の staging への反映（alphasysdeploy の staging の版を上げる）。alphaexapi-win2 には、① が終わって coord が知らせるまで、② を待つよう頼んだ（PR の作成とマージは進めてよい）。
+
+## 2026-12-22 研修の SSM: staging の研修機ができたので、alphaexapi 1.0.34 を staging に出す
+
+ユーザーの言葉:
+> staging で研修機を作りました
+
+- 古いテンプレートで作った研修機ができたので、alphaexapi-win2 に staging の 1.0.34 への反映（alphasysdeploy の staging の版上げ）を頼んだ。
+- alphacdk-win1 は、この研修機でスタックの更新（作り直しが無く IAM だけ変わる）と SSM の接続を確かめる。
+
+## 2026-12-22 研修の SSM: staging で確かめた結果と、本番で今いる研修生を更新するときの手順
+
+- alphaexapi 1.0.34 を staging に反映した（alphasysdeploy #57、09:12 完了）。
+- alphacdk-win1 が staging で確かめた（詳しくは alphacmc/alphacdk#75 のコメント）:
+  - 今あるスタックの更新: インスタンスは作り直されず、アクセスキーも変わらず、IAM のポリシーだけ変わった。
+  - IAM: 許されるのは自分のインスタンスと RDP のドキュメントだけ。ほかのインスタンス・標準のポート転送・シェル・SendCommand は拒否。
+  - ポート転送 13389 → 3389 がつながった。
+- 本番で今いる研修生を更新するときの手順: ImageIdParam が空のスタックは更新のたびに最新の Windows の AMI を読み直し、新しい AMI が出ているとインスタンスが作り直される。このため、ImageIdParam にそのインスタンスの今の AMI を入れて更新する。スタックごとに変更セットで Instance が出ないことを確かめてから実行する。
+- 残り（ユーザーに頼んだ）: 研修生のキーでリモートデスクトップを 2 時間以上つなぐことと、open-tunnel の確かめ。
+
+## 2026-12-22 Windows の研修インスタンスの時刻が UTC になっている件を alphacdk に頼む
+
+ユーザーの言葉:
+> また新しく作ったインスタンスですが、時刻がUTCになっています。
+
+- alphacdk にも alphaexapi のテンプレートにも、タイムゾーンを決める処理が無い。AWS の Windows の AMI は UTC が既定なので、#75 で始まったことではなく、今の作りの研修機はみな UTC のはず。
+- alphacmc/alphacdk#81 を立てて板に載せた（調査中・修正・中）。方式案（作るときに日本時間にする方法・今いる研修機の扱い・#75 の本番の更新と一緒に出すか）を alphacdk に頼んだ。コードは方式案をユーザーが承認してから。
+- すぐに直したい研修機は、管理者の PowerShell で `tzutil /s "Tokyo Standard Time"` を実行すれば日本時間になる（ユーザーに案内した）。
+- あわせて、#75 の staging の確かめとして、ユーザーが SSM の接続をつないだまま 2 時間置いている。
+
+## 2026-12-22 研修機の時刻は自動では変えない（日本時間にしたい人が自分でコマンドを実行する）
+
+alphacdk の方式案（alphacmc/alphacdk#81、方式案は alphacdk #82）に、ユーザーが答えた。
+
+ユーザーの言葉:
+> 時間変更は、JSTでなければいけにわけではないので、JSTにしたい人がコマンドで実施するで良いかと思います。
+
+- 案 1（UserData）・案 2（State Manager）はやらない。テンプレートも NetworkStack も、時刻のためには直さない。Linux（server-*）もそのまま。
+- 日本時間にしたい人は、研修機の中で管理者の PowerShell から `tzutil /s "Tokyo Standard Time"`（または `Set-TimeZone -Id 'Tokyo Standard Time'`）を実行する。
+- 案内のメールに変え方の 1 行を足すかは、ユーザーに聞いている。
+
+## 2026-12-22 研修機の案内のメールに、日本時間にする方法の 1 行を足す
+
+ユーザーの言葉:
+> はい、メールに 1 行足してください
+
+- 足す 1 行（Windows の案内のメール）: 「時刻を日本時間にしたいときは、管理者の PowerShell で `tzutil /s "Tokyo Standard Time"` を実行してください。」
+- alphaexapi の creation-notice.ts を直す。まだ本番に出ていない #75 のメールの修正（1.0.34）と一緒に本番に出すので、本番の回数は増やさない（版は 1.0.34 のまま足すか、上げるかは alphaexapi に任せる）。
+- alphacmc/alphacdk#81 は、この修正が出たら閉じる。
+
+## 2026-12-22 研修の SSM: staging の確かめが終わった（2 時間切れない）
+
+ユーザーの言葉:
+> SSM で 2 時間つないでも切れませんでした
+
+- staging の確かめはすべて終わった: SSM で 2 時間以上切れない、open-tunnel もつながる、IAM はほかを拒否、今あるスタックの更新で作り直しが無い。
+- alphaexapi 1.0.35（#75 の SSM の手順と #81 の日本時間の 1 行）も staging に出ている（10:19）。
+- 板の alphacdk #75・#81 を「本番の承認待ち」に移した。
+- 本番の順番: ① alphacdk の本番の NetworkStack（alphacdk-win1 がユーザーに直接確かめる、研修の時間の外）→ ② alphaexapi 1.0.35 の staging→main（alphaexapi-win2 がユーザーに直接確かめる）→ ③ 今いる研修生のスタックの更新（ImageIdParam に今の AMI を入れ、変更セットで Instance が出ないことを確かめる。一覧を見せて、ユーザーに直接確かめる）。
