@@ -757,3 +757,51 @@
 - これで staging の確かめはすべて終わった: SSM で 2 時間以上切れない、open-tunnel もつながる、IAM はほかを拒否、今あるスタックの更新でインスタンスの作り直しが無い。
 - 本番の順番: ① 本番の NetworkStack（研修の時間の外、ユーザーに直接確かめる）→ ② alphaexapi 1.0.35 の staging→main（alphaexapi-win2）→ ③ 今いる研修生のスタックの更新（一覧と変更セットを見せ、ユーザーに直接確かめる）。
 - #81 は案内のメールに 1 行足すだけ（alphaexapi 1.0.35 に入った）。NetworkStack には入れない。
+
+## 2026-12-22 ＃75 staging の client-yohira を消して作り直す
+
+- ユーザーが staging の client-yohira（i-0cd269febf40761fa）を消して作り直す（ユーザー「client-yohira を消して作り直します」）。
+- 作り直したら alphacdk で確かめる: 研修用ユーザーの権限が 3 つあること、AMI が最新か、SSM に Online で出ること、メールの手順が新しい形（SSM・時刻の 1 行・open-tunnel）になっていること。
+- スタックを消すと今のアクセスキーも消えるので、新しいメールのキーで aws configure をやり直す。
+
+## 2026-12-22 ＃75 作り直した staging の client-yohira でも SSM でつながった
+
+- 作り直した client-yohira（i-08ebb130d5425d157、AMI ami-099def0a28ab91059）で、open-tunnel も SSM もつながった（ユーザー「ssmでもできました。」）。
+- 最初は SSM でつながらなかった。AWS 側（Online・権限 3 つ・StartSession 成功）とインスタンス側（3389 への接続の試み無し）に異常は無かったので、手元の PC 側と見た。open-tunnel と SSM がどちらも手元のポート 13389 を使うので、同時に動かすとぶつかる疑いを伝えた。原因は確かめていない。
+- 新しいテンプレートで一から作ったインスタンスでも SSM が使えることを確かめた。本番の段取り（研修の時間の外に NetworkStack から）は変わらない。日時はまだ決めていない。
+
+## 2026-12-22 ＃75 本番の NetworkStack の cdk diff を見た
+
+- ユーザーの承認（「今から本番の cdk diff を見せてください」）で、本番（938812705475）の NetworkStack に cdk diff をかけた。
+- 差分は staging に出したものと同じ: SSM ドキュメント alphacmc-training-rdp-port-forward を足す、研修用ユーザーの boundary（TrainingUserBoundary）に 4 つの文を足す（作り直し無し）。open-tunnel の文（本番は 10.100.0.0/16）はそのまま。
+- cdk diff の都合で、bootstrap のバケットへのテンプレートのアップロードと、読み取り用の変更セットの作成が本番で起きた（スタックは変えていない）。
+- 次は npm run deploy:net:prod。出してよいかをユーザーに聞いている（まだ出していない）。
+- 前に、staging の client-yohira で SSM が TargetNotConnected になったのは、20:00 に alphasys の ECS タスクがインスタンスを止めたためだった。起動し直したらつながった（ユーザー「client-yohira を起動してから再度実施したら、SSMも接続できました。」）。
+
+## 2026-12-22 ＃75 本番の NetworkStack を出した
+
+- ユーザーの承認（「はい、本番の NetworkStack をデプロイしてください」）で、20:11 JST に npm run deploy:net:prod を実行した。
+- 結果: NetworkStack は UPDATE_COMPLETE（11:11:46 UTC）。SSM ドキュメント alphacmc-training-rdp-port-forward は Active（v1、Session）。boundary（policy/training/alphacmc-training-user-boundary）は v2。
+- 次は ② alphaexapi 1.0.35 の staging→main（alphaexapi-win2、本番なのでユーザーに直接確かめる）→ ③ 今いる研修生のスタックの更新（一覧と変更セットを見せてユーザーに直接確かめる）。
+
+## 2026-12-22 ＃75 本番の研修機の一覧を読んだ
+
+- ユーザーの承認（「本番の研修機の一覧を読んでください」）で、本番の研修機・スタック・研修用 IAM ユーザーを読んだ（読むだけ）。
+- 研修機は 12 台（Windows 9・Linux 3）。読んだ時点ではすべて stopped。今の Windows の最新 AMI は ami-099def0a28ab91059。
+- SSM の更新が要るのは、研修用ユーザー（RemoteAccessUser）を持つ Windows のスタック 9 個: client-fujitat・fukuiy・katos・kodamay・miurau・nagamatsuh・t-kido・takagon・yohira。
+  - ImageIdParam が空なのは client-miurau・client-takagon の 2 個。どちらも今の AMI が最新と同じ ami-099def0a28ab91059 なので、そこに固定する。残り 7 個は ImageIdParam が入っているので前の値のまま。
+- Linux の 3 個（server-katos・kodamay・yohira）は研修用ユーザーが無いので更新しない。
+- 次: 9 個の変更セットを作り（実行はしない）、インスタンスが出ないことを見せてから、実行をユーザーに確かめる。
+
+## 2026-12-22 ＃75 本番の研修機 9 個の変更セットを作った（実行はまだ）
+
+- ユーザーの承認（「はい、9 個の変更セットを作ってください」）で、本番の Windows の研修機のスタック 9 個に変更セット ssm-port-forward-75 を作った（実行はしていない）。
+- テンプレートは alphacdk staging（e737982）の Ec2NativeTemplateStack を synth したもの（prod と staging で同じ）。パラメータは前の値のまま。ImageIdParam が空だった client-miurau・client-takagon だけ、今の AMI ami-099def0a28ab91059 に固定した。
+- 9 個とも中身は同じ: RemoteAccessUser の Modify（作り直し無し）と CDKMetadata の Modify だけ。Instance は出ない。
+- 次: 実行してよいかをユーザーに確かめる。coord の段取りでは alphaexapi 1.0.35 の本番が先。
+
+## 2026-12-22 ＃75 本番の研修機 9 個の変更セットを実行した
+
+- ユーザーの承認（「はい、9 個の変更セットを今実行してください」）で、本番の Windows の研修機のスタック 9 個（client-fujitat・fukuiy・katos・kodamay・miurau・nagamatsuh・t-kido・takagon・yohira）の変更セット ssm-port-forward-75 を実行した。alphaexapi 1.0.35 の本番より先になった（ユーザーが今の実行を選んだ）。
+- 結果: 9 個とも UPDATE_COMPLETE。インスタンス ID は前と同じ（どれも stopped のまま）。研修用ユーザーの権限は 3 つ（open-tunnel・StartSession・自分のセッションの終了と再開）になり、アクセスキーは 1 本のまま（変わっていない）。
+- 残り: alphaexapi 1.0.35 の本番（alphaexapi-win2、ユーザーに直接確かめる）。今いる研修生に SSM の使い方をどう伝えるかは coord と決める。

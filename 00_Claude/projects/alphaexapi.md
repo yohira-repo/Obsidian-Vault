@@ -4689,3 +4689,17 @@ coord から、ユーザーの承認を受けた。alphasystem の `docs/convers
 - alphasysdeploy #58 で、staging の版を 1.0.35 に上げた。パイプラインは 10:19 に Succeeded になり、ECS は `staging-alphasys-unified:145` で動いている。
 - 本番は、#75 の 1.0.34 とまとめて 1.0.35 を 1 回で出す（本番の回数を増やさない）。alphacdk の本番の NetworkStack の後に出す。staging→main の PR を作る前に、ユーザーに直接確かめる。
 - alphacdk #81 は、この修正が本番に出たら閉じる。
+
+## 2026-12-22 alphacdk ＃75: メールに「open-tunnel と SSM を同時に使わない」の 1 行を足し、1.0.36 を staging に反映した
+
+coord から、ユーザーの承認を受けた。alphasystem の `docs/conversations/2026-12-22.md`（PR #515）の 101〜109 行目に書かれていることを確かめた。
+
+ユーザーの言葉:
+
+> はい、メールに「同時に使わない」の 1 行を足してください
+
+- 理由: open-tunnel と SSM は、どちらも手元の 13389 を使う。同時に動かすとぶつかる疑いがある（staging で、最初は SSM でつながらなかった。alphacdk PR #86）。
+- alphaexapi #420（4ea2f48、1.0.36）: 「Session Manager plugin を入れられないとき」の最後に、「open-tunnel と SSM(aws ssm start-session)は同時に使わず、片方を閉じてから使ってください(どちらも手元の 13389 を使うため)。」を足した。
+- alphasysdeploy #59 で、staging の版を 1.0.36 に上げた。パイプラインは 20:22 に Succeeded になり、ECS は `staging-alphasys-unified:146` で動いている。
+- alphacdk の本番の NetworkStack は、12/22 20:11 に出た（alphacdk-win1 がユーザーに直接確かめた）。
+- 次は、alphaexapi の staging→main で 1.0.34〜1.0.36 をまとめて 1 回で本番に出す。PR を作る前に、ユーザーに直接確かめる。本番に出たら、coord と alphacdk-win1 に知らせる。そのあとで、alphacdk が今いる研修生のスタックを更新する。

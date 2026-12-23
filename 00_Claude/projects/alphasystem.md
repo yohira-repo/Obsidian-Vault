@@ -11178,3 +11178,30 @@ alphacdk の方式案（alphacmc/alphacdk#81、方式案は alphacdk #82）に�
 - alphaexapi 1.0.35（#75 の SSM の手順と #81 の日本時間の 1 行）も staging に出ている（10:19）。
 - 板の alphacdk #75・#81 を「本番の承認待ち」に移した。
 - 本番の順番: ① alphacdk の本番の NetworkStack（alphacdk-win1 がユーザーに直接確かめる、研修の時間の外）→ ② alphaexapi 1.0.35 の staging→main（alphaexapi-win2 がユーザーに直接確かめる）→ ③ 今いる研修生のスタックの更新（ImageIdParam に今の AMI を入れ、変更セットで Instance が出ないことを確かめる。一覧を見せて、ユーザーに直接確かめる）。
+
+## 2026-12-22 研修機の案内のメールに「open-tunnel と SSM を同時に使わない」の 1 行を足す
+
+- staging で client-yohira を作り直した研修機（i-08ebb130d5425d157）でも、SSM・open-tunnel ともにつながった（alphacdk PR #86）。最初に SSM でつながらなかったのは、open-tunnel と SSM がどちらも手元の 13389 を使うので、同時に動かしてぶつかった疑い（原因は確かめていない）。
+- coord が案 1（メールに 1 行）・案 2（open-tunnel を別のポートに）・案 3（何もしない）を示し、案 1 を推した。
+
+ユーザーの言葉:
+> はい、メールに「同時に使わない」の 1 行を足してください
+
+- 足す 1 行（Windows の案内のメール）: 「open-tunnel と SSM は同時に使わず、片方を閉じてから使ってください（どちらも手元の 13389 を使うため）。」
+- alphaexapi の creation-notice.ts を直す。まだ本番に出ていない 1.0.35 の後の版に入れ、本番には 1 回で出す（本番の回数は増やさない）。
+
+## 2026-12-22 Redmine に案件の状態を写した
+
+ユーザーの言葉:
+> Redmine の写しを進めてください。
+
+- 20:12 に tools/redmine-sync で写した（案件 38 件）。
+  - 完了にした: alphasyscdk#227（#1755）・#236（#1779）、alphasystem#477（#1782）
+  - 新しく作った: alphasystem#491（#1783、新規）・#496（#1784、完了）、alphasyscdk#260（#1785、レビュー中）、alphacdk#75（#1786、解決）・#81（#1787、解決）
+
+## 2026-12-22 研修の SSM: 本番の NetworkStack を出した（20:11）。alphaexapi は「同時に使わない」の 1 行を入れてから main へ
+
+- alphacdk-win1 が、ユーザーに直接確かめて（「はい、本番の NetworkStack をデプロイしてください」）、本番の NetworkStack を 20:11 に出した。UPDATE_COMPLETE、SSM ドキュメント alphacmc-training-rdp-port-forward（v1）、boundary v2。差分は staging と同じで、作り直しは無い（alphacdk PR #87・#88）。
+- この後の順番:
+  1. alphaexapi: 「open-tunnel と SSM を同時に使わない」の 1 行を入れた版を staging に出す → その版を staging→main で本番に出す（main の前に alphaexapi-win2 がユーザーに直接確かめる）。1.0.35 のまま main に出すと、本番がもう 1 回増えるので出さない。
+  2. 今いる研修生のスタックの更新（alphacdk が一覧と変更セットを見せて、ユーザーに直接確かめる）。
