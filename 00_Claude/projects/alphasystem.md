@@ -11079,3 +11079,102 @@ alphasyscdk-win1 からの連絡。PR alphacmc/alphasyscdk#247 を staging に�
 
 - 今の作り: WAF の日次レポートが 7:00（WafStack）、バックアップの確認が 7:30（ProductionBackupStack）。別々の Lambda から Google Chat に 1 通ずつ送っている。
 - alphacmc/alphasyscdk#260 を立てて板に載せた（調査中・修正・低）。方式案は alphasyscdk に頼む。コードの修正は、方式案をユーザーが承認してから。
+
+## 2026-12-22 WAF の日次レポートとバックアップの確認のまとめ方を承認
+
+alphasyscdk の方式案（alphacmc/alphasyscdk#260、方式案は alphasyscdk #261 の docs/superpowers/specs/2026-12-21-daily-report-merge-design.md）に、ユーザーが答えた。
+
+ユーザーの言葉:
+> はい、案 1・WAF のスペース・staging は問題時だけ・2 回のリリースで進めてください。
+
+- 案 1: 本番の WAF の Lambda が 7:00 にバックアップの確認の Lambda を呼び、1 通で送る（バックアップが先頭の行。片方が失敗しても、もう片方は届く）。
+- 送り先: WAF の Webhook（`WAF_REPORT_WEBHOOK_URL`）のスペース。
+- staging の WAF レポート: 問題があるとき（基準 A〜E・集計の失敗）だけ送る。
+- 本番のリリースは 2 回（方式案の 3 回ではなく）:
+  1. ProductionBackupStack（text モード）と ProductionWafStack（まとめた 1 通）を一緒に deploy。7:30 のスケジュールは残す。
+  2. 翌朝、まとめた 1 通が届いたのを確かめてから、ProductionBackupStack の 7:30 のスケジュールを消す deploy。
+  - 本番の deploy は、それぞれ alphasyscdk がユーザーに直接確かめる。直近 2 週間の取得の終わった時刻を本番のログで見るのも、本番の読み取りなので同じ。
+
+## 2026-12-22 研修インスタンスの接続に SSM の方式を足すかの検討を alphacdk に頼む
+
+ユーザーの言葉:
+> 研修インスタンスの接続方法が現在 open tunnel 方式ですが、1時間で切断されます。SSM方式も検討したいのですが、方式の比較、どちらも許可する場合の変更点、リリース手順などを検討してください。今すぐやるかどうかは今後の検討になります。
+
+- alphacmc/alphacdk#75 を立てて板に載せた（調査中・調査・中）。方式の比較・両方を許す場合の変更点・リリースの手順・推奨を、alphacdk に方式案としてまとめてもらう。
+- 研修インスタンスのロールには、すでに AmazonSSMManagedInstanceCore が付いている。
+- 今すぐやるかどうかは、方式案を見てユーザーが決める。コードは直さない。
+
+## 2026-12-22 研修インスタンスの接続は案 B（SSM と open-tunnel の両方）、今いる研修生も対象
+
+alphacdk の方式案（alphacmc/alphacdk#75、方式案は alphacdk #76 の docs/design/2026-12-22-研修インスタンスの接続にSSMのポート転送を足す-方式案.md）に、ユーザーが答えた。
+
+ユーザーの言葉:
+> 研修の接続は案 B、今いる研修生も対象で進めてください
+
+- 案 B: SSM のポート転送（3389 に固定した独自のドキュメント、自分のインスタンスだけ）を足し、open-tunnel も残す。案内のメールは SSM の手順を先に、open-tunnel は plugin を入れられないときの逃げ道として残す。
+- 今いる研修生も対象: staging で、スタックの更新（パラメーターは前の値のまま）でインスタンスを作り直さずに IAM のポリシーだけ変わることを確かめてから、対象の一覧をユーザーに見せて、更新する。
+- いつやるかは「進めてください」なので今から。順番: alphacdk のコード → staging の NetworkStack → alphaexapi（テンプレートとメール）→ staging で確かめ（2 時間以上切れない・open-tunnel も使える・ほかは拒否）→ 本番は NetworkStack → alphaexapi の順（それぞれユーザーに直接確かめる。研修の時間の外に出す）→ 今いる研修生のスタックの更新（一覧を見せてから、本番の操作なのでユーザーに直接確かめる）。
+
+## 2026-12-22 研修の SSM: alphaexapi の staging への反映は、古いテンプレートの研修機を作ってから
+
+- alphacdk #77 が staging にマージされ、staging の NetworkStack を 08:52 に出した（置き換えなし）。
+- 今いる研修生のスタックの更新を staging で確かめるには、古いテンプレートで作った Windows の研修機が要る。今の staging には研修機が無い（alphacdk-win1 の指摘）。
+- 順番: ① ユーザーが staging で Windows の研修機を 1 台作る（作り方は alphacdk-win1 が案内する）→ ② その後に alphaexapi の staging への反映（alphasysdeploy の staging の版を上げる）。alphaexapi-win2 には、① が終わって coord が知らせるまで、② を待つよう頼んだ（PR の作成とマージは進めてよい）。
+
+## 2026-12-22 研修の SSM: staging の研修機ができたので、alphaexapi 1.0.34 を staging に出す
+
+ユーザーの言葉:
+> staging で研修機を作りました
+
+- 古いテンプレートで作った研修機ができたので、alphaexapi-win2 に staging の 1.0.34 への反映（alphasysdeploy の staging の版上げ）を頼んだ。
+- alphacdk-win1 は、この研修機でスタックの更新（作り直しが無く IAM だけ変わる）と SSM の接続を確かめる。
+
+## 2026-12-22 研修の SSM: staging で確かめた結果と、本番で今いる研修生を更新するときの手順
+
+- alphaexapi 1.0.34 を staging に反映した（alphasysdeploy #57、09:12 完了）。
+- alphacdk-win1 が staging で確かめた（詳しくは alphacmc/alphacdk#75 のコメント）:
+  - 今あるスタックの更新: インスタンスは作り直されず、アクセスキーも変わらず、IAM のポリシーだけ変わった。
+  - IAM: 許されるのは自分のインスタンスと RDP のドキュメントだけ。ほかのインスタンス・標準のポート転送・シェル・SendCommand は拒否。
+  - ポート転送 13389 → 3389 がつながった。
+- 本番で今いる研修生を更新するときの手順: ImageIdParam が空のスタックは更新のたびに最新の Windows の AMI を読み直し、新しい AMI が出ているとインスタンスが作り直される。このため、ImageIdParam にそのインスタンスの今の AMI を入れて更新する。スタックごとに変更セットで Instance が出ないことを確かめてから実行する。
+- 残り（ユーザーに頼んだ）: 研修生のキーでリモートデスクトップを 2 時間以上つなぐことと、open-tunnel の確かめ。
+
+## 2026-12-22 Windows の研修インスタンスの時刻が UTC になっている件を alphacdk に頼む
+
+ユーザーの言葉:
+> また新しく作ったインスタンスですが、時刻がUTCになっています。
+
+- alphacdk にも alphaexapi のテンプレートにも、タイムゾーンを決める処理が無い。AWS の Windows の AMI は UTC が既定なので、#75 で始まったことではなく、今の作りの研修機はみな UTC のはず。
+- alphacmc/alphacdk#81 を立てて板に載せた（調査中・修正・中）。方式案（作るときに日本時間にする方法・今いる研修機の扱い・#75 の本番の更新と一緒に出すか）を alphacdk に頼んだ。コードは方式案をユーザーが承認してから。
+- すぐに直したい研修機は、管理者の PowerShell で `tzutil /s "Tokyo Standard Time"` を実行すれば日本時間になる（ユーザーに案内した）。
+- あわせて、#75 の staging の確かめとして、ユーザーが SSM の接続をつないだまま 2 時間置いている。
+
+## 2026-12-22 研修機の時刻は自動では変えない（日本時間にしたい人が自分でコマンドを実行する）
+
+alphacdk の方式案（alphacmc/alphacdk#81、方式案は alphacdk #82）に、ユーザーが答えた。
+
+ユーザーの言葉:
+> 時間変更は、JSTでなければいけにわけではないので、JSTにしたい人がコマンドで実施するで良いかと思います。
+
+- 案 1（UserData）・案 2（State Manager）はやらない。テンプレートも NetworkStack も、時刻のためには直さない。Linux（server-*）もそのまま。
+- 日本時間にしたい人は、研修機の中で管理者の PowerShell から `tzutil /s "Tokyo Standard Time"`（または `Set-TimeZone -Id 'Tokyo Standard Time'`）を実行する。
+- 案内のメールに変え方の 1 行を足すかは、ユーザーに聞いている。
+
+## 2026-12-22 研修機の案内のメールに、日本時間にする方法の 1 行を足す
+
+ユーザーの言葉:
+> はい、メールに 1 行足してください
+
+- 足す 1 行（Windows の案内のメール）: 「時刻を日本時間にしたいときは、管理者の PowerShell で `tzutil /s "Tokyo Standard Time"` を実行してください。」
+- alphaexapi の creation-notice.ts を直す。まだ本番に出ていない #75 のメールの修正（1.0.34）と一緒に本番に出すので、本番の回数は増やさない（版は 1.0.34 のまま足すか、上げるかは alphaexapi に任せる）。
+- alphacmc/alphacdk#81 は、この修正が出たら閉じる。
+
+## 2026-12-22 研修の SSM: staging の確かめが終わった（2 時間切れない）
+
+ユーザーの言葉:
+> SSM で 2 時間つないでも切れませんでした
+
+- staging の確かめはすべて終わった: SSM で 2 時間以上切れない、open-tunnel もつながる、IAM はほかを拒否、今あるスタックの更新で作り直しが無い。
+- alphaexapi 1.0.35（#75 の SSM の手順と #81 の日本時間の 1 行）も staging に出ている（10:19）。
+- 板の alphacdk #75・#81 を「本番の承認待ち」に移した。
+- 本番の順番: ① alphacdk の本番の NetworkStack（alphacdk-win1 がユーザーに直接確かめる、研修の時間の外）→ ② alphaexapi 1.0.35 の staging→main（alphaexapi-win2 がユーザーに直接確かめる）→ ③ 今いる研修生のスタックの更新（ImageIdParam に今の AMI を入れ、変更セットで Instance が出ないことを確かめる。一覧を見せて、ユーザーに直接確かめる）。

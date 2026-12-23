@@ -2675,3 +2675,41 @@
 - 方式案: docs/superpowers/specs/2026-12-21-daily-report-merge-design.md。推奨は案 1（本番の WAF の Lambda が 7:00 に、バックアップの確認の Lambda を呼んで本文を受け取り、1 通で送る。片方が失敗しても、もう片方の結果と失敗の行を送る）。
 - ユーザーに決めてほしいこと: 送り先の Chat のスペース、staging の WAF レポートの扱い（推奨: 問題があるときだけ送る）、案 1 でよいか。
 - コードはユーザーの承認後に直す。本番の deploy は 3 回に分ける（Backup で text モードを足す → WAF → Backup の 7:30 を消す）。それぞれユーザーの直接の承認を得る。
+
+## 2026-12-22 ＃260 の方式案の承認と、コードの修正
+
+alphasystem の coord が、ユーザーの承認を伝えてきた。記録は alphasystem の `docs/conversations/2026-12-22.md`（alphasystem #505、staging にマージ済み）。`git show origin/staging:docs/conversations/2026-12-22.md` で、書かれていることを確かめた。
+
+ユーザーの言葉:
+> はい、案 1・WAF のスペース・staging は問題時だけ・2 回のリリースで進めてください。
+
+決まったこと:
+- 案 1: 本番の WAF の日次レポートの Lambda が 7:00 にバックアップの確認の Lambda を `{"mode":"text"}` で呼び、1 通で送る（バックアップが先頭の行。片方が失敗しても、もう片方は届く）。
+- 送り先: WAF の Webhook（`/alpha/prod/alphasyscdk/WAF_REPORT_WEBHOOK_URL`）。
+- staging の WAF の日次レポート: 問題（基準 A〜E・集計の失敗）があるときだけ送る。
+- 本番のリリースは **2 回**（方式案の 3 回ではない。ユーザーは小分けのリリースを好まないため）:
+  1. `ProductionBackupStack`（text モード）と `ProductionWafStack`（まとめた 1 通）を一緒に deploy。7:30 のスケジュールは残す。
+  2. 翌朝、まとめた 1 通が届いたのを確かめてから、`ProductionBackupStack` の 7:30 のスケジュールを消す deploy。
+- 本番の deploy と、本番のログの読み取り（取得の終わった時刻）は、それぞれユーザーに直接確かめる。
+
+コードの修正（この PR）:
+- `lib/constructs/lambda/waf-daily-report/combine.ts`（新規）: 本文のつなぎ方・送るかどうか・失敗の行（純粋な関数）。
+- `lib/constructs/lambda/waf-daily-report/index.ts`: WAF の集計とバックアップの呼び出しを並べて動かし、それぞれ別に失敗を受け止める。`NOTIFY=problems` なら問題があるときだけ送る。
+- `lib/constructs/lambda/db-backup-check/index.ts`・`check.ts`: `{"mode":"text"}` なら送らずに本文を返す。スケジュールからの起動は今までどおり。
+- `lib/constructs/waf-daily-report.ts`・`lib/waf-stack.ts`・`bin/app.ts`・`lib/backup-stack.ts`: 本番だけバックアップの関数名と `lambda:InvokeFunction`（その 1 つだけ）。staging は `notify: "problems"`。7:30 のスケジュールはまだ残す。
+- `@aws-sdk/client-lambda` を devDependencies に足した（型のため。Lambda の実行環境には入っている）。
+- テスト: 81 件すべて通った（新しく 12 件）。
+- 確認のため `cdk synth` を本番のプロファイルで動かした。ALB の検索は `cdk.context.json` のキャッシュから取り、ファイルは変わっていない（新しく本番を読んだものは無い）。本来は先にユーザーに確かめるべきだった。
+- 別のレビュー（typescript-reviewer）の指摘:
+  - HIGH: バックアップの呼び出しに時間の上限が無く、SDK が既定で 3 回までやり直すため、5 分の上限を食いうる → 呼び出しは 1 回だけ・150 秒で打ち切るようにした（打ち切ったら失敗の行にして、WAF の本文と一緒に送る）。
+  - text モードでは、確認の失敗が Lambda のエラー（Errors のメトリクス）にならない → このメトリクスを見るアラームは無いことを確かめた。失敗は ⚠️ の行と Lambda のログで分かる。
+  - Webhook への送信のやり直しは入れない（今までと同じ動き）。
+- 本番の 1 回目のリリースの順番: `ProductionBackupStack` を先に、`ProductionWafStack` を後に deploy する。逆だと、7:00 に古い確認の Lambda が自分で Chat に送ってしまい、2 通になる（1 通の方には「結果に本文がありません」の行が入る）。
+
+## 2026-12-22 ＃260 を staging に出した
+
+- PR #262 を staging にマージした（方式案の承認済み・ビルドとテスト 81 件が通った）。
+- 8:26 に `StagingWafStack` を deploy した（変わったのは日次レポートの Lambda のコードと `NOTIFY=problems` だけ）。
+- 手で 1 回動かした: 前日（12/21）は問題なし（findings なし）で、Chat には送らず、ログに「問題が無いので送りません（NOTIFY=problems）」と出た。期待どおり。
+- 板を「staging で確かめ」にした。
+- 次は本番の 1 回目（`ProductionBackupStack` → `ProductionWafStack`）。ユーザーに直接確かめてから。

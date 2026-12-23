@@ -4635,3 +4635,57 @@ alphasystem-coord-win1 から事前に知らされた段取り。このセッシ
 - zipcode テーブルを消す件は、alphadb #215（2027-01-21 以降）に移した。
   - 12/21 の時点で、main に zipcode テーブルを読むコードは無い（`prisma.zipcode` の呼び出しも、alphadb の `Zipcode` の型も使っていない）。
   - 消すときに、もう一度確かめる。
+
+## 2026-12-22 研修インスタンスの接続に SSM のポート転送を足す件（alphacdk ＃75）で、alphaexapi も直す
+
+coord（alphasystem-coord-win2）から、ユーザーが承認したと知らせが来た。alphasystem の `docs/conversations/2026-12-22.md`（PR #507）の 26〜35 行目に書かれていることを、`git show origin/staging:` で確かめた。
+
+ユーザーの言葉:
+
+> 研修の接続は案 B、今いる研修生も対象で進めてください
+
+alphaexapi で直すところ:
+
+- `cdk.template/Ec2NativeTemplateStack.template.json` を、alphacdk-win1 が作るテンプレートで取り込み直す。
+- 案内のメール `src/admin/aws-instance/instance-create/creation-notice.ts` に SSM の手順を先に書く。open-tunnel の手順は、plugin を入れられないときの逃げ道として残す。
+- 版は 1.0.34 に上げて、staging 向けの PR にする。
+
+段取り（alphasystem の記録のとおり）:
+
+1. alphacdk のコード → staging の NetworkStack
+2. alphaexapi（テンプレートとメール）。alphacdk-win1 からテンプレートを受け取るまで待つ。
+3. staging で確かめる（2 時間以上切れない・open-tunnel も使える・ほかは拒否）。
+4. 本番は NetworkStack → alphaexapi の順に出す（逆だとつながらない）。本番はそれぞれユーザーに直接確かめ、研修の時間の外に出す。
+5. 今いる研修生のスタックの更新（一覧を見せてから、ユーザーに直接確かめる）。
+
+## 2026-12-22 alphacdk ＃75 の alphaexapi 側（1.0.34）を staging にマージ。staging への反映は coord の「よい」を待つ
+
+- alphacdk-win1 から、テンプレートとメールの取り込みを頼まれた（alphacdk #77、681f9ea。staging の NetworkStack は 08:52 に出た）。
+- PR #415（マージコミット caca501）を staging にマージした。ECR の `alphasys-backend:1.0.34` は 09:02 に push された。
+  - テンプレートは、681f9ea の `npm run synth:native` で取り込み直した。違いは RemoteAccessUser のポリシーの 2 文だけ。
+  - メールは、社外からは SSM のポート転送を先に書き、open-tunnel は「Session Manager plugin を入れられないとき」の逃げ道として残した（1 時間で切れることも書いた）。
+- **staging への反映（alphasysdeploy の staging の版を 1.0.34 に上げること）は、coord が「よい」と言うまで待つ**（coord の指示）。
+  - 理由: 今いる研修生のスタックの更新を staging で確かめるには、古いテンプレートで作った Windows の研修機が要る。今の staging には無いので、新しいテンプレートに変わる前に、ユーザーに staging で 1 台作ってもらう。
+- 反映したら alphacdk-win1 に知らせる。alphacdk-win1 が staging で接続を確かめる（2 時間以上切れない・open-tunnel も使える・ほかは拒否される）。
+
+## 2026-12-22 alphacdk ＃75 の alphaexapi 1.0.34 を staging に反映した
+
+- coord から、ユーザーが staging で研修機を作り終えたと知らせが来た（ユーザーの言葉「staging で研修機を作りました」）。反映の指示も受けた。
+- alphasysdeploy #57（b9ac23d）で、staging の alphaexapi を 1.0.33 から 1.0.34 に上げた。
+- StagingEcsDeployPipeline は 09:08 に始まり、09:12 に Succeeded になった。ECS は `staging-alphasys-unified:144`（alphasys-backend:1.0.34）で COMPLETED。
+- coord と alphacdk-win1 に知らせた。次は alphacdk-win1 が、staging で接続を確かめる。
+- 本番は、alphacdk の本番の NetworkStack を先に出し、alphaexapi はその後に出す。どちらも、出す前にユーザーに直接確かめる。
+
+## 2026-12-22 alphacdk ＃81: Windows の研修機のメールに日本時間にする方法を 1 行足し、1.0.35 を staging に反映した
+
+coord から、ユーザーの承認を受けた。alphasystem の `docs/conversations/2026-12-22.md`（PR #513）の 85〜87 行目に書かれていることを、`git show origin/staging:` で確かめた。
+
+ユーザーの言葉:
+
+> はい、メールに 1 行足してください
+
+- 研修機は UTC のまま作り、自動では変えない（ユーザーの決定）。
+- alphaexapi #418（a23fb2c、1.0.35）を staging にマージした。「ログイン後、パスワードを変更してください。」の次に、「時刻を日本時間にしたいときは、管理者の PowerShell で tzutil /s "Tokyo Standard Time" を実行してください。」を足した。
+- alphasysdeploy #58 で、staging の版を 1.0.35 に上げた。パイプラインは 10:19 に Succeeded になり、ECS は `staging-alphasys-unified:145` で動いている。
+- 本番は、#75 の 1.0.34 とまとめて 1.0.35 を 1 回で出す（本番の回数を増やさない）。alphacdk の本番の NetworkStack の後に出す。staging→main の PR を作る前に、ユーザーに直接確かめる。
+- alphacdk #81 は、この修正が本番に出たら閉じる。

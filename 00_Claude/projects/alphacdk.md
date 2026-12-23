@@ -690,3 +690,70 @@
 - **やらないこと**: 旧 VPC 本体（10.0.0.0/16）は消さない。対象外の alphaconapp・alphanat-* などが入っているため。
 - **進め方は変えない**: 12/24 に実物の ID の一覧を見せ、このセッションでユーザーに直接確かめてから消す。この決定は、旧アカウントの操作の承認ではない。
   - 一覧では、どこにも付いていない EBS・EIP のうち、研修機のものかどうか分からないもの（タグ・作成履歴で判断できないもの）を分けて示す。
+
+## 2026-12-22 研修インスタンスの接続に SSM のポート転送を足すかの方式案（alphacdk＃75）
+
+- **依頼（coord から、2026-12-22）**: 方式案だけ作る。コードは直さない。記録は alphasystem の docs/conversations/2026-12-22.md（alphasystem#506）にあり、alphacdk で `git show origin/staging:...` により確かめた。
+  - ユーザーの言葉: 「研修インスタンスの接続方法が現在 open tunnel 方式ですが、1時間で切断されます。SSM方式も検討したいのですが、方式の比較、どちらも許可する場合の変更点、リリース手順などを検討してください。今すぐやるかどうかは今後の検討になります。」
+- **方式案**: `docs/design/2026-12-22-研修インスタンスの接続にSSMのポート転送を足す-方式案.md`
+  - 分かったこと: EIC の open-tunnel は 1 本 1 時間までで、延ばせない。1 つのエンドポイントで同時に 20 本までで、これも上げられない（AWS のドキュメント）。SSM のポート転送には既定で時間の上限が無い。研修のインスタンスプロファイルには `AmazonSSMManagedInstanceCore` があり、NAT もあるので、VPC エンドポイントは要らない。
+  - 推す案は案 B（両方を許す）。ポートを 3389 に固定した独自のセッションドキュメントを作り、研修生の IAM ユーザーは自分のインスタンスとそのドキュメントだけに絞る。open-tunnel は、plugin を入れられない人のために残す。
+  - 本番に出す順番は、NetworkStack（boundary とドキュメント）が先で、alphaexapi（テンプレートとメール）が後。権限を足すだけなので、今張っているトンネルは切れない。
+  - ユーザーに決めてもらうこと: 案、今いる研修生も SSM にするか、いつやるか（返事待ち）。
+
+## 2026-12-22 研修の接続は案 B、今いる研修生も対象で進める（alphacdk＃75）
+
+- **方式の承認（coord から、2026-12-22）**: alphasystem の docs/conversations/2026-12-22.md（alphasystem#507）に書かれていることを、alphacdk で `git show origin/staging:...` により確かめた。
+  - ユーザーの言葉: 「研修の接続は案 B、今いる研修生も対象で進めてください」
+- **段取り（今から。時期の指定は無い）**:
+  1. alphacdk のコードを直す
+  2. staging の NetworkStack を出す
+  3. alphaexapi がテンプレートとメールを取り込む（alphaexapi-win2 に直接頼む）
+  4. staging で確かめる: 2 時間以上切れない、open-tunnel も使える、ほかのインスタンス・ほかのポート・シェルは拒否される
+  5. 本番の NetworkStack → 本番の alphaexapi の順に出す。それぞれユーザーに直接確かめ、研修の時間の外に出す
+  6. 今いる研修生のスタックを更新する。staging で、インスタンスが作り直されず IAM のポリシーだけ変わることを確かめてから、対象の一覧をユーザーに見せる。本番の操作なので、ユーザーに直接確かめる
+- **alphacdk の実装（2026-12-22）**:
+  - NetworkStack に SSM の Session ドキュメント `alphacmc-training-rdp-port-forward` を足した。sessionType は Port で、ポートは 3389 に固定し、手元のポート（既定 13389）だけ選べる。名前が固定なので、UpdateMethod は NewVersion にした。
+  - boundary に足した権限:
+    - `ssm:StartSession`: タグ ManagedBy=alphacmc のインスタンスと、上のドキュメントだけ。`ssm:SessionDocumentAccessCheck` で、シェルのセッションは開かせない。
+    - `ssm:TerminateSession`・`ssm:ResumeSession`: 自分のセッション（`session/${aws:username}-*`）だけ。
+    - boundary の Description は、変えると置き換えになり、名前が固定なので更新が失敗する。そのため変えていない。
+    - 社内用の共通ユーザーには足していない。
+  - 研修スタックの `training-<UserId>` には、自分のインスタンスの ARN とドキュメントだけに絞って、同じ権限を足した。ポリシー名 `OpenTunnelRdp` は、今あるスタックの更新で付け替えにならないよう変えていない。
+  - テスト `test/remote-access-ssm.test.ts` を足した。先に失敗することを確かめ、直した後は 22 個とも通った（`npm run build` の後）。
+  - staging との cdk diff（読むだけ）: ドキュメントを 1 つ足すことと、boundary の更新だけ。置き換えは無い。
+  - 合成したテンプレートと alphaexapi の今のものとの違いは、`RemoteAccessUser` の文が 1 つから 3 つになったことと、CDKMetadata だけ。
+- **staging の NetworkStack を出した（2026-12-22 08:52 JST）**: UPDATE_COMPLETE。ドキュメント `alphacmc-training-rdp-port-forward` は Active（版 1）、boundary は v2 になった。
+  - alphaexapi-win2 に、テンプレート（alphacdk のマージコミット 681f9ea）と案内のメール（creation-notice.ts）の取り込みを頼んだ。
+  - 今いる研修生のスタックの更新を確かめるには、古いテンプレートで作った研修機が staging に要る（今の staging には研修機が無い）。alphaexapi の staging が新しいテンプレートに変わる前に、ユーザーに staging で Windows を 1 台作ってもらうのがよい（ユーザーに聞く）。
+- **staging の順番（coord から、2026-12-22）**: ユーザーが staging で古いテンプレートの Windows を 1 台作り終えるまで、alphaexapi の staging への反映（alphasysdeploy の staging の版を上げること）は待つ。coord が alphaexapi-win2 に頼み、ユーザーにも伝える。作り終わったら、alphacdk のセッションがそれを受けて、coord と alphaexapi-win2 に知らせる。
+- **staging で確かめた（2026-12-22 09:05〜09:20 JST）**: ユーザーが staging で古いテンプレートの研修機 `client-yohira`（i-0cd269febf40761fa、スタック `client-yohira-stack`）を作った（coord から、ユーザーの言葉「staging で研修機を作りました」）。
+  - **今あるスタックの更新**: 変更セットで確かめてから実行した。インスタンスは作り直されず（ID・起動時刻とも同じ）、アクセスキーも変わらず、`training-yohira` のポリシーだけが 3 つの文になった。変更セットに出たのは RemoteAccessUser の変更（置き換えなし）と CDKMetadata だけ。
+  - **本番で更新するときの注意（大事）**: Windows の AMI は、`ImageIdParam` が空なら `AmiWindowsLatestParam`（SSM の公開パラメーター、最新の AMI）で決まる。CloudFormation は更新のたびにこれを読み直すので、作った後に AWS が新しい AMI を出していると、ImageId が変わって**インスタンスが作り直される**。今回は `ImageIdParam` にインスタンスの今の AMI（`ami-099def0a28ab91059`）を入れ、それ以外は前の値のままで更新した。本番も同じやり方にし、スタックごとに変更セットで Instance が出ないことを確かめてから実行する。`ImageIdParam` がもう入っているスタック（移した機）は、前の値のままにする。
+  - **IAM（シミュレーターで確かめた）**: 許されたのは、自分のインスタンスへの StartSession、RDP のドキュメント、自分のセッションの TerminateSession。拒否されたのは、ほかのインスタンス、`AWS-StartPortForwardingSession`、`SSM-SessionManagerRunShell`（シェル）、`AWS-StartInteractiveCommand`、ほかの人のセッション、SendCommand。
+  - **つながるか**: 研修機は起動から約 5 分で SSM に Online になった。alphacdk の staging の権限で、RDP のドキュメントでポート転送を張り、手元の 13389 から研修機の 3389 に TCP でつながることを確かめた（試したセッションは閉じた）。
+  - **まだのこと**: 研修生のキーで、リモートデスクトップを 2 時間以上つないで切れないことと、open-tunnel も使えること。ユーザーに頼む。
+  - 気づき: Git Bash では `/aws/service/...` のような引数が Windows のパスに書き換えられる。`MSYS_NO_PATHCONV=1` を付ける。
+  - 謝ること: SSM の公開パラメーター（最新の Windows の AMI）を本番の profile でも読もうとした。ユーザーの承認なしの本番の読み取りで、決まりに反する（上のパスの書き換えで失敗し、何も読めていない）。ユーザーに伝えた。
+
+## 2026-12-22 Windows の研修インスタンスが UTC になっている件の方式案（alphacdk＃81）
+
+- **依頼（coord から、2026-12-22）**: 方式案だけ作る。コードは承認の後に直す。ユーザーの言葉: 「新しく作ったインスタンスですが、時刻がUTCになっています。」（staging の client-yohira）
+- **読んだ結果（staging、SSM で読むだけ）**: client-yohira のタイムゾーンは UTC、ロケールは ja-JP。テンプレートにも UserData にも、タイムゾーンを決める処理が無い。今の作りの研修機はみな UTC のはず。
+- **方式案**: `docs/design/2026-12-22-Windowsの研修インスタンスを日本時間にする-方式案.md`
+  - 推す案は案 2。NetworkStack に State Manager の関連付けを足し、タグ ManagedBy=alphacmc・Os=Windows の研修機に `Set-TimeZone -Id 'Tokyo Standard Time'` を 1 回だけ実行する。
+  - テンプレートを変えないので、#75 の今あるスタックの更新とぶつからない。再起動も無い。今いる研修機も、出した時点でまとめて日本時間になる。
+  - 案 1（UserData で決める）は、今いる研修機に効かない。UserData を変えたテンプレートで今あるスタックを更新すると、インスタンスが止まって起動し直す。
+  - ユーザーに決めてもらうこと（返事待ち）: 案、Linux も日本時間にするか、#75 の本番の NetworkStack と同じ回に出してよいか。
+- **ユーザーの決定（coord から、2026-12-22）**: 時刻は自動では変えない（やらないと決めた）。alphasystem の docs/conversations/2026-12-22.md（alphasystem#512）に書かれていることを、`git show origin/staging:...` で確かめた。
+  - ユーザーの言葉: 「時間変更は、JSTでなければいけにわけではないので、JSTにしたい人がコマンドで実施するで良いかと思います。」
+  - 案 1（UserData）・案 2（State Manager）はやらない。テンプレートも NetworkStack も、時刻のためには直さない。Linux（server-*）もそのまま。#75 の本番の NetworkStack にも入れない。
+  - 日本時間にしたい人は、研修機の中で `tzutil /s "Tokyo Standard Time"`（または `Set-TimeZone -Id 'Tokyo Standard Time'`）を実行する。Windows の既定では、Users グループに「タイムゾーンの変更」の権利があるので、管理者でなくても変えられる見込み。
+  - 案内のメールに変え方の 1 行を足すかは、coord がユーザーに聞いている。それが決まるまで #81 は閉じない。
+
+## 2026-12-22 ＃75 staging の確かめが終わった（SSM で 2 時間切れない）
+
+- ユーザーが staging で SSM のポート転送を 2 時間つなぎ、切れないことを確かめた（coord 経由。記録: alphasystem PR #514、docs/conversations/2026-12-22.md 「研修の SSM: staging の確かめが終わった」）。ユーザーの言葉: 「SSM で 2 時間つないでも切れませんでした」
+- これで staging の確かめはすべて終わった: SSM で 2 時間以上切れない、open-tunnel もつながる、IAM はほかを拒否、今あるスタックの更新でインスタンスの作り直しが無い。
+- 本番の順番: ① 本番の NetworkStack（研修の時間の外、ユーザーに直接確かめる）→ ② alphaexapi 1.0.35 の staging→main（alphaexapi-win2）→ ③ 今いる研修生のスタックの更新（一覧と変更セットを見せ、ユーザーに直接確かめる）。
+- #81 は案内のメールに 1 行足すだけ（alphaexapi 1.0.35 に入った）。NetworkStack には入れない。
