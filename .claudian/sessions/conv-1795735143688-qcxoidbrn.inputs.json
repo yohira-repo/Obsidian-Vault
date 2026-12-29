@@ -300,6 +300,34 @@
       "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
       "providerUserMessageId": "bf0870ee-026f-4d31-ad38-4413bb349de3",
       "providerAssistantMessageId": "f1a956e6-8ebd-4adc-bd3d-0d4143f3e9a6"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1798420292309-j3dvw34",
+      "userTurnOrdinal": 22,
+      "state": "accepted",
+      "localMessageId": "msg-1798420292245-xk68a9q",
+      "timestamp": 1798420292245,
+      "rawDisplayText": "/daily-sync",
+      "canonicalText": "/daily-sync",
+      "images": [],
+      "contentDigest": "474e16b94b2e770c3b0b241073155484fc57c554b5cedd8252793aecbc1ebfa8",
+      "providerUserMessageId": "0e56c2a6-b6b2-4826-8f1d-04e462eb113d",
+      "providerAssistantMessageId": "193140a3-5481-4ccd-8317-bcf15e648c1f"
+    },
+    {
+      "schemaVersion": 1,
+      "id": "msg-1798420745938-62uqso0",
+      "userTurnOrdinal": 23,
+      "state": "accepted",
+      "localMessageId": "msg-1798420745914-8t0sp7e",
+      "timestamp": 1798420745914,
+      "rawDisplayText": ">他プロセスが実行中\nそんなはずはないです。",
+      "canonicalText": ">他プロセスが実行中\nそんなはずはないです。",
+      "images": [],
+      "contentDigest": "f1adb65b9f05cc6d4898fb01d9c250a6ec182571faa91e5aabf8d22f20a072d7",
+      "providerUserMessageId": "33d6c38b-c081-411b-967e-abec8fb73038",
+      "providerAssistantMessageId": "b8d4f478-a649-4b88-aa7e-5061ad1436a6"
     }
   ]
 }

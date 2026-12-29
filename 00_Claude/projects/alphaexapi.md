@@ -4703,3 +4703,18 @@ coord から、ユーザーの承認を受けた。alphasystem の `docs/convers
 - alphasysdeploy #59 で、staging の版を 1.0.36 に上げた。パイプラインは 20:22 に Succeeded になり、ECS は `staging-alphasys-unified:146` で動いている。
 - alphacdk の本番の NetworkStack は、12/22 20:11 に出た（alphacdk-win1 がユーザーに直接確かめた）。
 - 次は、alphaexapi の staging→main で 1.0.34〜1.0.36 をまとめて 1 回で本番に出す。PR を作る前に、ユーザーに直接確かめる。本番に出たら、coord と alphacdk-win1 に知らせる。そのあとで、alphacdk が今いる研修生のスタックを更新する。
+
+## 2026-12-23 alphaexapi 1.0.36 の本番リリースの PR（＃422）を作った（alphacdk ＃75・＃81）
+
+- coord から、本番を進めるよう頼まれた（ユーザーの言葉「はい、alphaexapi-win2 に本番の承認を進めるよう頼んでください」）。本番の操作なので、このセッションでユーザーに直接確かめた。
+- ユーザーの答え: 「作ってよい」（staging→main の PR を作ってよい。マージはユーザーがする）。
+- staging→main の PR #422 を作った。中身は 1.0.34（SSM の案内とテンプレート）、1.0.35（日本時間の 1 行）、1.0.36（「同時に使わない」の 1 行）。
+- 前提: alphacdk の本番の NetworkStack は 12/22 20:11 に出ている。今いる研修生 9 人のスタックの更新と、9 人への案内のメールも済んでいる（coord から）。
+- マージはユーザーがする。研修の時間の外にマージする。本番に出たら、coord と alphacdk-win1 に知らせる。alphacdk #81 は、本番に出たら閉じる。
+
+## 2026-12-27 alphaexapi 1.0.36 の本番（alphacdk ＃75・＃81）は、ユーザーの判断で完了。本番の ECS は読まない
+
+- alphaexapi #422（staging→main）は、12/23 11:54 にユーザーがマージした。alphasysdeploy の main は、11:55 に alphaexapi 1.0.33 から 1.0.36 になった（GitHub で確かめた）。
+- coord から、本番の ECS の入れ替わりが終わったかを聞かれた。このセッションでユーザーに確かめ、「読んでよい」と答えをもらった。
+- 読む前に、coord が問い合わせを取り下げた。ユーザーが本番で完了と判断し、alphacdk #75・#81 と alphaexapi #385 を完了にしたため（alphasystem の `docs/conversations/2026-12-26.md`、#534 の 115〜118 行目）。
+- 要らなくなったので、本番の ECS は読まなかった。

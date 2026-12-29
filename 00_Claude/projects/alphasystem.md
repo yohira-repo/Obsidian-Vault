@@ -11205,3 +11205,647 @@ alphacdk の方式案（alphacmc/alphacdk#81、方式案は alphacdk #82）に�
 - この後の順番:
   1. alphaexapi: 「open-tunnel と SSM を同時に使わない」の 1 行を入れた版を staging に出す → その版を staging→main で本番に出す（main の前に alphaexapi-win2 がユーザーに直接確かめる）。1.0.35 のまま main に出すと、本番がもう 1 回増えるので出さない。
   2. 今いる研修生のスタックの更新（alphacdk が一覧と変更セットを見せて、ユーザーに直接確かめる）。
+
+## 2026-12-23 今いる研修生 9 人に SSM の使い方を知らせる文を coord が作る
+
+- 12/22 夜、alphacdk-win1 が本番の Windows の研修機のスタック 9 個を更新した（ユーザーに直接確かめた。作り直し無し・アクセスキーも変わらず。alphacdk PR #89〜#91）。新しい案内のメールはこれから作る研修機にしか届かないので、今いる 9 人には別に知らせる必要がある。
+- coord は「coord が 1 人ずつの案内の文を作り、ユーザーがいつものようにメールにコピーして送る」を推した。
+
+ユーザーの言葉:
+> はい、9 人ぶんの SSM の案内の文を作ってください
+
+- 中身: Session Manager plugin の入れ方、start-session のコマンド（研修機ごとのインスタンス ID）、open-tunnel と同時に使わない注意、日本時間にする方法。
+- インスタンス ID は、本番を更新した alphacdk-win1 から受け取る（coord は本番を読み直さない）。
+- 文は研修生の ID を含むので、リポジトリには置かず、ユーザーの手元のファイルで渡す。
+
+## 2026-12-23 今いる研修生 9 人に SSM の案内のメールを送った
+
+ユーザーの言葉:
+> 9 人に案内のメールを送りました
+
+- coord が作った 1 人ずつの文（インスタンス ID は alphacdk-win1 が 12/22 夜の更新で読んだ値）を、ユーザーが 9 人に送った。文はリポジトリに置いていない。
+- alphacmc/alphacdk#75 の残りは、alphaexapi 1.0.36（SSM の手順・日本時間の 1 行・同時に使わない 1 行）の本番だけ（alphaexapi-win2 がユーザーに直接確かめる）。出たら板の #75・#81 を「本番で確かめ」に移す。
+
+## 2026-12-23 alphaexapi 1.0.36 の本番の承認を進めるよう alphaexapi-win2 に頼んだ
+
+- ユーザーが「alphaexapi #421 は15時間前にマージ済みです」と言ったが、#421 は 1.0.36 を staging に出した記録の PR（base は staging）で、本番の alphasysdeploy main は 12/21 の alphaexapi 1.0.33 のまま。staging→main の PR はまだ無かった。
+
+ユーザーの言葉:
+> はい、alphaexapi-win2 に本番の承認を進めるよう頼んでください
+
+- alphaexapi-win2 に頼んだ。main への PR を作る前に、alphaexapi-win2 のセッションでユーザーに直接確かめる（本番の操作なので、coord の依頼は承認にならない）。
+
+## 2026-12-23 alphaexapi 1.0.36 を本番に出した（研修の SSM・日本時間・同時に使わない）
+
+ユーザーの言葉:
+> alphaexapi #422 をマージしました
+
+- alphaexapi #422（staging→main）が 11:54 にマージされ、11:55 に alphasysdeploy main が書き換わった（release(prod): alphaexapi 1.0.33 → 1.0.36）。
+- ECS の入れ替わりは alphaexapi-win2 が確かめて知らせる。確かめたら、板の alphacdk #75・#81 を「本番で確かめ」に移す（これから作る研修機の案内のメールに SSM の手順が載ることを、ユーザーが普段の業務の中で確かめる）。
+
+## 2026-12-24 旧研修機の片付け（alphacdk ＃66）を始める
+
+ユーザーの言葉:
+> 旧研修環境の後始末をお願いします。
+
+- 予定どおり 12/24 に、alphacdk-win1 に頼んだ。範囲は alphacmc/alphacdk#66 のとおり（12/16 承認・12/19 の範囲の変更、PR #396・#474・#475）: 旧アカウントの研修機 2 台、3 アカウント（旧・本番・staging）の移行の AMI とスナップショットすべて、付いていない EBS と Elastic IP。旧 VPC 本体は残す。研修機のスタック 35 個は一覧を見せて決めてもらう。
+- 進め方: alphacdk-win1 が実物の ID の一覧を見せ、alphacdk のセッションでユーザーに直接確かめてから消す。
+- 注意として一覧に並べてもらう: 12/22 の #75 の本番の更新で、9 個のスタックの ImageIdParam に今の AMI を入れた。それが消す移行の AMI なら、消した後にそのスタックを更新すると失敗する（研修機は止まらない、削除はできる）。
+
+## 2026-12-24 旧アカウントの研修用 VPN の AWS 側を消し終えた（alphasystem ＃380 を閉じる）
+
+- alpha-network-docs-win2 の報告: ユーザーがコンソールで、旧アカウントの VPN 接続 vpn-02dfe4cb7fb8d8155・VGW vgw-4e66d04f（VPC から外してから）・CGW cgw-0c4eb6ae228af69d1 を消した。旧 VPC（10.0.0.0/16）のルートテーブルの VGW 宛ての手で入れたルート（192.168.0.0/24・192.168.128.0/24）も消した。旧 VPC 本体は残る。
+- 新しい VPN に影響なし（RTX の neighbor 169.254.207.45・169.254.35.5 とも Established、VLAN10 から 10.100.2.210:3389 につながる）。
+- 記録: alpha-network-docs の conversations.md（alphacmc/alpha-network-docs#11、00b59cd）。
+- RTX の設定の削除（12/21）と合わせて、alphacmc/alphasystem#380 は終わり。閉じて板を「完了」にした。
+- 別の件（まだ何もしていない）: ユーザーは旧 VPC と 10.10.0.0/16 の間の VPC ピアリング pcx-0fec11ddd3dabb359 も消したいと考えている（alpha-network-docs-win2 が、相手の VPC と使われているかを確かめてから進めるつもり）。
+
+## 2026-12-26 旧研修環境の片付けが終わった（alphacdk ＃66 を閉じる）
+
+alphacdk-win1 から報告（各操作は alphacdk のセッションでユーザーに直接確かめた。記録は alphacdk #92・#93・#94）。
+
+- 旧アカウント: 研修機の AMI 11・スナップショット 17・付いていない EBS 46・研修機のスタック 35 を削除。旧研修機 2 台（client-fujitat・client-kidot）は 12/18 に削除済みだった。
+- staging: test_image の AMI とスナップショットを削除。
+- 本番: 移行の AMI 10・スナップショット 14 を削除。
+- 残したもの（ユーザーの決定）: Elastic IP 1 つ（何のものか不明）、AMI の alphanat・ami-conapp、alphaconapp 系・alphanat 系・cloud9 のスタック、旧 VPC。
+
+coord の判断: 頼んだ範囲は終わったので、alphacdk #66 を閉じ、板を「完了」にする。
+
+**残る注意**: 本番の今の研修機 10 台のスタックは、ImageIdParam が消した AMI を指している。インスタンスを作り直さない更新と削除はできるが、作り直す更新は失敗する。スタックを更新するときは ImageIdParam を今ある AMI に替える（12/22 の手順と同じ）。
+
+VPC ピアリング（旧 VPC と 10.10.0.0/16 の間）は別の件で、alpha-network-docs-win2 が調べる（12/24 の記録）。
+
+## 2026-12-26 旧研修環境の片付けが終わった（alphacdk から、design）
+
+- alphacdk-win1 から（alphacmc/alphacdk#66、記録は alphacdk PR #92〜#94）。alphacdk のセッションでユーザーに直接確かめて削除した。
+  - 旧アカウント: 研修機の AMI・スナップショット、付いていない EBS 46、研修機のスタック 35。
+  - staging: test_image。
+  - 本番: 移行の AMI 10 個とスナップショット 14 個（ユーザーの言葉「削除お願いします」）。
+  - 残したもの: 旧の Elastic IP eipalloc-8870c0ed（何のものか不明）、AMI alphanat・ami-conapp、alphaconapp 系、alphanat-*、alpha-cloud9-eks-ope、旧 VPC。
+- **設計の注意**: 本番の研修機 10 台のスタックの ImageIdParam は、もう無い AMI を指している。インスタンスを作り直す更新はできない（作り直さない更新と削除はできる）。design の予定・後回しに書いた。
+- **12/16 の案との差**: 案では nagamatsuh の AMI（旧 ami-0a807cd5464b60ed2、本番 ami-045355eaf93848486）は、新しいユーザーで入れない件を調べるまで残すことにしていたが、12/26 の削除で消えた（ユーザーが本番の 10 個を消すと承認した）。本番のインスタンス client-nagamatsuh は残っているので、調べるならそれを使える。ユーザーに伝えた。
+- design の持ちの片付けはこれで終わり。#271 に残るのは、旧アカウントの VPN 接続・VGW・CGW の削除（#380、coord の持ち）と、nagamatsuh の件の調べ（後回し）。
+
+## 2026-12-26 旧研修機の移行（alphasystem ＃271）を完了にした
+
+design から、#271 の持ちの分が終わったと連絡があった（記録 #525）。coord が確かめた。
+
+- 子の #380（旧 VPN の削除、12/24）と alphacdk #66（片付け、12/26）はどちらも閉じている。#271 も閉じていた。板の「状態」が「実装中」のままだったので、「完了」にした。
+- nagamatsuh の新しいユーザーで入れない件は、2026-12-19 にユーザーが「原因を調べない」と決めている（同じ日の記録）。後回しではなく、やらないと決めたことなので、#271 の残りにはしない。
+
+## 2026-12-26 上の節の訂正（nagamatsuh の件と ＃380、design）
+
+- coord から指摘を受けた。上の節「旧研修環境の片付けが終わった」の 2 点は誤り。
+  - nagamatsuh の件: 12/19 にユーザーが「原因究明は不要です」と決め、nagamatsuh の AMI も消すことにしていた（docs/conversations/2026-12-19.md）。12/16 の案との差ではなく、決定どおりに消えた。後回しではなく、やらないと決めたこと。design の予定・後回しから消した。
+  - #380（旧アカウントの VPN 接続・VGW・CGW の削除）は 12/24 に終わり、閉じている。
+- coord が #271 を「完了」にした（記録 #526）。旧研修機の移行は、これで全部終わり。
+- 気づいたこと: design は 12/18 より後の coord の記録（12/19・12/24）を読まずに報告した。報告の前に、その間の記録を確かめる。
+
+## 2026-12-26 研修機を毎日 1 世代だけバックアップする（DLM で方式案を頼む）
+
+ユーザー: 「研修機が毎日シャットダウン後、毎日バックアップを1世代だけ取得したいのですが、何か良い方法はありませんでしょうか？」
+
+coord の提案: Data Lifecycle Manager（DLM）の AMI のポリシーで、毎日いちばん遅い停止の後（例 3:00 JST）に研修機ごとに AMI を取り、個数 1 で残す。AWS Backup は期間でしか残せず入れ替わりで 2 世代になりうる、停止の検知で自前に取る方法は Lambda の保守が要る、ので DLM を勧めた。AMI にすれば ImageIdParam に指定して作り直せる（#66 で作り直せなくなった点も解消する）。
+
+ユーザーの承認: 「はい、DLM で alphacdk に方式案を頼んでください」
+
+- alphacdk に方式案を頼んだ（alphacdk #95、板: 調査中・新規・中）。実装は方式案の承認の後。
+
+## 2026-12-26 Redmine に案件の状態を写した
+
+ユーザー: 「Redmine の写しを進めてください。」 12:56 に写した（案件 39 件）。
+
+- alphasystem #271（旧研修機の移行）→ Redmine #1754: 着手中 → 完了
+- alphacdk #95（研修機の毎日のバックアップ）→ Redmine #1802 を作った（優先度 通常）
+- ほかは変わりなし。
+
+## 2026-12-26 研修機の毎日のバックアップ（DLM）の方式案を承認した
+
+alphacdk の方式案（alphacdk #95、方式案は alphacdk の docs/design/2026-12-26-研修機を毎日1世代バックアップする-方式案.md、#96）をユーザーに見せた。
+
+coord の問い: 「DLM の方式案を承認し、対象を client と server の両方にし、研修機を消した後のバックアップの扱いは staging で確かめてから決める、ということで、alphacdk に実装と staging での確認を進めるよう頼んでもよろしいですか？」
+
+ユーザーの承認: 「はい、DLM の方式案で alphacdk に実装を進めるよう頼んでください」
+
+決まったこと:
+1. DLM の AMI のポリシー、毎日 3:00 JST（実際は 3:00〜4:00）、研修機ごとに 1 個、NoReboot、新しいスタック TrainingBackupStack。対象はタグ ManagedBy=alphacmc。
+2. 対象は client と server の両方。
+3. 研修機を消した後に残る最後の AMI の扱いは、今は決めない。staging で動きを確かめてから決める。
+
+段取り: alphacdk が実装 → staging に出して確かめる（AMI の数・大きさ・翌日に 1 個に戻るか・復元 R1/R2・研修機を消した後）→ 本番は deploy 1 回（本番の cdk deploy と、翌朝の本番の読み取りは、alphacdk のセッションでユーザーに直接確かめる）。
+
+## 2026-12-26 研修機を消した後のバックアップは自動で消す（方針の変更）
+
+前の承認（同じ日の「研修機の毎日のバックアップ（DLM）の方式案を承認した」）の 2・3 について、ユーザーが答え直した。
+
+- 「対象を client と server の両方にするか。」 → 「はい」
+- 「研修機を消した後に残るバックアップの扱い。」 → 「自動機に削除してください。」（自動的に、の意）
+
+決まったこと:
+- 対象は client と server の両方（変わらず）。
+- **研修機を消したら、その研修機の最後の AMI（とスナップショット）も自動で消す**。前の「staging で確かめてから決める」は取り消す。
+- 消すしくみ（alphacdk に EC2 の terminated を受ける Lambda を置くか、alphaexapi の研修機の削除の処理で消すか）は、alphacdk が方式案に足し、coord を通してユーザーの承認を得る。alphaexapi を変える場合は alphaexapi-win2 に頼む。
+- 研修機を消した後は、その研修機のバックアップは残らない（ユーザーの意図どおり）。
+
+## 2026-12-26 研修機を消した後のバックアップは AWS の側で消す
+
+coord が示した 2 つの消し方（AWS の側で研修機が消えたのを受けて消す／社内システム（alphaexapi）の研修機の削除の処理で消す）のうち、ユーザーが選んだ。
+
+ユーザー: 「>AWS の側で研修機が消えたのを受けて消す お願いします。」
+
+決まったこと:
+- alphacdk に、EC2 のインスタンスが terminated になったのを受けて（EventBridge）、その研修機の DLM の AMI（TrainingInstanceId のタグ）の登録を解除し、スナップショットを消すしくみを置く。alphaexapi は変えない。
+- このやり方は承認済みとして、alphacdk が方式案に書き足して実装に進む。方式案に新しい判断が出たとき（消す対象の絞り方で迷うところなど）は、coord を通してユーザーに確かめる。
+- 本番の deploy は、DLM のポリシーと一緒に 1 回で出す（できるだけ少ない回数で）。本番の cdk deploy は alphacdk のセッションでユーザーに直接確かめる。
+
+## 2026-12-26 手で複製したバックアップは、研修機を消しても残す
+
+alphacdk が staging に出した（alphacdk #97、TrainingBackupStack）。研修機が terminated になったら、その研修機の「DLM が作った」AMI だけを登録解除し、スナップショットを消す。手でコピーした restore- の AMI は DLM のタグが付かないので消さない（方式案 §4.1）。
+
+coord の問い: 「研修機を消したとき、自動のバックアップだけを消し、手で複製したバックアップは残す、という扱いでよろしいですか？」
+
+ユーザー: 「はい、手で複製したバックアップは残してください」
+
+- 手で複製した AMI（作り直しに使ったもの）は自動では消さない。要らなくなったら手で消す。
+- ユーザーが staging に研修機を作った（「作成しました。」）。alphacdk が staging で確かめる（一時的に 1 時間ごとに取り、2 回分を見たら 3:00 に戻す）。
+
+## 2026-12-26 本番に出ていた 5 件を完了にした
+
+coord が待っているものを説明したところ、ユーザー: 「2,4はとっくに完了していると思います。」
+
+- 2: 研修機の SSM 接続（alphacdk #75）と、案内メールの時刻・同時に使わないの 2 行（alphacdk #81、alphaexapi 1.0.36）。coord は alphaexapi-win2 の ECS の完了の報告を待って「本番の承認待ち」のままにしていたが、ユーザーが完了と判断した。
+- 4: 「本番で確かめ」の 3 件（alphasys #440 1MB を超える添付、alphasys #447 発注契約の PDF の保存先、alphaexapi #385 作成完了メールの IP アドレス）。ユーザーが普段の業務で確かめ済み。
+
+5 件とも issue を閉じ、板を「完了」にした。alphaexapi-win2 への 1.0.36 の問い合わせは取り下げる。
+
+coord の反省: 本番に出した後の板の移動を、ほかのセッションの報告待ちで止めたままにしていた。本番に出たことが GitHub（alphasysdeploy main など）で分かった時点で「本番で確かめ」に移す。
+
+## 2026-12-27 研修機の毎日のバックアップを本番に出した（alphacdk ＃95）
+
+alphacdk-win1 から報告。
+
+- staging の確かめは 12/26 に済んだ: 研修機ごとに 1 世代だけ残る。研修機を消すと、21 秒後にその AMI とスナップショットが消える（DLM が古い AMI を外したときは、スナップショットは 1 時間ほど遅れて消える）。
+- 本番: 2026-12-27 08:50 JST に TrainingBackupStack を deploy（ユーザーが alphacdk のセッションで diff を見て直接承認）。DLM のポリシーは毎日 3:00 JST、残す数 1、対象は ManagedBy=alphacmc（今 12 台）。
+- 段取り: 最初の AMI は 2026-12-28 3:00 JST にできる。それを本番で読んで確かめるのは、alphacdk のセッションでユーザーの直接の承認を得てから。
+- coord は板を「本番で確かめ」に移した。12/28 の確かめが済んだら「完了」にする。
+
+## 2026-12-27 旧 EKS 環境（alphaeks）のリニューアル方式（win1 のセッション「EKS環境のCDK化検討」の記録を 2026-12-28 に移した）
+
+> 元は win1 の C:\Users\yohira\git\network-work/conversations.md。ユーザーの依頼で coord が引き継ぎ、そのまま移した。方式案は [docs/design/2026-12-27-EKSリニューアル-方式案.md](../design/2026-12-27-EKSリニューアル-方式案.md)。
+
+- **ユーザーの依頼**: 旧システム環境で残すのは Redmine と Guacamole（版上げ検討のため停止中）だけ。社内システム（alphausers / alphasystem / zipcode）は移行完了のため不要。手探りで作った今の EKS 環境を、CDK で再現できる形に作り直したい。
+- **決定（ユーザー）: 実行基盤は EKS を続ける。** 外部パッケージ（Redmine・Guacamole など）は EKS で動かす。理由は、費用効率だけでなく、さまざまな運用環境を技術者の育成にも使いたいため。
+  - Claude は ECS Fargate + RDS への移行を推奨していたが、採らない。
+- **未決**: ノードの方式、アプリの配備方法、配置するアカウントと VPC、Guacamole の接続先、旧環境の廃止時期。
+- **注意（リポジトリ alphaeksenv を読んで分かったこと。AWS の実環境は未確認）**:
+  - EFS `fs-0f9151f2afb563b0e` は社内システムと Redmine の共用。社内システムの片付けで消さない。
+  - 旧 RDS（alphacmcdb）に `guacamole_db` も入っている。RDS を消す前に取り出す。
+  - 旧システムは「しばらく確認用に残す」と 2026-11-26 に決めている（alphasystem の記録）。廃止するときは、この決定の変更として記録する。
+  - 秘密情報が Git で管理されている。移行のときに再発行する。
+- **決定（ユーザー、同日の続き）**:
+  - クラスタは **1 つ**にする（EKS は高価なため）。本番用と育成用に分ける案は採らない。
+  - Guacamole の接続先は**研修環境**。
+  - 旧アカウント（`alphacmc` / 525459588860）の**読み取りを承認**。変更は承認の範囲外。
+- **検討中（ユーザーの意向）**: ノードではなく Fargate、DB は RDS ではなくコンテナ。比較表を見て決める。
+
+### 旧アカウント（alphacmc）の棚卸し（2026-12-27、読み取りのみ）
+
+- EKS `alphaeks` は **1.37**（2026-12-12 に更新）で標準サポート中。Fargate だけで動き、ノードは無い。API は 0.0.0.0/0 に公開、認証は旧方式（aws-auth の ConfigMap）。
+- 動いている Pod: redmine（6.0.6）・mysql（8.0）が各 0.5vCPU/2GB、coredns 2・ALB コントローラー 2 が各 0.25vCPU/0.5GB。alphasystem・alphausers・guacamole は 0 台。**zipcode-loader は今も毎晩動いている**。
+- 動いている Pod はすべて 2026-12-27 13:40 以降に起動し直している（原因は未確認）。
+- EFS `fs-0f9151f2afb563b0e`（社内システムと Redmine の共用）は約 1.25GB。自動バックアップは有効。
+- RDS `alphacmcdb`（PostgreSQL 15.17、db.t3.micro、120GB）、バックアップ 7 日。
+- 11 月の費用: EKS は $72（クラスタ料金）。Fargate は約 2,700 vCPU 時間を使ったが請求は $0（割引の適用と推測、未確認）。EBS が約 $283 で最も大きい部類（中身は未調査）。
+- 研修環境は本番アカウント（938812705475）の VPC `10.100.0.0/16`（alphacdk の NetworkStack）。旧 EKS の VPC は `10.10.0.0/16`。
+
+### 決定の続き（2026-12-27、ユーザー）
+
+- **DB は RDS ではなくコンテナにする。** Claude は RDS を推奨していたが、採らない。
+- **1 Pod にしたい。** 範囲（アプリごとに 1 Pod か、全部で 1 Pod か）は確認中。
+- 次の 2 つは Claude が前提として示し、異論は出ていない（設計書で確認を受ける）: Fargate を使う、本番アカウントの研修 VPC に専用サブネットを足して EKS を置く（ピアリング不要）。
+- **決定（ユーザー）: アプリごとに 1 Pod。** ① Redmine + DB、② Guacamole + guacd + DB。
+- 設計書を作った: [EKS リニューアル 方式案](../design/2026-12-27-EKSリニューアル-方式案.md)。**ユーザーの確認待ち**。
+  - 設計書での新しい提案: Guacamole の DB は PostgreSQL（今と同じ種類）にする。
+  - 訂正: EKS Pod Identity は Fargate で使えないため、IRSA にする。
+- 分かったこと: `alphacmc.com` の DNS は旧アカウントの Route 53 が管理している。社内システムとメールも使うので、旧環境を片付けるときに消さない。
+- **ユーザーの要望: `alphacmc.com` の DNS を旧アカウントから新アカウントへ移し、旧アカウントを空にしたい。** 設計書に DNS の移行（`DomainStack`、お名前.com でのネームサーバーの切り替え）を足した。「旧アカウントのゾーンは消さない」としていた前の案は取り下げ。
+- 旧アカウントには DNS のほかに、QuickSight・AppStream・Directory Service・EC2 `alphaconapp`・S3・IAM ユーザーが残っている（使っているかは未確認）。片付けは別に決める。
+- 訂正: EBS は 11 月の約 2.5TB から、今は 7 本・128GB に減っている。前に書いた「EBS の削減の余地」は、ほぼ済んでいる。
+
+## 2026-12-28 研修機の毎日のバックアップを完了にし、Redmine に写した
+
+ユーザー: 「直近の整理と、Redmineのチェックお願いします。」
+
+- alphacdk #95（研修機の毎日のバックアップ）: 本番で最初の AMI が 12 台分できた（2026-12-28 03:43 JST、client 9・server 3、すべて available）。alphacdk が板を「完了」にしていたので、coord が issue を閉じた。
+  - 費用: スナップショットは計約 680 GB で、月およそ 34 USD に日々の差分が足される見込み。方式案の見込み（12〜20 USD）より高いが、上限の見込み（約 60 USD）の内。
+- Redmine: 07:38 に写した（案件 39 件）。alphacdk #95 → Redmine #1802: 新規 → 完了。12/26 に完了にした 5 件（alphacdk #75・#81、alphasys #440・#447、alphaexapi #385）は、Redmine でももう完了になっていた。
+
+残っている待ち（staging で確かめ・実装中）:
+- alphasyscdk #260（WAF とバックアップの通知を 7:00 の 1 通に）: 本番の 1 回目の deploy は、alphasyscdk のセッションでユーザーの直接の承認が要る。
+- alphasystem #274・#290（[docs] パネルの 2 列・Redmine に写す）: docs の持ち。
+- alphasystem #267（案件の管理方式）: 実装中。
+
+## 2026-12-28 WAF とバックアップの通知の本番を、今日 alphasyscdk で進める（alphasyscdk ＃260）
+
+ユーザー: 「alphasyscdk で WAF の通知の本番を進めます」
+
+段取り（12/22 の承認どおり、日付が決まった）:
+1. 2026-12-28: alphasyscdk のセッションで、本番の 1 回目を出す（ProductionBackupStack の text モード → ProductionWafStack の順。7:30 の通知は残す）。本番の cdk deploy はそのセッションでユーザーが直接承認する。
+2. 2026-12-29 7:00: 1 通にまとまって届くかを確かめる。
+3. その後、本番の 2 回目で 7:30 のスケジュールを消す（これも alphasyscdk のセッションでユーザーが直接承認する）。
+
+coord は alphasyscdk-win1 に段取りを伝えた。結果が来たら coord が板を動かす。
+
+## 2026-12-28 WAF とバックアップの通知、本番の 1 回目を出した（alphasyscdk ＃260）
+
+alphasyscdk-win1 から報告（ユーザーが alphasyscdk のセッションで直接承認: 「はい、進めてください」。記録は alphasyscdk #265・#266）。
+
+- 07:51〜07:52 ProductionBackupStack: UPDATE_COMPLETE（確認の Lambda が text モードに対応。7:30 のスケジュールは ENABLED のまま）。
+- 07:53〜07:54 ProductionWafStack: UPDATE_COMPLETE（日次レポートの Lambda と、backup-check を呼ぶ権限だけ）。直前の 1 回目はテンプレートを作る段階で止まり、本番は変わっていない。2 回目で通った。
+- 日次レポートの Lambda は NOTIFY=always、BACKUP_CHECK_FUNCTION=prod-alphasys-db-backup-check。7:00 と 7:30 はどちらも ENABLED。手では動かしていない。
+
+段取り:
+1. 2026-12-29 7:00: まとめた 1 通が届くことをユーザーが確かめる（この朝は 7:30 の通知も届く）。
+2. 届いたら、alphasyscdk が 2 回目（7:30 を消す）の PR を作り、本番の deploy はそのセッションでユーザーが直接承認する。
+
+coord は板を「本番で確かめ」に移した。2 回目が終わったら「完了」にする。
+
+## 2026-12-28 現行 EKS の移行の検討を coord が引き継ぐ
+
+ユーザー: 「現行EKSの移行について、以下にブレーンストーミングしたものがありますので、こちらのセッションで、引き継いでもらえませんでしょうか？記載場所は確認したら削除してください。C:\Users\yohira\git\network-work」「win1 にあります」
+
+段取り:
+1. win1 のセッション「EKS環境のCDK化検討」に、network-work のブレーンストーミングのファイルの一覧と全文、その会話で決まったこと・未決・次の予定の要約を送ってもらう（秘密の値は伏せる）。
+2. coord が alphasystem の記録と issue に移し、板に載せる。移した内容をユーザーに見せる。
+3. ユーザーに確かめてから、win1 のセッションに元のフォルダ（network-work）の削除を頼む。
+
+## 2026-12-28 EKS の移行の検討を alphasystem に移した（alphasystem ＃541）
+
+ユーザー: 「win1からコピーしました。」（win1 の network-work を win2 の C:\Users\yohira\git\network-work にコピー）
+
+- network-work の 2 つのファイル（conversations.md・docs/design/2026-12-27-EKSリニューアル-方式案.md）を alphasystem に移した。
+  - 方式案: docs/design/2026-12-27-EKSリニューアル-方式案.md（中身はそのまま。経緯のリンクだけ直した）
+  - 経緯と決定: docs/conversations/2026-12-27.md の末尾に、そのまま移した
+  - 秘密の値は含まれていなかった（名前だけ）。
+- 親の issue alphasystem #541（案件）を立て、板に載せた（方式案の承認待ち・新規・中）。
+- 元の場所は、ユーザーの指示（「記載場所は確認したら削除してください」）どおり消す: win2 のコピーは coord が消す。win1 の元は、win1 のセッション「EKS環境のCDK化検討」に消すよう頼む。
+
+## 2026-12-28 EKS の引き継ぎ: 元のセッションからの補足（alphasystem ＃541）
+
+元のセッション「EKS環境のCDK化検討」から返事。
+
+- 移した方式案と経緯は、原本と中身が一致した（違いはリンクと見出しの行だけ）。
+- そのセッションは win1 ではなく **Mac（yohira-air）** で動いていた。原本は Mac の /Users/yohira/git/network にある（network-work というフォルダは無い）。win1 の network-work は確かめられない。Mac の原本を消してよいかは、そのセッションがユーザーに直接確かめる。
+- 12/27 の後に新しく決まったことは無い。未決・未承認のまま引き継ぐもの:
+  1. 方式案は未承認（最後の質問「DNSの移行を加えた設計で、実装計画に進んでよいですか?」に返事が無い）。
+  2. 本番アカウント（938812705475）の読み取りは未承認で、一度も読んでいない。読みたいのは VPC・NAT・割引・証明書、alphacmc.com のゾーンの有無。
+  3. ユーザーの確認待ち: Guacamole の DB を PostgreSQL にする／CoreDNS と ALB コントローラーを各 1 台にする／リポジトリ名 alphaekscdk／ダンプ 30 日分／旧環境を移行後 1 か月残す／devs.alphacmc.com を移さない。
+  4. **調べている途中で REDMINE_SECRET_KEY_BASE の値を伏せそこない、そのセッションのログに残った**（ユーザーには伝達済み。値は書かない）。移行のときに必ず作り直す（方式案 5 章）。
+  5. 次の予定は、承認の後に本番アカウントを読み、実装計画を作ること。コードも AWS も変えておらず、動いている作業も無い。
+
+## 2026-12-28 EKS の方式案の細かい点をユーザーが承認した（alphasystem ＃541）
+
+ユーザーの答え:
+- 「>Guacamole の DB を PostgreSQL にする OK」
+- 「>CoreDNS と ALB コントローラーを各 1 台にする OK」
+- 「>リポジトリ名を alphaekscdk にする OKです。マニフェストファイルも入れますか？」
+- 「>DB のバックアップを 30 日分残す OK」
+- 「>旧環境を移行後 1 か月残す OK」
+- 「>devs.alphacmc.com は移さない OK」
+
+coord の答え（マニフェスト）: 入れる。方式案 4 章のとおり、アプリのマニフェストは alphaekscdk の `apps/` に Kustomize で置く（CDK のスタックには入れず、手順化した kubectl で配備する）。インフラとアプリの定義を 1 つのリポジトリで管理し、何も無い状態から作り直せるようにするため。
+
+まだのもの: 方式案の全体（置き場所・5 スタック・費用・移行の 7 段階と DNS の移行）の承認と、本番アカウントの読み取り（VPC・NAT・割引・証明書・alphacmc.com のゾーン）の承認。
+
+## 2026-12-28 EKS の方式案の全体を承認、本番アカウントの読み取りへ（alphasystem ＃541）
+
+coord の問い: 「EKS の方式案の全体を承認し、実装計画を作るために本番アカウントを読む段取りに進んでよろしいですか？」
+
+ユーザー: 「はい、方式案の全体を承認し、本番の読み取りに進んでください」
+
+- 方式案（docs/design/2026-12-27-EKSリニューアル-方式案.md）の全体を承認: 本番アカウントの研修 VPC に専用サブネット、alphaekscdk の 5 スタック、費用 約 $185/月、移行の 7 段階と DNS の移行。
+- 本番アカウント（938812705475）の読み取りを承認（このセッションでユーザーが直接）。読むのは VPC・サブネット・ルートテーブル・NAT、割引（Savings Plans など）、ACM の証明書、Route 53 の alphacmc.com のゾーンの有無。変更はしない。
+- 次: 読んだ結果で実装計画を作る。
+
+## 2026-12-28 EKS の実装計画のために本番アカウントを読んだ（alphasystem ＃541）
+
+ユーザーの承認（同じ日、このセッション）で、本番アカウント（938812705475）を読んだ。読むだけで、何も変えていない。08:36〜08:40。
+
+| 見たもの | 結果 | 計画への影響 |
+|---|---|---|
+| 研修 VPC `vpc-0941a4778168de668`（10.100.0.0/16） | public 10.100.0.0/24（1a）・10.100.1.0/24（1c）、private 10.100.2.0/24（1a）・10.100.3.0/24（1c）。10.100.10.0/24・10.100.11.0/24 は空いている | 方式案どおり専用サブネットを 2 つ足せる |
+| private のルートテーブル | AZ ごとに 1 つ（rt-1 は 1a、rt-2 は 1c）。0.0.0.0/0 は NAT インスタンス、192.168.64.0/24・192.168.128.0/24 は VGW（社内の VPN） | 新しいサブネットは同じ AZ のルートテーブルにつなぐ。社内からの経路もそのまま使える |
+| NAT | NAT インスタンス 2 台（alphacmc-prod-nat-1 は 1a、nat-2 は 1c）、どちらも **t3.nano** | イメージの取得が遅くなるおそれ。ECR は事前に作って置くが、取得は NAT を通る。VPC エンドポイント（S3 のゲートウェイは無料、ECR などのインターフェースは有料）を計画で比べる |
+| Route 53 | `alphasys.alphacmc.com` のゾーン（社内システム）だけ。**alphacmc.com のゾーンは無い** | DomainStack で新しく作る。alphasys は今のゾーンへ委任（NS）を移す |
+| ACM（東京） | `alphasys.alphacmc.com`（使用中）だけ。alphacmc.com や redmine 用の証明書は無い。期限切れの alphacmc.click が残る | 新しく作る（DNS 検証は新しいゾーンでするので、ゾーンの移行の後） |
+| EKS | 無い | 新しく作る |
+| 割引 | 本番アカウントは Savings Plans の対象（11 月、ECS の Fargate などで約 23.65 USD が Savings Plans で相殺）。購入しているのは別のアカウント（組織の管理アカウント 725103147046 など）と思われる | 旧アカウントの Fargate の請求が 0 だったのも Savings Plans の可能性が高い。組織で共有されていれば、本番アカウントに移しても割引は続く見込み。並行で動かす間は、約束の額を超える分が定価になる |
+| 研修 VPC の SG | windows-rdp・linux-ssh・eic・nat・default | Guacamole の Pod から研修機への許可は、windows-rdp・linux-ssh の SG に足す |
+
+次: 実装計画を作る。新しいリポジトリ alphaekscdk を作るかどうか（作る場所・権限）はユーザーに確かめる。
+
+## 2026-12-28 alphaekscdk を作り、EKS の実装計画を作った。旧環境は Redmine の移行が済めば消してよい（alphasystem ＃541）
+
+ユーザー: 「はい、alphaekscdk を作って実装計画に進んでください」「Redmineさえ移行完了できれば、旧環境は削除してもOKです。その点を記載してください。」
+
+- GitHub に alphacmc/alphaekscdk を作った（非公開、wiki なし、`main` と `staging`。README だけ）。win2 の ~/git/alphaekscdk に clone した。
+- **決定（ユーザー）: 旧環境は、Redmine の移行が完了したら削除してよい。** 方式案の「移行後 1 か月残す」（同じ日に OK をもらっていたもの）と、2026-11-26 の「旧システムはしばらく確認用に残す」を置き換える。
+  - ただし、消すと戻せないので、消す順に 1 つずつユーザーに確かめる。`guacamole_db` と旧 Redmine の最後のダンプは先に取り出す。旧アカウントの DNS ゾーンは、NS の切り替えから 1 週間以上たってから消す（メールと社内システムを守るため。Redmine の移行とは別の条件）。
+- 実装計画: docs/design/2026-12-28-EKSリニューアル-実装計画.md。方式案の「状態」を承認済みにし、旧環境の廃止の行を直した。
+  - staging の環境は作らない（クラスタ 1 つの決定）。確かめはテストと本番アカウントでのリハーサル。
+  - 本番に出す回は 5 回（D1 DomainStack → ユーザーがお名前.com で NS を切り替え → D2 残りの 4 スタックと証明書 → D3 リハーサル → D4 Redmine の本番の移行 → D5 Guacamole）。どれも alphaekscdk のセッションでユーザーに直接確かめる。
+  - NAT が t3.nano なので、S3 のゲートウェイ型エンドポイントは入れ、ECR などのインターフェース型はリハーサルで取得時間を測ってから決める。
+- 次: alphaekscdk のセッションを開いて、実装計画を渡す（どの PC で開くかはユーザーに聞く）。
+
+## 2026-12-28 Guacamole の旧 DB は保存しない（alphasystem ＃541）
+
+ユーザー: 「Guacamole の DBは保存不要です。試験用にしか使用していませんでした。」
+
+- 旧 RDS の `guacamole_db` は、取り出さない・移さない。新しい Guacamole は空の DB で起動し、利用者と研修機を登録し直す（D5）。
+- Guacamole の DB を PostgreSQL にする決定は変えない（公式の更新用 SQL が使える）。
+- 旧環境の片付けで、RDS `alphacmcdb` を消す前の条件から `guacamole_db` を外した（社内システムの最終ダンプだけを確かめる）。
+- 方式案と実装計画を直した。
+
+## 2026-12-28 alphaekscdk のセッションは win2 で開く
+
+ユーザー: 「alphaekscdk のセッションはwin2で開いてください。」
+
+- win2 の ~/git/alphaekscdk に clone 済み。セッションはユーザーが開く（名前は alphaekscdk-win2 になる）。
+- coord は申し送りを ~/git/alphaekscdk/INBOX_FROM_ALPHASYSTEM.md に置いた（受信ファイル方式。コミットしない）。方式案・実装計画・決定・本番の操作の決まり・最初にやること（T1）を書いた。
+- セッションが起動したら、coord が SendMessage でも知らせる。
+
+## 2026-12-28 DNS の移行では SPF・DKIM・DMARC を足さない（alphasystem ＃541）
+
+alphaekscdk の T2（DomainStack、alphacmc/alphaekscdk#14）で、旧アカウントの alphacmc.com のゾーン（12 件）を読んだ（ユーザー承認「はい、読んでください」、08:55 頃）。方式案 7 章の表と一致。移すのは 9 件（devs なし）。SPF・DKIM・DMARC は今は無い。
+
+ユーザーの決定（alphaekscdk のセッション）: 「SPFなどは足さない案でOKです」（記録: alphaekscdk docs/conversations/2026-12-28.md、alphacmc/alphaekscdk#15）
+
+- D1 では旧ゾーンと同じ 9 件だけを移す。
+- 足すかは別に決める: alphasystem #550 に載せた（調査中・運用・低）。DNS の移行が落ち着いてから考える。
+
+## 2026-12-28 EKS の T3（ネットワーク・データ）ができた、ALB のサブネットは注釈で指定する（alphasystem ＃541）
+
+alphaekscdk から報告（記録: alphaekscdk docs/conversations/2026-12-28.md、PR alphacmc/alphaekscdk#16、staging にマージ。本番には出していない）。
+
+ユーザー（alphaekscdk のセッション）: 「はい、どちらも進めてください」（T3 の案と、本番の VPC エンドポイントの読み取り）
+
+- 本番の読み取り（09:07、読むだけ）: 研修 VPC に VPC エンドポイントは無い → S3 のゲートウェイ型を足しても重ならない。
+- **実装計画 T3-1 の変更**: alphacdk の public サブネットにはタグを付けず、Ingress の注釈 `alb.ingress.kubernetes.io/subnets` で ALB のサブネットを指定する（alphacdk のリソースに触らないため）。実装計画を直した。
+- 作ったもの: サブネット 2 つ、S3 のゲートウェイ型、SG 4 つ、研修機の SG への 3389・22（Guacamole の SG からだけ）、EFS・アクセスポイント 3 つ・S3（30 日）・Secrets 6 つ・ECR 2 つ（すべて RETAIN）。テスト 30 件。
+- 次: T4（クラスタ・追加機能）。aws-eks-v2 の安定性と EKS の版を確かめる。
+
+## 2026-12-28 EKS の T4a（クラスタ・追加機能）ができた、alphaekscdk の CDK を 2.279 に上げた（alphasystem ＃541）
+
+alphaekscdk から報告（記録: alphaekscdk docs/conversations/2026-12-28.md、PR alphacmc/alphaekscdk#17、staging にマージ。本番には出していない）。
+
+ユーザー（alphaekscdk のセッション）: 「はい、2.279 に上げて進めてください」
+
+- 決定: 安定版の `aws-eks-v2` を使う。2.214 には無いので、alphaekscdk だけ aws-cdk-lib を 2.214 → 2.279.0、CLI を 2.1152.0 に上げる。alphacdk は 2.214 のまま。実装計画 T4-1 に答えとして書いた。
+- EKS は 1.37（標準サポートの最新、2027-12-01 まで）。方式案どおり。
+- 作ったもの: EKS 1.37・ノードなし・API はプライベート＋社内の固定 IP だけ・アクセスエントリ・Fargate プロファイル 4 つ・CoreDNS 1 台・ALB コントローラー 1 台・バックアップの IRSA（PutObject だけ）。テスト 45 件。IAM と SG の説明に日本語があり（本番で失敗するもの）、直した。
+- D2 の前にユーザーからもらう値: 社内の固定 IP（API 用）、クラスタの管理者の IAM ARN、練習用の利用者の ARN（任意）。
+- 次: T4b（通知）。
+
+## 2026-12-28 Session Manager の変更の通知（2027-05-28 から OpenDataChannel の許可が要る）（alphasystem ＃554）
+
+ユーザーが AWS からのメールを貼った: 「[アクションが必要です] AWS Systems Manager Session Manager の IAM ポリシーおよびプラグインを更新してください」（本番アカウント 938812705475）。
+
+- 2027-05-28 以降、セッションを開くには ssmmessages:OpenDataChannel の IAM の許可（許可の境界も）と、Session Manager プラグイン 1.2.764.0 以上が要る。
+- coord がコードを読んだ: 研修の SSM 接続（alphacdk #75）の許可の境界 TrainingUserBoundary と、研修機のテンプレートの研修用 IAM ユーザーのインラインポリシー（alphacdk、写しは alphaexapi の cdk.template）に OpenDataChannel が無い。今いる研修生 9 人のスタックは更新が要る。研修生の PC のプラグインの版も要る。
+- 案件にして板に載せた（alphasystem #554、調査中・修正・中）。方式案と、AWS Health の影響するプリンシパルの読み取りは、ユーザーに確かめる。
+
+## 2026-12-28 Session Manager の変更: alphacdk に方式案を頼み、影響するプリンシパルを読んだ（alphasystem ＃554）
+
+ユーザー: 「はい、alphacdk に方式案を頼み、影響リソースも読んでください」
+
+- 本番の読み取り（09:41、読むだけ）: AWS Health のこのイベントの影響するプリンシパルは 2 つ。`user/training/training-takagon`・`user/training/training-nagamatsuh`（どちらも PENDING、2026-12-24 更新）。
+  - 研修用の IAM ユーザーだけで、ほかの利用者・仕組み（ECS Exec など）は出ていない。
+  - AWS Health は直近 30 日にセッションを開いたプリンシパルだけを出す。ほかの研修生も SSM を使えば対象になるので、研修用の IAM ユーザー全員（許可の境界とテンプレート）を直す。
+- alphacdk に方式案を頼んだ: 許可の境界とテンプレートに ssmmessages:OpenDataChannel を足す、alphaexapi のテンプレートの写し、今いる研修生のスタックの更新、研修生のプラグインの案内（1.2.764.0 以上）、本番に出す回をまとめる。時期は 1〜2 月の研修機の作成が落ち着いたころを勧めた（期限 2027-05-28）。
+
+## 2026-12-28 EKS の T4b（通知）ができた（alphasystem ＃541）
+
+alphaekscdk から報告（記録: alphaekscdk docs/conversations/2026-12-28.md、PR alphacmc/alphaekscdk#18、staging にマージ。本番には出していない）。
+
+ユーザー（alphaekscdk のセッション）: 「既存のバックアップ確認に混ぜてください。問題時だけでOKです。」→（混ぜ方を確かめた）→「同じスペースに別に送る」
+
+- 決定（実装計画 T4-6 の変更）: SNS は使わず Lambda から直接送る。送り先は DB のバックアップの確認と同じ Chat のスペース（SSM の BACKUP_REPORT_WEBHOOK_URL を読むだけ）。alphasyscdk は変えない（7:00 の 1 通には足さず別の 1 通）。問題があるときだけ送る。
+- 送るもの: ダンプが 26 時間以内に無い・0 バイト（毎朝 7:30）、AWS Health の EKS のイベント。確かめる対象は D3 で redmine、D5 で guacamole を足す。
+- **coord の気づき（ユーザーに確かめる）**: alphasyscdk #260 で、DB のバックアップの確認は 7:00 に WAF のスペースへ 1 通にまとめ、7:30 のバックアップのスペースへの通知はやめる段取り（12/29 に確かめて 2 回目で 7:30 を消す）。そうなると、EKS の通知だけがバックアップのスペースに 7:30 に届くことになり、「既存のバックアップ確認に混ぜる」の意図とずれるおそれがある。
+
+## 2026-12-28 研修用 IAM ユーザーに OpenDataChannel を足す方式案を承認、本番は 2027 年 2 月に 1 回（alphasystem ＃554、alphacdk ＃107）
+
+alphacdk の方式案（alphacdk docs/design/2026-12-28-研修用IAMユーザーにOpenDataChannelを足す-方式案.md、#108）をユーザーに見せた。
+
+coord の問い: 「SSM の許可を足す方式案を承認し、本番は 2027 年 2 月に 1 回で出し、今いる 9 人には別に短い案内を送る、ということで、alphacdk に staging での実装と確認を進めるよう頼んでもよろしいですか？」
+
+ユーザー: 「はい、2月に1回で出し、9人には別に案内してください」
+
+決まったこと:
+1. 方式案どおり: 許可の境界とテンプレートのインラインポリシーに ssmmessages:OpenDataChannel を足す。Resource は session/${aws:username}-*、Condition で ${aws:userid} に絞る（自分のセッションだけ）。
+2. **本番は 2027 年 2 月に 1 回で出す**: NetworkStack → alphaexapi の版（テンプレートの写しの差し替え、作成完了メールにプラグイン 1.2.764.0 以上の 1 行）→ 今いる研修生のスタック 9 個（変更セットで Replacement が無いこと、パラメーターは前の値のまま）→ 研修生への案内。本番の操作は、作業するセッションでユーザーに直接確かめる。
+3. **今いる 9 人には、作成完了メールとは別に短い案内を送る**（プラグインの版の確かめ方と更新の方法）。文は coord が作り、ユーザーが送る（12/23 の SSM の案内と同じやり方）。
+4. 段取り: alphacdk が staging で実装して確かめる（ポリシーシミュレーター・SSM でつながる・Replacement が無い・消えた AMI を指すスタックが前の値のまま更新できるか）。alphaexapi への依頼は coord がする。
+
+## 2026-12-28 EKS の通知は WAF のスペースへ、社内システムの DB バックアップの通知は異常のときだけ
+
+coord の問い: 「EKS の通知は、7:00 の 1 通と同じ WAF のスペースに送るように変えてよろしいですか？」
+
+ユーザー: 「はい、EKS の通知も WAF のスペースに送ってください。また、日次の社内システムDBバックアップ通知も、異常時のみとしてください。」
+
+決まったこと:
+1. **EKS の通知（alphaekscdk T4b）**: 送り先を、DB のバックアップのスペース（BACKUP_REPORT_WEBHOOK_URL）から、7:00 の 1 通と同じ WAF のスペース（WAF_REPORT_WEBHOOK_URL）に変える。問題があるときだけ送るのは変わらない。確かめる時刻も 7:00 の前後に寄せる。alphaekscdk に頼む（alphacmc/alphaekscdk#18 の直し、本番にはまだ出していない）。
+2. **社内システムの DB バックアップの通知（alphasyscdk #260）**: 毎日ではなく、異常のときだけにする。
+   - coord の解釈: 7:00 の 1 通のうち、バックアップの行は異常のときだけ載せる。WAF の日次レポートは今までどおり毎日送る（ユーザーは WAF については変えると言っていない）。
+   - 12/29 7:00 の確かめ（1 通にまとまって届くか）の後の、本番の 2 回目（7:30 を消す）に、この変更を一緒に入れる（本番の deploy を増やさないため）。alphasyscdk に頼む。本番はそのセッションでユーザーが直接承認する。
+
+## 2026-12-28 Redmine に案件の状態を写した（10:20）
+
+ユーザー: 「Redmine の写しを進めてください。」 10:20 に写した（案件 42 件）。
+
+- alphasyscdk #260（WAF とバックアップの通知を 1 通に）→ Redmine #1785: レビュー中 → 解決（板は「本番で確かめ」）
+- alphasystem #541（EKS の作り直し）→ Redmine #1803 を作った（通常・着手中）
+- alphasystem #550（SPF・DKIM・DMARC）→ Redmine #1804 を作った（低め）
+- alphasystem #554（Session Manager の OpenDataChannel）→ Redmine #1805 を作った（通常・着手中）
+- ほかは変わりなし。
+
+## 2026-12-28 AWS 通知の日次確認、初回（過去 45 日分）を判定した（alphasystem ＃559）
+
+win1 のセッション（scratch-2026-12-28-cd30a7-win1）から、要確認 7 件・予定 2 件が届いた。coord が記録・issue・コードと突き合わせて判定した（AWS は読んでいない）。
+
+| 通知 | AWS通知ID | 判定 |
+|---|---|---|
+| Fargate 上の ECS タスクの自動更新（本番 12/31 02:00〜1/7 02:00、staging 12/31 01:00〜1/7 01:00） | 1a2a4055ba2789b2, 1a2a3d17a9dd9f17 | **影響なし**。alphasyscdk lib/constructs/ecs.ts の FargateService は minHealthyPercent 100・maxHealthyPercent 200 なので、新しいタスクが起動してから古いものが止まる。年末年始に当たるが、止まらない見込み |
+| 旧 EKS の Fargate ポッドの終了（1/3 0:00〜1/4 0:00） | 1a2a397769848b48 | **案件にした** alphasystem #564（調査中・運用・中）。Redmine のポッドがコントローラー付きかは未確認。確かめるには旧アカウントの EKS を読む（ユーザーに確かめる） |
+| Lambda Node.js 20 | 1a2b6b16bd5d0be8 | **案件にした** alphasystem #565（調査中・修正・中）。alphacdk の研修機のバックアップの削除の Lambda（12/27 に本番）が NODEJS_20_X。ほかの関数は本番の一覧を読まないと分からない |
+| Lambda Node.js 22（本番・staging） | 1a22ecbc19b312ec, 1a22f2130034d792 | **案件にした** alphasystem #566（調査中・修正・中）。12/1 に了承済みだが issue が無かった。alphaekscdk の新しい Lambda も Node.js 22 なので、本番に出す前に 24 にするのが良い |
+| Lambda Node.js 22（AI 本番・開発） | 1a22f072cd153566, 1a22f212b530aff7 | **案件にした** alphasystem #567（[AI]、調査中・修正・低） |
+| Lambda Python 3.10 | 1a1e20b645334c05 | **案件にした** alphasyscdk #269（調査中・修正・低）。11/16 に方針を承認済み（2027 年 6 月までに）だが issue が無かった |
+| Bedrock Claude Sonnet 4.5 の非推奨（AI 開発、2027-04-08 16:00） | 1a27e13c8f7182e3 | **案件にした** alphasystem #568（[AI]、調査中・調査・低）。alpha-ai-system のどのブランチにも記述が無い（既定は sonnet-4-6）。手で試したものか、AI の担当者に確かめる |
+| Session Manager の OpenDataChannel（本番・staging） | 1a2ba1383527129b, 1a2a80bb6cf7cfb8, 1a2ba15b7f011126, 1a29d58cb93bcb78 | **既存の案件** alphasystem #554 にコメントした（staging も一緒に直す） |
+| Infrastructure Composer の単独コンソールの終了（staging・旧環境、12/21） | 1a25d9222ec98f64, 1a25d95fe2d7a478 | **影響なし**。画面だけの終了で、テンプレートとデプロイは変わらない。使っている手順も無い |
+| Security Hub CSPM のアーカイブ済みの検出結果の保持 30 日→14 日（旧環境、12/15） | 1a1ddd9a6c0b0c66 | **影響なし**。検出結果を書き出す処理は無い。旧環境は片付ける予定（#541） |
+
+明日からの渡し方（win1 の定期タスクが「AWS 通知:」で始まる issue を「調査中」で作り、coord が判定して、影響なしなら理由を書いて閉じる）は受ける。
+
+## 2026-12-28 旧 EKS と本番の Lambda を読んだ（AWS 通知 ＃564・＃565・＃566）
+
+ユーザー: 「はい、旧 EKS と本番の Lambda を読んでください」（12:29 から読んだ。読むだけ）
+
+### 旧 EKS（旧アカウント、alphaeks）— #564（AWS通知ID: 1a2a397769848b48）
+
+- ポッドはどれも Deployment（ReplicaSet）の管理下。redmine・mysql・ALB コントローラー・CoreDNS とも、AWS がポッドを終了しても自動で起動し直す。
+- Redmine と MySQL のデータは EFS（fs-0f9151f2afb563b0e、PV は Retain）にある。ポッドが入れ替わっても消えない。
+- 今のポッドは 12/27 13:40 ごろに作り直されたもので、そのあとも動いている（同じことが 1/3 にも起きる見込み）。
+- 1/4 に coord がポッドの状態を読み、Redmine が開けるかをユーザーに確かめてもらって閉じる。
+- ついでに分かったこと: 旧の zipcode-loader（毎日 0:00）は、旧の RDS `alphacmcdb` を書いている（社内システムの DB ではない）。日本郵便の取得先が 404 で、前の CSV を毎日入れ直しているだけ。方式案の段階 1 で止めることになっているので、新しい作業は要らない。このジョブはログに DB の接続情報を出している（値は書かない）。旧環境を消せば無くなる。
+
+### 本番・staging の Lambda（ap-northeast-1。us-east-1 などには無い）
+
+| ランタイム | 本番 | staging | 持ち主 |
+| --- | --- | --- | --- |
+| Node.js 20 | TrainingBackupStack の AmiCleanup | 同じ | alphacdk（#95、12/27 に本番） |
+| Node.js 22 | prod-alphasys-db-backup-check・prod-alphasys-waf-daily-report | staging-alphasys-waf-daily-report | alphasyscdk |
+| Node.js 22 | ProductionStack の裏方 3 つ（AwsCustomResource・S3 の自動削除・既定の SG の制限） | StagingStack の裏方 3 つ | alphasyscdk（CDK が作る） |
+| Node.js 22 | NetworkStack の S3 の自動削除 | 同じ | alphacdk（CDK が作る） |
+
+- #565（Node.js 20、AWS通知ID: 1a2b6b16bd5d0be8）: 対象は AmiCleanup の 1 つだけ。
+- #566（Node.js 22、AWS通知ID: 1a22ecbc19b312ec, 1a22f2130034d792）: 自分で書いた関数は NODEJS_24_X に変える。CDK が作る裏方は aws-cdk-lib を上げると変わる。
+- coord の推奨: alphacdk の分（AmiCleanup を Node.js 24 に、CDK を上げて裏方を変える）は、2 月の #107（OpenDataChannel）と同じリリースに入れる。どれも研修の NetworkStack・TrainingBackupStack の更新で、リリースを 1 回で済ませられる。alphasyscdk の分は 12/1 に了承済みで、申し送ってある。ユーザーに確かめる。
+
+## 2026-12-28 alphacdk の Node.js 20・22 を 2 月の ＃107 のリリースに入れる
+
+ユーザーの承認: 「はい、2月のリリースに入れて alphacdk に方式案を頼んでください」
+
+- 対象（alphacdk）: TrainingBackupStack の AmiCleanup（Node.js 20）を Node.js 24 にする。NetworkStack の CDK が作る裏方（Node.js 22）は aws-cdk-lib を上げて変える。
+- 本番は 2027 年 2 月に、alphacdk #107（OpenDataChannel）と同じリリースで 1 回で出す。
+- coord が alphacdk に方式案を頼む。方式案ができたら、ユーザーの承認を得てから実装する。
+- alphasyscdk の分（#566）は 12/1 の了承どおりで、ここには入れない。
+- AWS通知ID: 1a2b6b16bd5d0be8（#565）、1a22ecbc19b312ec・1a22f2130034d792（#566）
+
+## 2026-12-28 EKS の T5（イメージとマニフェスト）を staging にマージ（alphaekscdk から転記）
+
+ユーザーの決定（alphaekscdk のセッション、12:40 ごろ）: 「はい、3つとも推奨どおりで進めてください」（記録: alphaekscdk の docs/conversations/2026-12-28.md）
+
+1. イメージは本番アカウントの CodeBuild（alphaeks-image-build。webhook なし、手で start-build）で作る。
+2. kubectl・kustomize・kubeconform を ~/bin に入れる。
+3. Guacamole の client_secret の入れ物はやめる。client_id は .env.prod に置く。
+
+- 実装で決めたこと（方式案の範囲内）: Redmine 6.0.13・MySQL 8.4.13・PostgreSQL 17.12・Guacamole 1.6.0。Pod のログは CloudWatch の /aws/eks/alphaeks/pods。ECR のタグは上書きできない設定。ダンプは毎日 03:00 JST。
+- alphaekscdk PR #21 をマージし、issue #5 を閉じた。コードだけで、本番には何も出していない。テスト 74 件、kubeconform（strict）25 件、synth が通った。イメージのビルドと起動は D3 で確かめる。
+- 次は D1（DomainStack の deploy と、お名前.com のネームサーバーの切り替え）。本番の操作なので、alphaekscdk のセッションがユーザーに直接確かめてから進める。
+
+## 2026-12-28 13:14 の Redmine の写し（12:00 の後の回）
+
+- AWS 通知の 6 件のチケットを作った: alphasystem #564 → Redmine #1806、#565 → #1807、#566 → #1808、alphasyscdk #269 → #1809、alphasystem #567 → #1810、#568 → #1811。ほかは変わりなし（案件 48 件）。
+- 12:00 の後の回を忘れていて、日次確認のセッション（win1）に言われて 13:14 に動かした。
+
+## 2026-12-28 alphacdk の Node.js 24 の方式案を承認
+
+ユーザーの承認: 「はい、Node.js 24 の方式案を承認します」
+
+- 方式案: alphacdk の docs/design/2026-12-28-LambdaをNode.js24に上げる-方式案.md（alphacdk PR #112）
+- 承認した 3 点: (1) aws-cdk-lib を 2.214.0 → 2.279.0、CLI を 2.1029.1 → 2.1152.0 に上げる (2) AmiCleanup を Node.js 24 にする (3) すぐ staging に実装して確かめる
+- staging では、#107 の確かめで作る研修機を消して、AmiCleanup が動くかも見る。
+- 本番は 2027 年 2 月に #107 と同じ 1 回のリリースで出す。順序の案は NetworkStack → TrainingBackupStack → alphaexapi の版 → 研修生の 9 個のスタック → 案内。本番の操作は、alphacdk のセッションがユーザーに直接確かめる。
+
+## 2026-12-28 EKS の方式案を 2 点変更：Redmine 7.0.4、Guacamole に日本語入力の拡張（alphaekscdk から転記）
+
+ユーザーの決定（alphaekscdk のセッション、記録は alphaekscdk の docs/conversations/2026-12-28.md、PR #22・#23）
+
+1. Redmine（14:10 ごろ）: 「kanbanは実質上利用していません。oauthとwebhook が使えればOKですので、Cでお願いします。」
+   - D3 で先に 7.0.4（redmine_oauth v4.2.6）を試す。redmine_oauth と redmine_webhook が動けば 7.0.4 にする。kanban は動かなければ外す。
+   - oauth か webhook が動かなければ 6.1.7（redmine_oauth v3.0.9）に戻す。D4 の前に決める。
+2. Guacamole: 要望「Guacamole は、1.6.0 + 拡張 : https://github.com/millibird/guacamole-ja-input-workaround で再構したいです。」、選択肢で「公開の jar を使う」（14:12 ごろ）
+   - 公式 1.6.0 に、Releases の jar 1.0.0（sha256 e0fe2a35…9d34、GitHub の digest と一致）を入れた自前のイメージ（ECR alphaeks-guacamole）を作る。JS はソースと同じことを alphaekscdk が確かめた。guacd は公式のまま。
+
+- coord が方式案と実装計画の該当行を直した。本番にはまだ何も出していない。D1 はユーザーの承認待ち（alphaekscdk のセッションで直接確かめる）。
+
+## 2026-12-28 EKS の D1：DomainStack を本番に出した（alphaekscdk から転記）
+
+- ユーザーの承認（alphaekscdk のセッション、14:23 ごろ）: 「はい、DomainStack を本番に出してください」。14:25 にユーザーがリリースの PR alphaekscdk #24（staging → main）をマージした。
+- 14:28〜14:30 に cdk deploy DomainStack が成功した（終了保護あり）。増えたのはゾーン 1 つとレコード 9 つだけ。verify-dns で 9 つとも旧と一致した。devs は移していない。
+- 新しい NS: ns-600.awsdns-11.net / ns-1953.awsdns-52.co.uk / ns-458.awsdns-57.com / ns-1448.awsdns-53.org
+- お名前.com の NS の切り替えはまだ。ユーザーの作業で、行う前に alphaekscdk のセッションでユーザーに確かめる。
+  - 切り替えた後 1 週間は、旧アカウントのゾーンを残す。その間にレコードを変えるなら、新旧の両方を変える。
+  - 確かめるのはメール・alphasys・aichat・Redmine。問題が出たら NS を旧の 4 つに戻す。
+  - D2 は、切り替えが広がってから（最大 48 時間）。
+- 記録: alphaekscdk の docs/conversations/2026-12-28.md（PR #27）、alphaekscdk #6。
+
+## 2026-12-28 お名前.com の NS の切り替えは今日 16:00 以降（alphaekscdk から転記）
+
+- ユーザー（alphaekscdk のセッション、14:38 ごろ）: 「本日、16:00以降に切替えます。」
+- 切り替えたら、ユーザーが alphaekscdk のセッションに知らせる。Claude が、公開の DNS で NS が広がったことと、レコードが一致することを確かめる。ユーザーはメール・alphasys・aichat・Redmine を確かめる。問題が出たら NS を旧の 4 つに戻す。
+- 2027-01-04 までは旧アカウントのゾーンを残す。その間にレコードを変えるなら、新旧の両方を変える。
+- D2 は、切り替えが広がってから（最大 48 時間）。
+- 記録: alphaekscdk PR #28。
+
+## 2026-12-28 お名前.com の NS を切り替えた（alphaekscdk から転記）
+
+- ユーザー（alphaekscdk のセッション、15:15 ごろ）: 「NS を切り替えました」
+- 15:16 に alphaekscdk が確かめた: .com の TLD と公開の DNS（8.8.8.8・1.1.1.1・9.9.9.9）が新しい 4 つを返す。verify-dns は「すべて一致」。MX は smtp.google.com、alphasys・aichat の委任は旧と同じ。redmine は 302 で証明書は有効。alphadev は 503（旧の Guacamole は停止中なので想定どおり）。
+- 残り: ユーザーがメール・alphasys・aichat・Redmine を確かめる。2027-01-04 までは旧ゾーンを残す。次は D2（切り替えが広がってから、最大 48 時間）。
+- 記録: alphaekscdk PR #30、alphaekscdk #6。
+
+## 2026-12-28 EKS の D1 が終わった（alphaekscdk から転記）
+
+- ユーザー（alphaekscdk のセッション、15:19 ごろ）: 「alphasys・aichat・Redmine、問題ありません」「mailは現在使用していません。」
+  - alphacmc.com のメールは今は使っていないので、確かめは要らない（MX は旧と同じ値で写してある）。
+- alphaekscdk #6 を閉じた。2027-01-04 までは旧アカウントのゾーンを残す。その間にレコードを変えるなら、新旧の両方を変える。
+- 次は D2（切り替えが広がってから、最大 48 時間）。D2 の前に、EKS_API_PUBLIC_CIDRS（社内の固定 IP）と EKS_ADMIN_PRINCIPAL_ARNS をユーザーにもらう。D2 の本番の deploy は、alphaekscdk のセッションでユーザーに直接確かめる。
+- 記録: alphaekscdk PR #31。
+
+## 2026-12-28 EKS の API をプライベートだけにする（alphaekscdk から転記）
+
+- ユーザー（alphaekscdk のセッション）: 「本番ですと、VGW経由でもアクセスできますが・・・？」 → Claude が案 A を勧めた → 15:27 ごろ「はい、VPN だけで使う形で直し、本番も読んでください」
+- 変更: EKS の API は、方式案の「プライベートと、社内の固定 IP だけのパブリック」をやめて、プライベートだけにする。社内からは研修 VPC の VPN（VGW、alphacdk の corporate-vpn）で入る。クラスタの SG には、社内の 192.168.128.0/24・192.168.64.0/24 からの 443 だけを足す。
+- 本番の読み取り（承認済み、15:28）: VPN のトンネルは 2 本とも UP。EKS のサブネットのルートテーブル（private-rt-1/2）に、社内への VGW の経路がある。
+- 社外から作業するときや VPN が落ちているときは、kubectl を使えない（急ぐときは、一時的にパブリックを足して出し直す）。
+- D2 の前に要る値は EKS_ADMIN_PRINCIPAL_ARNS だけになった。本番にはまだ出していない。
+- coord が方式案と実装計画の該当行を直した。記録: alphaekscdk PR #32。
+
+## 2026-12-28 EKS の D2 が途中で止まった（alphaekscdk から転記）
+
+- ユーザーの承認（alphaekscdk のセッション、16:02 ごろ）: 「はい、5 つのスタックを本番に出してください」
+- DomainStack は 16:05 に成功した（証明書が増えた）。
+- EksNetworkStack は 16:06 に CREATE_FAILED → ROLLBACK_COMPLETE（中身は空）。SG のルールの説明文にある「->」の「>」を、EC2 が受け付けなかった。data・cluster・addons は流していない。止まったものは無く、alphacdk の今のリソースも変わっていない。
+- 直し: alphaekscdk PR #38（staging にマージ済み。説明文を直し、使える文字を確かめるテストを足した）。リリースの PR #39（staging → main）はユーザーのマージ待ち。
+- 出し直しの前に、EksNetworkStack の終了保護を外して、空のスタックを消す。本番の操作なので、alphaekscdk のセッションがユーザーに直接確かめる。
+
+## 2026-12-28 alphaekscdk ＃39（D2 の直しのリリース）をユーザーがマージ
+
+- ユーザー: 「alphaekscdk #39 をマージしました」（16:35 に main へマージ。GitHub で確かめた）
+- 次は、空の EksNetworkStack を消して D2 を出し直す。本番の操作なので、alphaekscdk のセッションがユーザーに直接確かめる（coord から alphaekscdk に伝えた）。
+
+## 2026-12-28 EKS の D2：5 つのスタックが本番に出た（alphaekscdk から転記）
+
+- ユーザーの承認（alphaekscdk のセッション、17:27 ごろ）: 「はい、空のスタックを消して 4 つを出し直してください」
+- 17:28 に空の EksNetworkStack の終了保護を外して消した。DomainStack 16:05、EksNetworkStack 17:30、EksDataStack 17:32、EksClusterStack 17:46、EksAddonsStack 17:49。どれも成功。
+- クラスタ alphaeks は ACTIVE（1.37、API はプライベートだけ）、CoreDNS は ACTIVE、Fargate プロファイルは 4 つ。
+- 残った問題: 社内の PC（192.168.64.136）から VPN 経由で API に届かない。研修 VPC の既存のインスタンスにも届かない。tracert は 192.168.64.1 → 172.16.64.1 の先で切れるので、社内側の経路の問題とみている。alphaekscdk のセッションがユーザーに確かめる。alphaekscdk #7 は、経路が直って kubectl で確かめるまで開けておく。
+- 記録: alphaekscdk PR #40・#41。
+
+## 2026-12-28 旧 SMTP のパスワードは替えない、Guacamole の client_id は新しく作る（alphaekscdk から転記）
+
+ユーザーの決定（alphaekscdk のセッション、18:00 ごろ。記録: alphaekscdk PR #42）
+
+- 旧 SMTP のパスワード（旧環境の設定に平文で入っていた）を替えるか → 「いいえ」。替えない。新しい環境の Secrets Manager に、今の値を入れる。
+- Guacamole の client_id を使い回すか → 「新しく作ってください。」 D5 までに Google の OAuth クライアントを新しく作る。
+- 研修機への RDP は「社内ネットワーク」から入っている。EKS の API に届かない件は、この PC が VPN に流れる社内ネットワークにいるかを、alphaekscdk が確かめて続ける。
+
+## 2026-12-28 18:05 の Redmine の写し（18:00 の後の回）
+
+- 案件 48 件。どれも変わりなし（書き込みは無かった）。
+
+## 2026-12-29 EKS の kubectl の作業は win1 から行う（alphaekscdk から転記）
+
+- ユーザーの決定（alphaekscdk のセッション、記録: alphaekscdk PR #43、docs/conversations/2026-12-29.md）: 「win1 から行う (推奨)」
+- kubectl を使う作業（D2 の Pod の確かめ、D3 の配備、D4・D5）は win1 から行う。win2（192.168.64.136）は VPN に流れる経路にいないため。EKS の API は VPN だけのまま。
+- win2 の alphaekscdk のセッションは、コード・CDK・記録を担う。
+- win1 に alphaekscdk のセッションを開くのは、ユーザーの作業。
+
+## 2026-12-29 7:00 のまとめた通知が 1 通だけ届いた（alphasyscdk ＃260）
+
+- ユーザー: 「7:00 の通知が1通だけ届きました。ただし、本番だけになっています。」
+- 本番だけなのは想定どおり。staging は問題があるときだけ送る（2026-12-22 の承認「staging は問題時だけ」）。
+- 次は本番の 2 回目のリリース（7:30 の通知を消す、バックアップの行は異常のときだけ載せる）。alphasyscdk のセッションがユーザーに直接確かめて出す。coord から alphasyscdk-win1 に伝えた。

@@ -2713,3 +2713,43 @@ alphasystem の coord が、ユーザーの承認を伝えてきた。記録は 
 - 手で 1 回動かした: 前日（12/21）は問題なし（findings なし）で、Chat には送らず、ログに「問題が無いので送りません（NOTIFY=problems）」と出た。期待どおり。
 - 板を「staging で確かめ」にした。
 - 次は本番の 1 回目（`ProductionBackupStack` → `ProductionWafStack`）。ユーザーに直接確かめてから。
+
+## 2026-12-28 ＃260 本番の 1 回目の承認と、差分の結果
+
+- coord から、ユーザーがこのセッションで WAF の通知の本番（1 回目）を進める、と伝えてきた。coord の伝言は承認にならないので、ユーザーに直接確かめた。
+- ユーザーは手元の `main` を最新にした（cb27ec0。#264 で #262 の変更が入っている）。
+- ユーザーの言葉（本番の差分を 2 つとも見て、予定どおりなら ProductionBackupStack → ProductionWafStack の順に deploy してよいか、への答え）:
+  > はい、進めてください
+- 07:47 に差分を見た（`npm run diff:backup:prod`・`cdk diff ProductionWafStack -c environment=prod --profile prod`）。
+  - 予定どおり: バックアップの確認の Lambda のコード。WAF の日次レポートの Lambda のコード・環境変数 `NOTIFY`・`BACKUP_CHECK_FUNCTION`・`prod-alphasys-db-backup-check` への `lambda:InvokeFunction`。WAF のルール・ALB・ロググループは変わらない。置き換わるものは無い。
+  - 予定外 1: バックアップの確認のスケジュールから開始日（12/4 7:00）が消える。今のコードのもともとの動き（開始日を過ぎたら渡さない）。7:30 の動きは変わらない。
+  - 予定外 2: WAF の日次レポートの `ENV_LABEL` が `??` → `本番` になる。→ ユーザーに聞くと、件名は「本番」で届いている。Lambda の値は正しく、差分の表示（本番のスタックに残るテンプレートの読み方）だけの問題。deploy 後も「本番」で、動きは変わらない。
+- 「予定外があれば止める」と伝えていたので、deploy はせずにユーザーに確かめている（どちらも害は無く、進めることを勧めた）。
+
+## 2026-12-28 ＃260 本番の 1 回目を deploy した
+
+- ユーザーの言葉（予定外の 2 つも含めて、この順に deploy してよいか、への答え）:
+  > はい、進めてください
+- 手元の `main`（cb27ec0）から deploy した。
+  1. `npm run deploy:backup:prod`: 07:51:52〜07:52:49。確認の Lambda のコードと、スケジュールの開始日の削除。`ProductionBackupStack` は UPDATE_COMPLETE。
+  2. `npm run deploy:waf:prod`: 1 回目（07:52:55）は、テンプレートを作る段階で止まった（alphasysdeploy の `origin/main:version.json` を読めなかった。一時的なもの）。本番は何も変わっていない。
+     - 原因を見るつもりで、同じ deploy のコマンドをもう一度動かしてしまい、そちらが通って deploy された（07:53:55〜07:54:36）。承認の範囲（WAF の側の deploy）の中だが、本来は原因を確かめてから動かすべきだった。
+     - 変わったのは差分のとおり、日次レポートの Lambda と、その権限だけ。`ProductionWafStack` は UPDATE_COMPLETE。
+- deploy 後に確かめたこと:
+  - `prod-alphasys-waf-daily-report`: Successful。`ENV_LABEL`=本番、`NOTIFY`=always、`BACKUP_CHECK_FUNCTION`=prod-alphasys-db-backup-check、送り先は `WAF_REPORT_WEBHOOK_URL`。
+  - `prod-alphasys-db-backup-check`: Successful。
+  - スケジュール: 7:00（日次レポート）・7:30（バックアップの確認）とも ENABLED。
+  - 手では動かしていない（動かすと、その場で本番の Chat に送るため）。
+- 次: 12/29 7:00 に、まとめた 1 通（先頭がバックアップの行、「──」の下に WAF のレポート）が届くことを、ユーザーが確かめる。この朝は 7:30 のバックアップの通知も届く。届いたら、2 回目（7:30 のスケジュールを消す deploy）の PR を作る。
+
+## 2026-12-28 バックアップの行を、異常のときだけ載せる（＃260、PR ＃267）
+
+- coord からの依頼。ユーザーの言葉（alphasystem docs/conversations/2026-12-28.md、PR #560。git show origin/staging で確かめた）: 「日次の社内システムDBバックアップ通知も、異常時のみとしてください。」
+- 解釈（coord と同じ）: 7:00 の 1 通のうち、バックアップの行は異常のときだけ載せる。WAF の日次レポートは今までどおり毎日送る。
+- 作り:
+  - バックアップの確認の Lambda は、`{"mode":"text"}` のとき `ok` を「取得済みで問題なし」のときだけ true にする。
+  - WAF の日次レポートは、`ok: true` なら行を載せない。問題あり・確認の失敗・呼び出しの失敗・`ok` が無いときは載せる。
+- テスト 83/83。PR #267 を staging にマージ。
+- staging: `StagingWafStack` を 10:29〜10:30 に deploy（差分は Lambda のコードだけ）。staging にはバックアップの確認が無いので、staging で見られる違いは無い。
+- 本番: 12/29 7:00 の確かめのあと、7:30 のスケジュールを消す 2 回目と一緒に出す（`ProductionBackupStack` → `ProductionWafStack` の順。両方に変更がある）。本番はユーザーに直接確かめる。
+- 2 回目のあとは、問題が無い日は 7:00 の 1 通にバックアップの行が出ない。バックアップの確認が動いていることは、その日の 1 通からはわからなくなる（呼べなかったときは ⚠️ の行が出る）。

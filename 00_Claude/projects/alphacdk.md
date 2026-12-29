@@ -805,3 +805,141 @@
 - ユーザーの承認（「はい、9 個の変更セットを今実行してください」）で、本番の Windows の研修機のスタック 9 個（client-fujitat・fukuiy・katos・kodamay・miurau・nagamatsuh・t-kido・takagon・yohira）の変更セット ssm-port-forward-75 を実行した。alphaexapi 1.0.35 の本番より先になった（ユーザーが今の実行を選んだ）。
 - 結果: 9 個とも UPDATE_COMPLETE。インスタンス ID は前と同じ（どれも stopped のまま）。研修用ユーザーの権限は 3 つ（open-tunnel・StartSession・自分のセッションの終了と再開）になり、アクセスキーは 1 本のまま（変わっていない）。
 - 残り: alphaexapi 1.0.35 の本番（alphaexapi-win2、ユーザーに直接確かめる）。今いる研修生に SSM の使い方をどう伝えるかは coord と決める。
+
+## 2026-12-26 ＃66 旧アカウントと本番を読んだ（片付けの一覧づくり）
+
+- ユーザーの承認（「はい、旧アカウントと本番を読んでください」）で、旧アカウント（alphacmc）と本番を読んだ（読むだけ）。staging は先に読んだ。
+- 旧の研修機 client-fujitat（i-0c5d001baacb9a1ce）・client-kidot（i-084f03e421d3560d3）は、12/18 18:38 に initial-admin-user が削除済みだった。
+- 旧アカウント: AMI 13（移行の AMI 10、client-windows（2021）、alphanat（2023）、ami-conapp（12/19））、スナップショット 19（AMI に付いていないのは 4/7 の yanagitak の修理のもの 2 つ）、付いていない EBS 46（作られた時刻が研修機のスタックの作成と合う、または研修生の名前が付いている）、付いていない Elastic IP 1（eipalloc-8870c0ed、タグ無し、何のものか分からない）、研修機のスタック 35（中身はどれも消えたインスタンスとインスタンスプロファイルだけ。プロファイルを使っている動いているインスタンスは無い）。
+- 本番: 移行の AMI 10・スナップショット 15。10 個とも、今の研修機のスタックの ImageIdParam が指している（client 7・server 3）。
+- staging: test_image（ami-0b2f153eafa8cd9cb、2026-04）と snap-039f95123565ffc95 だけ。
+- 次: 一覧を見せて、消すものをユーザーに直接確かめる。
+
+## 2026-12-26 ＃66 旧アカウントと staging の研修機の残りを消した
+
+- ユーザーの承認（「勧めのとおり、Elastic IP と alphanat・ami-conapp を残して消してください」）で、次を消した。
+  - 旧アカウント: 研修機の AMI 11 個（移行の AMI 10 個と client-windows）とそのスナップショット 15 個、AMI に付いていないスナップショット 2 個（snap-0ce8d3b71fac1260c・snap-06c10a8a8ad6d44a3）、付いていない EBS 46 個、研修機のスタック 35 個（インスタンスプロファイル 35 個も一緒に消えた）。
+  - staging: ami-0b2f153eafa8cd9cb（test_image）と snap-039f95123565ffc95。
+- 残したもの: Elastic IP eipalloc-8870c0ed（何のものか分からない）、AMI alphanat・ami-conapp とそのスナップショット、alphaconapp・abolition_alphaconapp・alphanat-*・alpha-cloud9-eks-ope、旧 VPC。
+- 確かめ: 旧アカウントの AMI は alphanat・ami-conapp の 2 個だけ、付いていない EBS は 0、研修機のスタックは 0。staging の AMI は 0。
+- 本番の移行の AMI 10 個（今の研修機のスタックが ImageIdParam で指している）は、「勧め」に入っていなかったので、まだ消していない。ユーザーに直接確かめる。
+
+## 2026-12-26 ＃66 本番の移行の AMI を消した（片付けは終わり）
+
+- ユーザーの承認（「削除お願いします」。本番の移行の AMI 10 個とスナップショットを消すかの問いに対して）で、本番の移行の AMI 10 個を登録解除し、そのスナップショット 14 個を消した（前に「15 個」と伝えたのは数え違いで、実際は 14 個）。
+- 確かめ: 本番の自分の AMI は 0、スナップショットは 0。研修機 12 台はそのまま（どれも stopped）。
+- 影響: 今の研修機のスタック 10 個（client 7・server 3）の ImageIdParam は、もう無い AMI を指している。インスタンスを作り直す更新は失敗し、今の中身のまま作り直すこともできない。作り直さない更新と削除はできる。
+- これで #66 の片付けは終わり。残したもの: 旧アカウントの Elastic IP eipalloc-8870c0ed、AMI alphanat・ami-conapp、alphaconapp 系、alphanat-*、alpha-cloud9-eks-ope、旧 VPC。
+
+## 2026-12-26 ＃95 研修機を毎日 1 世代バックアップする方式案（DLM）を書いた
+
+- coord から依頼（ユーザーの承認「はい、DLM で alphacdk に方式案を頼んでください」、alphasystem #528、docs/conversations/2026-12-26.md で確かめた）。
+- 方式案: docs/design/2026-12-26-研修機を毎日1世代バックアップする-方式案.md。DLM の AMI のポリシー、対象 ManagedBy=alphacmc（client・server とも）、3:00 JST、NoReboot、1 個、新しいスタック TrainingBackupStack。復元はふだんルートボリュームの置き換え（R1）、作り直すときは AMI をコピーしてから ImageIdParam を差し替える（R2）。
+- 実装は承認の後。
+
+## 2026-12-26 ＃95 DLM のバックアップを実装し、staging に出した
+
+- ユーザーの承認（coord 経由、alphasystem docs/conversations/2026-12-26.md で確かめた）:
+  - 「はい、DLM の方式案で alphacdk に実装を進めるよう頼んでください」（PR #530）。方式案どおり、対象は client と server の両方。
+  - 研修機を消したあとの AMI は「自動機に削除してください。」（自動的に、の意。PR #531）。消し方は「>AWS の側で研修機が消えたのを受けて消す お願いします。」（PR #532）。alphaexapi は変えない。
+- 実装: lib/training-backup-stack.ts（TrainingBackupStack）。
+  - DLM の AMI のポリシー（ManagedBy=alphacmc、cron(0 18 * * ? *)＝3:00 JST、1 個、NoReboot、タグ TrainingInstanceId=$(instance-id)）。
+  - EC2 の terminated を受ける EventBridge のルールと Lambda（lambda/training-ami-cleanup/）。このポリシーの DLM の AMI だけを登録解除し、そのスナップショットを消す。
+  - 方式案に §4.1 を書き足した。jest 37 件が通った。
+- staging に出した（12/26）。最初は DLM の Description にカンマがあって失敗し、ロールバックした。カンマを外し、受け付ける文字のテストを足して、出し直した。結果: CREATE_COMPLETE、policy-02df1d539c5dc7731 ENABLED。
+- 次: staging に研修機を作り、AMI ができること、次の日に 1 個のままであること、研修機を消すと AMI とスナップショットが消えることを確かめる。本番は deploy 1 回で、ユーザーに直接確かめる。
+
+## 2026-12-26 ＃95 staging の DLM を一時的に 1 時間ごとにした
+
+- ユーザーが staging に研修機を作った（coord 経由「作成しました。」）。staging を読んで確かめた: client-yohira（i-02aac35933448bc3f、Windows）と server-yohira（i-050d308d37cabb4bc、Linux）。
+- 確かめを早めるため、13:4x JST に staging の TrainingBackupStack だけ cron(0 * * * ? *)（毎時 0 分）で出し直した（-c backupCron）。コードの既定は cron(0 18 * * ? *) のまま。
+- 確かめ（AMI ができる・2 回目も 1 個・研修機を消すと消える）が終わったら、staging を既定（3:00 JST）で出し直して戻す。
+
+## 2026-12-26 ＃95 手でコピーした AMI は後始末で消さない（確定）
+
+- ユーザーの承認（coord 経由、alphasystem docs/conversations/2026-12-26.md・PR #533 で確かめた）: 「はい、手で複製したバックアップは残してください」
+- 方式案 §4.1 のまま確定。研修機が消えたときの Lambda は、このポリシーの DLM が作った AMI だけを消し、手でコピーした AMI（restore- など）は残す。コードの変更は無い。
+
+## 2026-12-26 ＃95 staging で DLM が 1 世代だけ残すことを確かめた
+
+- staging の DLM（policy-02df1d539c5dc7731、確かめのため毎時 33 分ごろに作る設定）で、client-yohira・server-yohira の AMI が 14:33〜18:33 JST に毎時でき、どの回も研修機ごとに 1 個へ戻った。TrainingInstanceId タグは正しい研修機を指していた。
+- 新しい AMI ができてから古い AMI が消えるまで 20〜30 分、古いスナップショットが消えるまではさらに 1 時間ほどかかる。DLM の決まり（作ってから消す）なので、常に 1 個にはできない。毎日 1 回に戻せば、2 個になるのは 3:00〜4:00 JST ごろだけ。
+- 最初の大きさ: client-yohira 約 30.8 GB（ディスク 60 GB）、server-yohira 約 2.1 GB（ディスク 30 GB）。
+- ユーザーが 19:05 JST に 1 個に戻ったのを見て「確認できました！」。
+- staging はまだ毎時の設定。毎日 1 回（3:00 JST）に戻すかはユーザーに尋ねている。研修機を消したときに AMI が消えるかの確かめは、まだ。
+
+## 2026-12-26 ＃95 staging の DLM を毎日 1 回に戻した
+
+- ユーザー「はい、毎日1回に戻してください」を受けて、`npm run deploy:backup:staging`（`-c backupCron` なし）で出し直した。ポリシーは ENABLED、`cron(0 18 * * ? *)`（毎日 3:00 JST）、残す数 1。
+- 残りの確かめ: 研修機を消したときに、その AMI とスナップショットが消えるか（社内システムで staging の server-yohira を消してもらう）。
+
+## 2026-12-26 ＃95 staging で研修機を消すと AMI も消えることを確かめた
+
+- ユーザーが社内システムで staging の server-yohira（i-050d308d37cabb4bc）を消した（19:08:57 JST、「server-yohira を消しました」）。
+- 21 秒後（19:09:18 JST）に後始末の Lambda が動き、その研修機の AMI ami-04e115e776b661194 とスナップショット snap-0c2857f5a5a9dfdd6 を消した。client-yohira の AMI は残っている。
+- DLM が先に AMI を外した古いスナップショット（snap-0785ee33c34196500 ほか）は、DLM が遅れて消すのを待って確かめる。
+- 残り: 本番へ出す（本番の cdk diff を見せて、ユーザーに直接承認をもらう）。
+
+## 2026-12-27 ＃95 本番の TrainingBackupStack の cdk diff を見せた
+
+- 12/26 19:40 JST に、DLM が AMI を外したあとの古いスナップショット 2 個も消えたのを確かめた。これで staging の確かめは全部済んだ。
+- ユーザー「本番の TrainingBackupStack の cdk diff を見せてください」を受けて、本番の cdk diff を出した（読むだけ）。すべて新しく作るもの 8 個（DLM ポリシー `cron(0 18 * * ? *)`・残す数 1、DLM ロール、後始末の Lambda とロール・権限、terminated を受けるルール、Lambda の呼び出し許可、記録の置き場所）。今ある研修機やほかのスタックの変更は無い。
+- 本番のデプロイ（`npm run deploy:backup:prod`）は、ユーザーの直接の承認を待っている。
+
+## 2026-12-27 ＃95 本番に TrainingBackupStack を出した
+
+- ユーザー「はい」（本番の TrainingBackupStack を今デプロイしてよいか、への返事）を受けて、08:50 JST に `npm run deploy:backup:prod` で出した。CREATE_COMPLETE。
+- DLM ポリシー policy-0a10dbc2e0a142326 は ENABLED、`cron(0 18 * * ? *)`（毎日 3:00 JST）、残す数 1。
+- 最初の AMI は 12/28 3:00 JST にできる。できたかを本番で読んで確かめるのは、ユーザーの直接の承認を得てから。
+
+## 2026-12-28 ＃95 本番で最初の AMI が 12 台分できたのを確かめた
+
+- ユーザー「本番の AMI ができたか読んでください」を受けて、07:21 JST に本番を読んだ（読むだけ）。
+- DLM（policy-0a10dbc2e0a142326）が 12/28 03:43 JST に、`ManagedBy=alphacmc` の研修機 12 台（client 9・server 3、どれも停止中）の AMI を 1 個ずつ作った。どれも available で、TrainingInstanceId は正しい研修機を指している。
+- スナップショットは 16 個（server は 2〜3 ディスク）。ディスクは計 1,073 GB、実際に使っている大きさは計約 680 GB。1 世代だけ残しても、残ったスナップショットが中身を全部持つので、料金はおおよそ 680 GB × 0.05 USD ≒ 月 34 USD に、日々の差分が足される。方式案の見込み（月 12〜20 USD、多くて約 60 USD）より高いが、上限の内。
+
+## 2026-12-28 ＃107 OpenDataChannel の方式案を書いた
+
+- coord から依頼（ユーザー「はい、alphacdk に方式案を頼み、影響リソースも読んでください」、alphasystem #556 で記録を確かめた）。
+- 方式案: docs/design/2026-12-28-研修用IAMユーザーにOpenDataChannelを足す-方式案.md。境界とテンプレートの両方に `ssmmessages:OpenDataChannel` を足し、Resource（session/${aws:username}-*）と Condition（session-id = ${aws:userid}）で自分のセッションだけに絞る。本番は 1 回にまとめ、1〜2 月を勧める。
+- 読んだもの: コード、AWS の資料、staging の SSM のセッションの履歴（セッション ID は IAM ユーザー名で始まる）。本番は読んでいない（AWS Health は coord が 09:41 に読んだもの）。
+- 方式案の承認待ち。
+
+## 2026-12-28 ＃107 方式案の承認と、staging への実装
+
+- coord から承認が届いた（alphasystem docs/conversations/2026-12-28.md、PR #558 で記録を確かめた）。coord の問い「SSM の許可を足す方式案を承認し、本番は 2027 年 2 月に 1 回で出し、今いる 9 人には別に短い案内を送る、ということで、alphacdk に staging での実装と確認を進めるよう頼んでもよろしいですか？」に、ユーザー「はい、2月に1回で出し、9人には別に案内してください」。
+- 決まったこと:
+  - 方式案どおり（Resource は session/${aws:username}-*、Condition で session-id = ${aws:userid}）。
+  - **本番は 2027 年 2 月に 1 回で出す**: NetworkStack → alphaexapi の版（テンプレートの写しの差し替え、作成完了メールにプラグイン 1.2.764.0 以上の 1 行）→ 今いる研修生のスタック 9 個 → 9 人への案内。本番の操作は、このセッションでユーザーに直接確かめる。
+  - 9 人への案内の文は coord が作り、ユーザーが送る。alphaexapi への依頼は、staging の確認が済んだら coord がする。
+- 実装: #109（境界とテンプレートのインラインポリシーに OpenDataChannel を足す、jest 39 件 pass）を staging にマージ。staging の NetworkStack を出した（境界 v3）。
+- staging の確かめ（途中）: 試験用スタック client-odctest-stack を今の alphaexapi のテンプレートで、コピーした AMI で作り、その AMI を消してから新しいテンプレートで更新する（Replacement が無いこと・消えた AMI を指したまま更新できること）。ポリシーシミュレーター。終わったら試験用スタックと AMI は消す。
+
+## 2026-12-28 ＃107 staging で、消えた AMI を指すスタックの更新とポリシーシミュレーターを確かめた
+
+- 試験用スタック client-odctest-stack を、今の alphaexapi のテンプレートとコピーした Windows の AMI（ami-03f32dc1b4fdf5619）で作り、その AMI とスナップショットを消してから、新しいテンプレートで変更セットを作った（パラメーターは全部前の値のまま）。
+  - 変更は RemoteAccessUser の Modify（Replacement: False）と CDKMetadata だけ。実行して UPDATE_COMPLETE、インスタンス ID は変わらず。**消えた AMI を指したままでも更新できる**。
+  - インラインポリシーに OpenDataChannel の文が入った。
+- ポリシーシミュレーター（境界も含めて評価）: 自分のセッション（training-odctest-…、session-id が自分）→ allowed。別のユーザー名のセッション・名前の前の部分が同じ別のユーザーのセッション・名前は自分でも session-id が別の人 → どれも implicitDeny。
+- 試験用スタックは消した（インスタンス terminated、IAM ユーザーも消えた）。
+- 残り: SSM でつながるままか（ユーザーに staging の client-yohira を作ってつないでもらう）。alphaexapi に渡すテンプレートは、alphacdk の staging（f7fca7a 以降）で `npm run synth:native` した out/Ec2NativeTemplateStack.template.json。
+
+## 2026-12-28 Lambda を Node.js 24 に上げる方式案（＃107 と同じリリース）
+
+- coord からの依頼（ユーザーの承認「はい、2月のリリースに入れて alphacdk に方式案を頼んでください」、alphasystem `docs/conversations/2026-12-28.md`・PR #571。記録を git show で確かめた）。
+- 方式案: [docs/design/2026-12-28-LambdaをNode.js24に上げる-方式案.md](docs/design/2026-12-28-LambdaをNode.js24に上げる-方式案.md)
+- 要点: AmiCleanup を NODEJS_24_X に。aws-cdk-lib 2.214.0 → 2.279.0（2.259.0 から裏方が Node.js 24）、CLI 2.1029.1 → 2.1152.0。作業用のコピーで試し、雛形の変わり方は 2 つの Lambda の Runtime だけ（研修生の雛形は変わらない）、テスト 39 件は通った。
+- 本番は 2027 年 2 月に #107 と 1 回で出す（NetworkStack → TrainingBackupStack → alphaexapi → 研修生のスタック → 案内）。実装はユーザーの承認の後。
+
+## 2026-12-28 Node.js 24 の方式案の承認と staging への実装
+
+- 承認（coord が伝えた。alphasystem `docs/conversations/2026-12-28.md`・PR #574 を git show で確かめた）: 「はい、Node.js 24 の方式案を承認します」。(1) aws-cdk-lib 2.279.0・CLI 2.1152.0 (2) AmiCleanup を Node.js 24 (3) すぐ staging に実装して確かめる。
+- 実装: #113（マージ済み）。build・jest 39 件 OK。
+- staging の TrainingBackupStack に出した。AmiCleanup は nodejs24.x。消えた研修機を装った呼び出しで、AMI を探す呼び出しまで通った（結果は空）。研修機を本当に消したときの確かめは、#107 の client-yohira を消すときに行う。
+- staging の NetworkStack は**まだ出していない**。cdk diff に、方式案に無い NAT インスタンス 2 台の置き換えが出たため。NAT の AMI は `{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-...}}` で、スタックを更新するたびに最新の AL2023 を引き直す（今 al2023-2023.12.20261209 → 20261219）。aws-cdk-lib を上げなくても、NetworkStack を更新すれば起きる。本番の 2 月にも起きる見込み。ユーザーに確かめる。
+- staging には、alphasyscdk の StagingStack にも Node.js 22 の裏方の Lambda がある（alphacdk の外。coord に知らせる）。
+
+## 2026-12-28 alphasyscdk の StagingStack の Node.js 22 は alphacdk では扱わない
+
+- coord から: StagingStack の Node.js 22 の裏方は alphasystem #566 に入っていて、12/1 に了承済み、alphasyscdk に頼んである。alphacdk では扱わない。
+- NAT インスタンスの置き換え（staging の NetworkStack）はこのセッションでユーザーに確かめ、決まったら coord に知らせる（coord が alphasystem の記録に写す）。
