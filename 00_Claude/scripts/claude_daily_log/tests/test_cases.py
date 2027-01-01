@@ -186,7 +186,7 @@ class RenderTest(unittest.TestCase):
         parent = self.read(os.path.join("00_Claude", "cases", "alpha", "alphasystem-615.md"))
         self.assertIn('status: "方式案の承認待ち（ユーザー）"', parent)
         self.assertIn("user_turn: true", parent)
-        self.assertIn("## 今の状況", parent)
+        self.assertEqual(parent.count("## 今の状況"), 1)
         self.assertIn("[[alphasys-700|ポータルの画面]] — 実装中", parent)
         self.assertIn("[[00_Claude/projects/alphasystem#2027-01-01 ポータルの親 issue を立てた|ポータルの親 issue を立てた]]", parent)
         self.assertIn("[[00_Claude/projects/alphasys#2026-12-20 画面の下書き|画面の下書き]]", parent)

@@ -428,9 +428,11 @@ def frontmatter(issue: Dict, field: str, board: Optional[Dict], parent_title: st
 def case_block(issue: Dict, children: List[Tuple[str, str, str]], prs: List[Dict], refs: List) -> List[str]:
     """区切りの中身。children は (key, 題, 状態)。"""
     lines = [CASE_START]
-    heading = "## 今の状況" if issue.get("has_status") else "## 本文（先頭）"
-    lines += [heading, ""]
-    lines += issue.get("summary") or ["（本文なし）"]
+    summary = issue.get("summary") or ["（本文なし）"]
+    # 「今の状況」は自分の見出し（## 今の状況（日付・セッション））を持つので、そのまま使う
+    if not (issue.get("has_status") and summary and summary[0].startswith("## ")):
+        lines += ["## 今の状況" if issue.get("has_status") else "## 本文（先頭）", ""]
+    lines += summary
     if children:
         lines += ["", "## 子の issue"]
         for key, title, status in children:
