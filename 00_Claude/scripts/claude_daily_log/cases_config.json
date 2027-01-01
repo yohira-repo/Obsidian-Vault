@@ -1,0 +1,19 @@
+{
+  "_comment": "案件ノート（00_Claude/cases/）の対象。alphasystem #612 の方式案 3.4。aplom はリポジトリができたら足す（aplomfaq は aplom を始めるときに入れる。2027-01-01 決定）",
+  "org": "alphacmc",
+  "board": {"org": "alphacmc", "number": 2},
+  "fields": {
+    "alpha": [
+      "alphasystem", "alphasys", "alphaexapi", "alphadb", "alphasyscdk", "alphacdk", "alphasysdeploy", "alphaekscdk",
+      "alpha-ai-system", "alpha-network-docs", "alphatrainings", "studyC", "studySession"
+    ],
+    "coop": ["coop", "coopinf", "coopbatch", "coopcdeweb"],
+    "aplom": []
+  },
+  "knowledge_files": ["LEARNINGS.md", "CLAUDE.md"],
+  "note_folders": {
+    "alpha": ["02_Note/社内システム", "02_Note/社内ネットワーク更改", "02_Note/新人教育"],
+    "coop": ["02_Note/Coop"],
+    "aplom": ["02_Note/APLOM_Studio"]
+  }
+}
