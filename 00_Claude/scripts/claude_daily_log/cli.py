@@ -16,6 +16,7 @@ except ImportError:  # pragma: no cover - このリポジトリの CI は POSIX 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import archive as archive_module
+import cases as cases_module
 import daily as daily_module
 import gitsync as gitsync_module
 import mirror as mirror_module
@@ -27,6 +28,8 @@ DEFAULT_VAULT = os.path.expanduser("~/Documents/Obsidian-Vault")
 DEFAULT_GIT_ROOT = os.path.expanduser("~/git")
 LOCK_PATH = os.path.expanduser("~/.claude/cache/claude_daily_log.lock")
 STAMP_PATH = os.path.expanduser("~/.claude/cache/claude_daily_log.fetch_stamp")
+# 案件ノート（alphasystem #612）の取得結果のキャッシュ
+CASES_CACHE_PATH = os.path.expanduser("~/.claude/cache/claude_daily_log.cases.json")
 LOG_PATH = os.path.expanduser("~/.claude/logs/claude_daily_log.log")
 LOG_MAX_BYTES = 1024 * 1024
 FETCH_INTERVAL_SECONDS = 30 * 60
@@ -184,7 +187,8 @@ def _touch_stamp() -> None:
         pass
 
 
-def run_sync(vault: str, git_root: str, date: str) -> Dict:
+def run_sync(vault: str, git_root: str, date: str, cases_cache: Optional[str] = None,
+             cases_fetch: bool = False) -> Dict:
     """`date` 時点の Daily/ミラーを再生成する。
 
     Daily の管理ブロックはプロジェクトごとの1行リストのみで、各行には
@@ -311,6 +315,23 @@ def run_sync(vault: str, git_root: str, date: str) -> Dict:
         except OSError as error:
             report["warnings"].append("Daily 更新に失敗しました (%s)" % error)
 
+    # 案件ノート（alphasystem #612）。cases_cache を渡したときだけ動かす（テストや --project では動かさない）。
+    # 失敗しても Daily・ミラーの結果は壊さない。
+    if cases_cache is not None:
+        daily_rel = daily_module.daily_relpath(date)
+        daily_ok = (not report["daily_skipped"] and not report["daily_missing"]
+                    and os.path.exists(os.path.join(vault, daily_rel)))
+        try:
+            cases_report = cases_module.run(
+                vault, git_root, date, all_entries, cases_cache, cases_fetch,
+                daily_relpath=daily_rel if daily_ok else None,
+            )
+            report["cases"] = cases_report
+            report["warnings"].extend(cases_report["warnings"])
+        except Exception as error:
+            logging.exception("案件ノートで予期しないエラー")
+            report["warnings"].append("案件ノートの更新に失敗しました (%s)" % error)
+
     report["sources"] = len(by_source)
     report["entries"] = len(latest_by_source)
     logging.info(
@@ -427,6 +448,16 @@ def format_report(report: Dict) -> str:
         lines.append(
             "状況一覧: %s%s" % ("更新しました" if report["status_changed"] else "変更なし", suffix)
         )
+    cases_report = report.get("cases")
+    if cases_report:
+        lines.append(
+            "案件ノート: %s・書き換え %d・知識ノート %d%s%s" % (
+                "GitHub から取得" if cases_report["fetched"] else "取得なし（キャッシュから）",
+                cases_report["notes"], cases_report["knowledge"],
+                "・一覧と目次を作成 %d" % cases_report["scaffold"] if cases_report["scaffold"] else "",
+                "・Daily の動いた案件を更新" if cases_report["daily"] else "",
+            )
+        )
     archived = report.get("archived")
     if archived:
         lines.append(
@@ -485,6 +516,8 @@ def main(argv=None) -> int:
         return 0
     try:
         fetch_report = None
+        # 案件ノートの GitHub 取得は auto・fetch のとき（30 分おきの判断は cases 側）
+        cases_fetch = args.command in ("auto", "fetch")
         if args.command == "fetch" or (args.command == "auto" and (args.force_fetch or _fetch_due())):
             try:
                 fetch_report = gitsync_module.run_fetch(args.git_root)
@@ -510,7 +543,8 @@ def main(argv=None) -> int:
             # 失敗したときに黙って全件走査へ化ける（--project の存在理由が消える）。
             report = run_sync_project(args.vault, args.git_root, date, args.project)
         else:
-            report = run_sync(args.vault, args.git_root, date)
+            report = run_sync(args.vault, args.git_root, date,
+                              cases_cache=CASES_CACHE_PATH, cases_fetch=cases_fetch)
         if fetch_report is not None:
             report["fetched"] = fetch_report["fetched"]
             report["cloned"] = fetch_report["cloned"]

@@ -245,3 +245,15 @@ Claude Code のセッション終了時には SessionEnd hook（`~/.claude/setti
     python3 -m unittest discover \
       -s 00_Claude/scripts/claude_daily_log/tests \
       -t 00_Claude/scripts/claude_daily_log -v
+
+## 案件ノート（alphasystem #612、2027-01-01）
+
+GitHub の issue から、案件ごとのノートを自動で作る。GitHub が正本で、写すのは一方向だけ。
+
+- `00_Claude/cases/<分野>/<リポジトリ>-<番号>.md` … 1 issue 1 ノート。`<!-- case:start -->`〜`<!-- case:end -->` と frontmatter だけを書き換え、その外は手で書いてよい。中身は issue の「今の状況」（無ければ本文の先頭 10 行）・子の issue（板の親子）・PR（本文の `Refs`・`Closes`）・記録（会話の記録の写しのうち、その issue の番号が出てくる見出し）。閉じた issue のノートは、次の同期で `00_Claude/cases/<分野>/済み/` に移す（手で書いた部分はそのまま。開き直したら元のフォルダーに戻す。ファイル名は変えないのでリンクは切れない）。移し先に同名のノートがあるときは上書きせず、警告に出して元の場所を書き換える。
+- `00_Claude/cases/案件.base` … Bases の一覧（ユーザーの番・開いている案件・分野ごと・閉じた。「閉じた」は済みフォルダーの中も拾う）。`alpha.md`・`coop.md`・`aplom.md` は分野の目次。どれも無いときだけ作り、あとは手で直してよい。
+- `00_Claude/knowledge/` … 各リポジトリの `LEARNINGS.md`・`CLAUDE.md` の写し（自動で上書き）と、分野ごとの目次（無いときだけ作る）。
+- Daily の `## 動いた案件` … その日に更新された issue と、その日の会話の記録に番号が出てきた issue。
+- 対象は `cases_config.json`。開いている issue と、閉じてから 30 日以内の issue。閉じたノートは消さない（30 日を過ぎて対象から外れても、済みに残す）。aplom の分野は aplomfaq。
+- 取得は `auto`・`fetch` のときに `gh` で（前回から 30 分以上たっていれば）。結果は `~/.claude/cache/claude_daily_log.cases.json`。`gh` が無い PC では取得を飛ばして警告に出し、案件ノートは作らない（知識ノートの写しだけ行う）。板の欄を読むには `gh` に `project` の権限が要る（`gh auth refresh -s project`）。
+- frontmatter のキーは英字（`status`・`turn`・`user_turn` など）。Bases の式で確実に扱うため。表の見出しは `案件.base` の `displayName` で日本語にしている。

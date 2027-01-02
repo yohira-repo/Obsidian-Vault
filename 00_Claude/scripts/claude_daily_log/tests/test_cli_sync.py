@@ -70,6 +70,8 @@ class RunSyncTest(unittest.TestCase):
         self._orig_lock_path = cli.LOCK_PATH
         self._orig_log_path = cli.LOG_PATH
         self._orig_stamp_path = cli.STAMP_PATH
+        self._orig_cases_cache = cli.CASES_CACHE_PATH
+        cli.CASES_CACHE_PATH = None  # 案件ノートは tests/test_cases.py で見る（ここでは gh を呼ばない）
         cli.LOCK_PATH = os.path.join(self.tmp.name, "cache", "claude_daily_log.lock")
         cli.LOG_PATH = os.path.join(self.tmp.name, "logs", "claude_daily_log.log")
         cli.STAMP_PATH = os.path.join(self.tmp.name, "cache", "claude_daily_log.fetch_stamp")
@@ -78,6 +80,7 @@ class RunSyncTest(unittest.TestCase):
         cli.LOCK_PATH = self._orig_lock_path
         cli.LOG_PATH = self._orig_log_path
         cli.STAMP_PATH = self._orig_stamp_path
+        cli.CASES_CACHE_PATH = self._orig_cases_cache
         self.tmp.cleanup()
 
     def read_daily(self, date="2026-09-06"):
@@ -154,6 +157,8 @@ class LatestListSyncTest(unittest.TestCase):
         self._orig_lock_path = cli.LOCK_PATH
         self._orig_log_path = cli.LOG_PATH
         self._orig_stamp_path = cli.STAMP_PATH
+        self._orig_cases_cache = cli.CASES_CACHE_PATH
+        cli.CASES_CACHE_PATH = None  # 案件ノートは tests/test_cases.py で見る（ここでは gh を呼ばない）
         cli.LOCK_PATH = os.path.join(self.tmp.name, "cache", "claude_daily_log.lock")
         cli.LOG_PATH = os.path.join(self.tmp.name, "logs", "claude_daily_log.log")
         cli.STAMP_PATH = os.path.join(self.tmp.name, "cache", "claude_daily_log.fetch_stamp")
@@ -162,6 +167,7 @@ class LatestListSyncTest(unittest.TestCase):
         cli.LOCK_PATH = self._orig_lock_path
         cli.LOG_PATH = self._orig_log_path
         cli.STAMP_PATH = self._orig_stamp_path
+        cli.CASES_CACHE_PATH = self._orig_cases_cache
         self.tmp.cleanup()
 
     def read_daily(self, date):
@@ -338,6 +344,8 @@ class DateValidationTest(unittest.TestCase):
         self._orig_lock_path = cli.LOCK_PATH
         self._orig_log_path = cli.LOG_PATH
         self._orig_stamp_path = cli.STAMP_PATH
+        self._orig_cases_cache = cli.CASES_CACHE_PATH
+        cli.CASES_CACHE_PATH = None  # 案件ノートは tests/test_cases.py で見る（ここでは gh を呼ばない）
         cli.LOCK_PATH = os.path.join(self.tmp.name, "cache", "claude_daily_log.lock")
         cli.LOG_PATH = os.path.join(self.tmp.name, "logs", "claude_daily_log.log")
         cli.STAMP_PATH = os.path.join(self.tmp.name, "cache", "claude_daily_log.fetch_stamp")
@@ -346,6 +354,7 @@ class DateValidationTest(unittest.TestCase):
         cli.LOCK_PATH = self._orig_lock_path
         cli.LOG_PATH = self._orig_log_path
         cli.STAMP_PATH = self._orig_stamp_path
+        cli.CASES_CACHE_PATH = self._orig_cases_cache
         self.tmp.cleanup()
 
     def test_non_date_string_is_rejected_without_writing_anything(self):
@@ -425,6 +434,8 @@ class StatusSectionInSyncTest(unittest.TestCase):
         self._orig_lock_path = cli.LOCK_PATH
         self._orig_log_path = cli.LOG_PATH
         self._orig_stamp_path = cli.STAMP_PATH
+        self._orig_cases_cache = cli.CASES_CACHE_PATH
+        cli.CASES_CACHE_PATH = None  # 案件ノートは tests/test_cases.py で見る（ここでは gh を呼ばない）
         cli.LOCK_PATH = os.path.join(self.tmp.name, "cache", "claude_daily_log.lock")
         cli.LOG_PATH = os.path.join(self.tmp.name, "logs", "claude_daily_log.log")
         cli.STAMP_PATH = os.path.join(self.tmp.name, "cache", "claude_daily_log.fetch_stamp")
@@ -433,6 +444,7 @@ class StatusSectionInSyncTest(unittest.TestCase):
         cli.LOCK_PATH = self._orig_lock_path
         cli.LOG_PATH = self._orig_log_path
         cli.STAMP_PATH = self._orig_stamp_path
+        cli.CASES_CACHE_PATH = self._orig_cases_cache
         self.tmp.cleanup()
 
     def _read_daily(self):
