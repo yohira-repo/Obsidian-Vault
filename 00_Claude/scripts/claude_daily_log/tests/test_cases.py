@@ -224,6 +224,71 @@ class RenderTest(unittest.TestCase):
         self.assertTrue(any("壊れています" in w for w in report["warnings"]))
         self.assertEqual(self.read(rel), text)
 
+    def rerun(self, now):
+        os.remove(self.cache_path)  # 取得し直す（増分でなく初回と同じ取り方）
+        return self.run_once(now=now)
+
+    def test_closed_note_moves_to_done_and_back(self):
+        self.run_once()
+        active = os.path.join("00_Claude", "cases", "alpha", "alphasys-700.md")
+        done = os.path.join("00_Claude", "cases", "alpha", "済み", "alphasys-700.md")
+        with open(os.path.join(self.vault, active), "a", encoding="utf-8") as handle:
+            handle.write("手で書いたメモ\n")
+        # 閉じた → 済みへ移り、手書きは残り、閉じた印が付く
+        self.gh.issues["alphasys"] = [gh_issue(700, "ポータルの画面", "本文1行目", state="CLOSED",
+                                               updated="2026-12-31T00:00:00Z", closed="2026-12-31T00:00:00Z")]
+        self.rerun(datetime.datetime(2027, 1, 1, 19, 0))
+        self.assertFalse(os.path.exists(os.path.join(self.vault, active)))
+        text = self.read(done)
+        self.assertIn("手で書いたメモ", text)
+        self.assertIn("closed: true", text)
+        # 親のノートのリンクはファイル名のままなので切れない
+        self.assertIn("[[alphasys-700|", self.read(os.path.join("00_Claude", "cases", "alpha", "alphasystem-615.md")))
+        # 開き直した → 元のフォルダーに戻る
+        self.gh.issues["alphasys"] = [gh_issue(700, "ポータルの画面", "本文1行目", updated="2027-01-01T00:00:00Z")]
+        self.rerun(datetime.datetime(2027, 1, 1, 20, 0))
+        self.assertFalse(os.path.exists(os.path.join(self.vault, done)))
+        text = self.read(active)
+        self.assertIn("手で書いたメモ", text)
+        self.assertIn("closed: false", text)
+
+    def test_old_closed_note_moves_without_rewrite(self):
+        # 30 日を過ぎて対象から外れたノートも、済みに移す（中身は書き換えない）
+        active = os.path.join("00_Claude", "cases", "alpha", "alphasystem-500.md")
+        os.makedirs(os.path.dirname(os.path.join(self.vault, active)))
+        with open(os.path.join(self.vault, active), "w", encoding="utf-8") as handle:
+            handle.write("前に作ったノート\n")
+        self.run_once()
+        self.assertFalse(os.path.exists(os.path.join(self.vault, active)))
+        self.assertEqual(self.read(os.path.join("00_Claude", "cases", "alpha", "済み", "alphasystem-500.md")), "前に作ったノート\n")
+
+    def test_done_name_clash_is_not_overwritten(self):
+        self.run_once()
+        active = os.path.join("00_Claude", "cases", "alpha", "alphasys-700.md")
+        done = os.path.join("00_Claude", "cases", "alpha", "済み", "alphasys-700.md")
+        os.makedirs(os.path.dirname(os.path.join(self.vault, done)))
+        with open(os.path.join(self.vault, done), "w", encoding="utf-8") as handle:
+            handle.write("済みに先にあったノート\n")
+        self.gh.issues["alphasys"] = [gh_issue(700, "ポータルの画面", "本文1行目", state="CLOSED",
+                                               updated="2026-12-31T00:00:00Z", closed="2026-12-31T00:00:00Z")]
+        report = self.rerun(datetime.datetime(2027, 1, 1, 19, 0))
+        self.assertEqual(self.read(done), "済みに先にあったノート\n")
+        self.assertIn("closed: true", self.read(active))  # 移さずに元の場所を書き換える
+        self.assertTrue(any("両方があります" in w for w in report["warnings"]))
+
+    def test_base_closed_view_covers_done_folder(self):
+        self.run_once()
+        base = self.read(os.path.join("00_Claude", "cases", "案件.base"))
+        # 全体の絞り込みは cases フォルダー（下のフォルダーも含む）で、「閉じた」は closed だけで絞る
+        self.assertIn('file.inFolder("00_Claude/cases")', base)
+        closed_view = base.split("name: 閉じた")[1]
+        self.assertIn("note.closed == true", closed_view)
+        self.assertNotIn("inFolder", closed_view)
+
+    def test_config_has_aplomfaq(self):
+        config = cases.load_config()
+        self.assertEqual(config["repo_field"].get("aplomfaq"), "aplom")
+
     def test_knowledge_mirror(self):
         os.makedirs(os.path.join(self.git_root, "alphasys"))
         with open(os.path.join(self.git_root, "alphasys", "LEARNINGS.md"), "w", encoding="utf-8") as handle:

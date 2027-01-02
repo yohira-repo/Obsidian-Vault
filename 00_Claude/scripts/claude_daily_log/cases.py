@@ -24,6 +24,7 @@ CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cases_co
 CASES_DIR = os.path.join("00_Claude", "cases")
 KNOWLEDGE_DIR = os.path.join("00_Claude", "knowledge")
 BASE_FILE = "案件.base"
+DONE_DIR = "済み"  # 閉じた issue のノートの移し先（<分野>/済み/。2027-01-02 決定）
 FETCH_INTERVAL_SECONDS = 30 * 60
 CLOSED_KEEP_DAYS = 30
 GH_TIMEOUT = 60
@@ -353,8 +354,26 @@ def note_name(key: str) -> str:
     return "%s-%s" % (repo, number)
 
 
-def note_relpath(field: str, key: str) -> str:
+def note_relpath(field: str, key: str, done: bool = False) -> str:
+    """ノートの置き場所。閉じた issue は <分野>/済み/（ファイル名は同じなので、リンクは切れない）。"""
+    if done:
+        return os.path.join(CASES_DIR, field, DONE_DIR, note_name(key) + ".md")
     return os.path.join(CASES_DIR, field, note_name(key) + ".md")
+
+
+def place_note(vault: str, field: str, key: str, closed: bool) -> Tuple[str, bool, Optional[str]]:
+    """ノートを置くべき場所に移す（閉じたら済みへ、開き直したら戻す）。
+    戻り値は (書くべきパス, 移したか, 警告)。移し先に同名のノートがあるときは上書きせず、警告を返して元の場所のまま書く。"""
+    want = os.path.join(vault, note_relpath(field, key, done=closed))
+    other = os.path.join(vault, note_relpath(field, key, done=not closed))
+    if not os.path.exists(other):
+        return want, False, None
+    if os.path.exists(want):
+        return other, False, "%s と %s の両方があります（移さずに元の場所を書き換えました。要らない方を手で消してください）" % (
+            note_relpath(field, key, done=not closed), note_relpath(field, key, done=closed))
+    os.makedirs(os.path.dirname(want), exist_ok=True)
+    os.replace(other, want)
+    return want, True, None
 
 
 def _link(key: str, title: str) -> str:
@@ -481,7 +500,7 @@ def merge_note(existing: Optional[str], fm: List[str], block: List[str]) -> Tupl
 
 
 def render_notes(vault: str, config: Dict, cache: Dict, entries: Iterable, today: datetime.date) -> Tuple[int, List[str]]:
-    """案件ノートを書く。戻り値は (書き換えたノートの数, 警告)。"""
+    """案件ノートを書く（閉じたものは済みへ移す）。戻り値は (書き換えた・移したノートの数, 警告)。"""
     warnings: List[str] = []
     repo_field = config.get("repo_field", {})
     issues = {k: v for k, v in cache.get("issues", {}).items() if v.get("repo") in repo_field}
@@ -501,22 +520,25 @@ def render_notes(vault: str, config: Dict, cache: Dict, entries: Iterable, today
 
     changed = 0
     for key, issue in sorted(issues.items()):
-        if not is_target(issue, today):
-            continue
         field = repo_field[issue["repo"]]
+        path, moved, warning = place_note(vault, field, key, issue.get("state") == "closed")
+        if warning:
+            warnings.append(warning)
+        changed += moved
+        if not is_target(issue, today):
+            continue  # 30 日を過ぎて対象から外れたノートは、移すだけで書き換えない
         info = board.get(key)
         fm = frontmatter(issue, field, info, (info or {}).get("parent_title") or "")
         kids = sorted(children.get(key, []), key=lambda c: c[0])
         pr_list = sorted(prs_by_issue.get(key, []), key=lambda p: (p["repo"], p["number"]))
         block = case_block(issue, kids, pr_list, refs.get(key, []))
-        path = os.path.join(vault, note_relpath(field, key))
         existing = None
         if os.path.exists(path):
             with open(path, encoding="utf-8") as handle:
                 existing = handle.read()
         text, warning = merge_note(existing, fm, block)
         if warning:
-            warnings.append("%s: %s（書き換えを見送りました）" % (note_relpath(field, key), warning))
+            warnings.append("%s: %s（書き換えを見送りました）" % (os.path.relpath(path, vault), warning))
             continue
         if text is None:
             continue

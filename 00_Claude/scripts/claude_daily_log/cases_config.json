@@ -1,5 +1,5 @@
 {
-  "_comment": "案件ノート（00_Claude/cases/）の対象。alphasystem #612 の方式案 3.4。aplom はリポジトリができたら足す（aplomfaq は aplom を始めるときに入れる。2027-01-01 決定）",
+  "_comment": "案件ノート（00_Claude/cases/）の対象。alphasystem #612 の方式案 3.4。aplom は aplomfaq から（2027-01-02 決定）。リポジトリが増えたら足す",
   "org": "alphacmc",
   "board": {"org": "alphacmc", "number": 2},
   "fields": {
@@ -8,7 +8,7 @@
       "alpha-ai-system", "alpha-network-docs", "alphatrainings", "studyC", "studySession"
     ],
     "coop": ["coop", "coopinf", "coopbatch", "coopcdeweb"],
-    "aplom": []
+    "aplom": ["aplomfaq"]
   },
   "knowledge_files": ["LEARNINGS.md", "CLAUDE.md"],
   "note_folders": {
